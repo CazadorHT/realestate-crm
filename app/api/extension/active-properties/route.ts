@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { redis } from "@/lib/redis";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
 import {
   getListingTypeFromDb,
@@ -43,7 +44,27 @@ export async function GET(req: NextRequest) {
 
   try {
     const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
-    const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") || 50), 80);
+    const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
+    const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") || 250), 300);
+    const cacheKey = `vcc_ext_active_props_v1:${limit}`;
+
+    // Serve from Upstash Redis cache (5-min TTL) to slash Supabase egress by >95%
+    if (!q && !forceRefresh && redis) {
+      try {
+        const cached = await redis.get<{ ok: true; properties: unknown[]; closedPropertyIds: string[] }>(cacheKey);
+        if (cached && Array.isArray(cached.properties)) {
+          return NextResponse.json(cached, {
+            headers: {
+              ...CORS_HEADERS,
+              "Cache-Control": "private, max-age=120",
+              "X-VCC-Cache": "HIT",
+            },
+          });
+        }
+      } catch {
+        // Fallback to Supabase if Redis read fails
+      }
+    }
 
     const supabase = createAdminClient();
     const { data, error } = await supabase
@@ -169,7 +190,7 @@ export async function GET(req: NextRequest) {
           title: titleTh,
           titleEn,
           projectName,
-          description: stripHtml(descRaw),
+          description: stripHtml(descRaw).slice(0, 500),
           listingType,
           propertyType,
           salePrice,
@@ -211,10 +232,23 @@ export async function GET(req: NextRequest) {
 
     const closedPropertyIds = (closedRows || []).map((r: { id: string }) => String(r.id));
 
-    return NextResponse.json(
-      { ok: true, properties, closedPropertyIds },
-      { headers: CORS_HEADERS },
-    );
+    const payload = { ok: true as const, properties, closedPropertyIds };
+
+    if (!q && redis) {
+      try {
+        await redis.set(cacheKey, payload, { ex: 300 });
+      } catch {
+        // Ignore Redis write failure
+      }
+    }
+
+    return NextResponse.json(payload, {
+      headers: {
+        ...CORS_HEADERS,
+        "Cache-Control": "private, max-age=120",
+        "X-VCC-Cache": "MISS",
+      },
+    });
   } catch (err) {
     console.error("[ActiveProperties] Error:", err);
     return NextResponse.json(
