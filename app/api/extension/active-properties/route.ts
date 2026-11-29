@@ -106,7 +106,7 @@ export async function GET(req: NextRequest) {
           address_info,
           meta_data,
           amenities,
-          pricing
+          pricing_details
         ),
         property_images (
           image_url,
@@ -152,7 +152,7 @@ export async function GET(req: NextRequest) {
             has_flexible_lease?: boolean;
             airbnb_min_contract?: string | null;
           };
-          pricing?: {
+          pricing_details?: {
             min_contract_months?: number | null;
           };
         };
@@ -208,8 +208,9 @@ export async function GET(req: NextRequest) {
         const slug = String(row.slug || details.meta_data?.slug || row.id);
 
         const minContractMonths =
-          details.pricing?.min_contract_months && Number(details.pricing.min_contract_months) > 0
-            ? Number(details.pricing.min_contract_months)
+          details.pricing_details?.min_contract_months &&
+          Number(details.pricing_details.min_contract_months) > 0
+            ? Number(details.pricing_details.min_contract_months)
             : null;
         const isPetFriendly = Boolean(details.amenities?.is_pet_friendly);
         const allowShortTerm = Boolean(
