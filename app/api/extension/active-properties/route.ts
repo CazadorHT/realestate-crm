@@ -148,7 +148,10 @@ export async function GET(req: NextRequest) {
 
         const projectRaw = Array.isArray(row.projects) ? row.projects[0] : row.projects;
         const projectObj = (projectRaw || {}) as { name?: string | { th?: string; en?: string } };
-        const joinedProjectName = toSafeString(projectObj.name);
+        const joinedProjectName =
+          typeof projectObj.name === "string"
+            ? projectObj.name
+            : toSafeString(projectObj.name?.en) || toSafeString(projectObj.name?.th);
         const projectName = (
           toSafeString(details.meta_data?.project_name_en) ||
           joinedProjectName ||
