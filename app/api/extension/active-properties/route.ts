@@ -14,8 +14,22 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
-function stripHtml(html: string): string {
-  return html
+function toSafeString(val: unknown): string {
+  if (typeof val === "string") return val;
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (val && typeof val === "object") {
+    const rec = val as Record<string, unknown>;
+    if (typeof rec.th === "string") return rec.th;
+    if (typeof rec.en === "string") return rec.en;
+    if (typeof rec.text === "string") return rec.text;
+  }
+  return "";
+}
+
+function stripHtml(html: unknown): string {
+  const safe = toSafeString(html);
+  if (!safe) return "";
+  return safe
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|h[1-6])>/gi, "\n")
     .replace(/<[^>]+>/g, "")
@@ -134,23 +148,17 @@ export async function GET(req: NextRequest) {
 
         const projectRaw = Array.isArray(row.projects) ? row.projects[0] : row.projects;
         const projectObj = (projectRaw || {}) as { name?: string | { th?: string; en?: string } };
-        const joinedProjectName =
-          typeof projectObj.name === "string"
-            ? projectObj.name
-            : projectObj.name?.en || projectObj.name?.th || "";
-        const projectName =
-          (details.meta_data?.project_name_en || joinedProjectName || details.meta_data?.project_name || "").trim();
+        const joinedProjectName = toSafeString(projectObj.name);
+        const projectName = (
+          toSafeString(details.meta_data?.project_name_en) ||
+          joinedProjectName ||
+          toSafeString(details.meta_data?.project_name)
+        ).trim();
 
-        const titleTh =
-          typeof details.title === "string"
-            ? details.title
-            : details.title?.th || details.title?.en || "ทรัพย์ VCC Asset";
+        const titleTh = toSafeString(details.title) || "ทรัพย์ VCC Asset";
         const titleEn =
-          typeof details.title === "object" && details.title ? details.title.en || "" : "";
-        const descRaw =
-          typeof details.description === "string"
-            ? details.description
-            : details.description?.th || details.description?.en || "";
+          typeof details.title === "object" && details.title ? toSafeString(details.title.en) : "";
+        const descRaw = details.description;
 
         const rawImages = (Array.isArray(row.property_images) ? row.property_images : []) as Array<{
           image_url?: string | null;
