@@ -26,7 +26,18 @@ export function CancelButton({
       form.reset(form.getValues(), { keepValues: true });
     }
 
-    router.back();
+    // If opened in a new tab (e.g. from Chrome Extension) there is no in-app history -> navigate to properties list
+    const canGoBackInApp =
+      typeof window !== "undefined" &&
+      window.history.length > 1 &&
+      Boolean(document.referrer) &&
+      document.referrer.startsWith(window.location.origin);
+
+    if (canGoBackInApp) {
+      router.back();
+    } else {
+      router.push("/admin/properties");
+    }
 
     void cleanupUploadSessionAction(sessionId).catch((e) => {
       console.error("cleanupUploadSessionAction failed (ignored):", e);

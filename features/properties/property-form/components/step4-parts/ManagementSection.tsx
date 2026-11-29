@@ -107,7 +107,7 @@ export const ManagementSection = ({
   const isCoAgent = useWatch({ control: form.control, name: "is_co_agent" });
 
   return (
-    <section className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-100/60 space-y-5 sm:space-y-6">
+    <section className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-100/60 space-y-5 sm:space-y-6 min-w-0">
       <div className="flex  items-center gap-2 pb-3 border-b border-slate-50">
         <div className="p-1.5 sm:p-2 bg-emerald-50 rounded-lg text-emerald-600">
           <ShieldCheck className="w-4 h-4" />
@@ -262,8 +262,8 @@ export const ManagementSection = ({
             control={form.control}
             name="owner_id"
             render={({ field }) => (
-              <FormItem className="space-y-2">
-                <div className="flex items-center justify-between pb-1">
+              <FormItem className="space-y-2 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
                   <FormLabel className="text-slate-900 font-bold text-[10px] sm:text-xs uppercase tracking-wider flex items-center gap-2">
                     <User className="w-3.5 h-3.5 text-emerald-600" />
                     <span>{isEn ? "Property Owner" : "เจ้าของทรัพย์ (Owner)"}</span>
@@ -299,7 +299,7 @@ export const ManagementSection = ({
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch gap-3">
+                <div className="flex flex-col sm:flex-row lg:flex-col 2xl:flex-row items-stretch gap-3 min-w-0">
                   {(() => {
                     const selectedOwner = owners.find((o) => o.id === field.value);
                     return (
@@ -479,7 +479,7 @@ export const ManagementSection = ({
                       <Button
                         type="button"
                         variant="outline"
-                        className="h-11 px-4 shrink-0 rounded-xl border-emerald-200 bg-emerald-50/30 text-emerald-700 hover:text-white hover:bg-emerald-600 hover:border-emerald-700 transition-all shadow-sm group font-bold text-xs"
+                        className="h-11 w-full sm:w-auto lg:w-full 2xl:w-auto px-4 shrink-0 rounded-xl border-emerald-200 bg-emerald-50/30 text-emerald-700 hover:text-white hover:bg-emerald-600 hover:border-emerald-700 transition-all shadow-sm group font-bold text-xs"
                       >
                         <FaUserPlus className="w-4 h-4 mr-2 group-hover:scale-110 transition-transform" />
                         {isEn ? "Add New Owner" : "เพิ่มเจ้าของใหม่"}
@@ -524,7 +524,7 @@ export const ManagementSection = ({
         </div>
 
         {/* 🏢 Stock Management - Responsive Grid Layout */}
-        <div className="flex flex-col col-span-2 gap-6 bg-slate-50 p-5 rounded-xl border border-dashed border-slate-200 shadow-inner">
+        <div className="flex flex-col gap-6 bg-slate-50 p-5 rounded-xl border border-dashed border-slate-200 shadow-inner min-w-0">
           {/* Total Units */}
           <FormField
             control={form.control}

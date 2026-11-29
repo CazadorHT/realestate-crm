@@ -732,16 +732,16 @@ function AddressCascadeField({
         </button>
 
         {open && (
-          <div className="absolute z-50 mt-1 w-full left-0 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+          <div className="absolute z-50 mt-1 w-full left-0 rounded-xl border border-slate-200 bg-white shadow-xl overflow-clip">
             {/* Search box */}
-            <div className="flex items-center gap-2 px-2.5 py-2 border-b border-slate-100 bg-slate-50/60">
+            <div className="flex items-center gap-2 px-2.5 py-2 border-b border-slate-100 bg-slate-50/60 min-w-0">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <input
                 autoFocus
                 value={search}
                 onChange={(e) => onSearch(e.target.value)}
                 placeholder={isEn ? `Search ${label}...` : `ค้นหา${label}...`}
-                className="flex-1 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 outline-none font-medium"
+                className="w-full min-w-0 flex-1 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 outline-none font-medium"
               />
             </div>
             {/* Options list */}
@@ -770,13 +770,13 @@ function AddressCascadeField({
                         setOpen(false);
                       }}
                       className={cn(
-                        "w-full flex items-center justify-between px-3 py-2 text-xs transition-colors text-left",
+                        "w-full flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors text-left min-w-0",
                         selected
                           ? "bg-indigo-50 text-indigo-700 font-semibold"
                           : "text-slate-700 hover:bg-slate-50 font-medium"
                       )}
                     >
-                      <span>{isEn && opt.name_en ? opt.name_en : formatOptionName(opt.name_th)}</span>
+                      <span className="truncate">{isEn && opt.name_en ? opt.name_en : formatOptionName(opt.name_th)}</span>
                       {selected && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
                     </button>
                   );

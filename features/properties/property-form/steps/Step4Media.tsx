@@ -32,7 +32,7 @@ function Step4MediaComponent({
     <div className="animate-in fade-in slide-in-from-right-8 duration-500">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Media Gallery (60%) */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-7 min-w-0 space-y-6">
           <MediaSection
             form={form}
             uploadSessionId={uploadSessionId}
@@ -41,7 +41,7 @@ function Step4MediaComponent({
         </div>
  
         {/* Right Column: Management & Details (40%) */}
-        <div className="lg:col-span-5 space-y-6 ">
+        <div className="lg:col-span-5 min-w-0 space-y-6">
           {/* Card 1: Management (Status, Owner, Agents) */}
  
           <ManagementSection

@@ -93,9 +93,9 @@ export function AgentMultiSelect({ form: formProp, agents }: AgentMultiSelectPro
         const getAgentDetails = (id: string) => agents.find((a) => a.id === id);
 
         return (
-          <FormItem className="space-y-4 animate-in fade-in duration-500">
+          <FormItem className="space-y-4 min-w-0 animate-in fade-in duration-500">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
               <FormLabel className="text-slate-800 font-bold text-sm uppercase tracking-wide flex items-center gap-2">
                 <div className="bg-blue-100 p-1.5 rounded-md">
                   <User className="w-4 h-4 text-blue-600" />
@@ -110,7 +110,7 @@ export function AgentMultiSelect({ form: formProp, agents }: AgentMultiSelectPro
               </Badge>
             </div>
 
-            <div className="grid gap-4">
+            <div className="grid gap-4 min-w-0">
               {agentIds.map((agentId: string, index: number) => {
                 const isPrimary = index === 0;
                 const agent = getAgentDetails(agentId);
@@ -121,9 +121,9 @@ export function AgentMultiSelect({ form: formProp, agents }: AgentMultiSelectPro
                   <div
                     key={`${index}-${agentId || "new"}`}
                     className={cn(
-                      "group relative flex flex-col md:flex-row gap-4 items-stretch md:items-center p-2 rounded-xl border transition-all duration-200",
+                      "group relative flex flex-col md:flex-row lg:flex-col 2xl:flex-row gap-3 2xl:gap-4 items-stretch md:items-center lg:items-stretch 2xl:items-center p-3 rounded-xl border transition-all duration-200 min-w-0",
                       isPrimary
-                        ? "bg-blue-50/40 border-blue-200/60 shadow-sm"
+                        ? "bg-blue-50/40 border-blue-200/60 shadow-sm pt-4"
                         : "bg-white border-slate-200 hover:border-slate-300 hover:shadow-sm",
                     )}
                   >
@@ -177,8 +177,8 @@ export function AgentMultiSelect({ form: formProp, agents }: AgentMultiSelectPro
                             >
                               <div className="flex-1 text-left min-w-0 truncate overflow-hidden">
                                 {agentId ? (
-                                  <div className="flex flex-col space-y-2 min-w-0 max-w-[140px]">
-                                    <span className="text-sm font-bold text-slate-900 truncate ">
+                                  <div className="flex flex-col space-y-1 min-w-0">
+                                    <span className="text-sm font-bold text-slate-900 truncate">
                                       K. {agent?.full_name}
                                     </span>
                                     {agent?.phone && (
@@ -217,8 +217,8 @@ export function AgentMultiSelect({ form: formProp, agents }: AgentMultiSelectPro
                         </Select>
                       </div>
 
-                      {/* Delete button (Mobile only) */}
-                      <div className="md:hidden">
+                      {/* Delete button (Mobile & compact sidebar) */}
+                      <div className="md:hidden lg:flex 2xl:hidden shrink-0">
                         <Button
                           type="button"
                           variant="ghost"
@@ -232,15 +232,15 @@ export function AgentMultiSelect({ form: formProp, agents }: AgentMultiSelectPro
                     </div>
 
                     {/* Right: Role & Actions Group */}
-                    <div className="flex items-center gap-3 w-full md:w-auto shrink-0">
-                      <div className="flex-none w-full md:w-[120px]">
+                    <div className="flex items-center gap-3 w-full md:w-auto lg:w-full 2xl:w-auto shrink-0 min-w-0">
+                      <div className="flex-1 md:flex-none w-full md:w-[130px] lg:w-full 2xl:w-[130px] min-w-0">
                         <Select
                           value={agentRoles[index] || (isPrimary ? "primary" : "support")}
                           onValueChange={(val) => {
                             setAgentRoles((prev) => ({ ...prev, [index]: val }));
                           }}
                         >
-                          <SelectTrigger className="h-15! w-full bg-white/50 border-slate-200 text-xs font-semibold rounded-lg shadow-none px-2 flex items-center justify-between gap-1 overflow-hidden">
+                          <SelectTrigger className="h-11! md:h-15! lg:h-11! 2xl:h-15! w-full bg-white/50 border-slate-200 text-xs font-semibold rounded-lg shadow-none px-2.5 flex items-center justify-between gap-1 overflow-hidden">
                             <div className="flex-1 text-left truncate min-w-0 ">
                               <SelectValue />
                             </div>
@@ -254,7 +254,7 @@ export function AgentMultiSelect({ form: formProp, agents }: AgentMultiSelectPro
                       </div>
 
                       {/* Desktop Actions */}
-                      <div className="hidden md:flex items-center pl-2 border-l border-slate-100 shrink-0">
+                      <div className="hidden md:flex lg:hidden 2xl:flex items-center pl-2 border-l border-slate-100 shrink-0">
                         <Button
                           type="button"
                           variant="ghost"
