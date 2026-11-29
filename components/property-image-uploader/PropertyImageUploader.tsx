@@ -1113,7 +1113,7 @@ export function PropertyImageUploader({
             >
               <div
                 id="tour-property-images-grid"
-                className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
+                className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4"
               >
                 {images.map((image, index) => (
                   <SortableImageItem
