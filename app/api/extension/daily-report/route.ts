@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { sendAdminNotification } from "@/lib/telegram";
+import { sendAdminNotification, telegramBot } from "@/lib/telegram";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -11,9 +11,14 @@ interface DailyReportItem {
   title: string;
   groups: number;
   marketplace: number;
+  priceLabel?: string;
+  area?: string;
+  coverImage?: string;
+  publicUrl?: string;
 }
 
 interface DailyReportRequest {
+  agentName?: string;
   dateLabel?: string;
   totalPosts: number;
   groupTotal: number;
@@ -48,10 +53,12 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as DailyReportRequest;
     const dateLabel = body.dateLabel || new Date().toLocaleDateString("th-TH");
+    const agentLabel = body.agentName?.trim() || "VCC Team";
     const items = Array.isArray(body.items) ? body.items : [];
 
     const lines: string[] = [
       `📊 <b>สรุปงานโพสต์ VCC Asset (${escapeHtml(dateLabel)})</b>`,
+      `👤 <b>ผู้โพสต์:</b> ${escapeHtml(agentLabel)}`,
       `✅ <b>รวมทั้งหมด:</b> ${body.totalPosts} โพสต์ (${body.groupTotal} กลุ่ม + ${body.marketTotal} Marketplace)`,
       "",
     ];
@@ -65,7 +72,43 @@ export async function POST(req: NextRequest) {
 
     await sendAdminNotification(lines.join("\n"), { parseMode: "HTML" });
 
-    return NextResponse.json({ ok: true }, { headers: CORS_HEADERS });
+    // Send visual Property Photo Cards (cover image + specs + post counts) for each property posted today
+    const targetId = process.env.TELEGRAM_ADMIN_GROUP_ID;
+    let cardsSent = 0;
+    if (telegramBot && targetId) {
+      for (const item of items.slice(0, 10)) {
+        if (!item.coverImage || !/^https?:\/\//i.test(item.coverImage)) continue;
+        const countParts: string[] = [];
+        if (item.groups > 0) countParts.push(`👥 ${item.groups} กลุ่ม`);
+        if (item.marketplace > 0) countParts.push(`🏪 Marketplace`);
+
+        const captionLines = [
+          `🏠 <b>${escapeHtml(item.title)}</b>`,
+          item.area ? `📍 ${escapeHtml(item.area)}` : "",
+          item.priceLabel ? `💰 ${escapeHtml(item.priceLabel)}` : "",
+          `🚀 <b>ลงวันนี้:</b> ${countParts.join(" + ")} (โดย ${escapeHtml(agentLabel)})`,
+        ].filter(Boolean);
+
+        try {
+          await telegramBot.api.sendPhoto(targetId, item.coverImage, {
+            caption: captionLines.join("\n"),
+            parse_mode: "HTML",
+            reply_markup: item.publicUrl
+              ? {
+                  inline_keyboard: [[{ text: "🔗 ดูหน้าเว็บทรัพย์", url: item.publicUrl }]],
+                }
+              : undefined,
+          });
+          cardsSent++;
+          // Brief 250ms spacing to stay comfortably under Telegram rate limits
+          await new Promise((r) => setTimeout(r, 250));
+        } catch (photoErr) {
+          console.warn("[DailyReport] sendPhoto skipped for:", item.title, photoErr);
+        }
+      }
+    }
+
+    return NextResponse.json({ ok: true, cardsSent }, { headers: CORS_HEADERS });
   } catch (err) {
     console.error("[DailyReport] Error:", err);
     return NextResponse.json(
