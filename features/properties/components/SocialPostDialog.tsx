@@ -17,7 +17,6 @@ import {
   getPropertySocialContent,
   postPropertyToMetaAction,
   updateSocialPostTimestampAction,
-  uploadCoverBannerAction,
 } from "@/features/properties/actions/social";
 import { getMaskedMetaAccountsAction } from "@/features/site-settings/actions";
 import { postPropertyToLineAction } from "@/features/properties/actions/line";
@@ -38,7 +37,8 @@ async function ensurePublicCoverUrl(
     return url;
   }
 
-  if (url.startsWith("blob:")) {
+  if (url.startsWith("blob:") || url.startsWith("data:image/")) {
+    // 1. Prefer multipart/form-data upload via API route to avoid Next.js Server Action payload/array limits
     try {
       const blobRes = await fetch(url);
       const blob = await blobRes.blob();
@@ -49,37 +49,39 @@ async function ensurePublicCoverUrl(
         method: "POST",
         body: formData,
       });
-      const data = await response.json();
-      if (data.success && data.url) {
-        return data.url;
-      }
-    } catch (err) {
-      console.error("[ensurePublicCoverUrl] Failed to convert blob:", err);
-    }
-  }
-
-  if (url.startsWith("data:image/")) {
-    try {
-      // 1. Try Server Action directly
-      const actionRes = await uploadCoverBannerAction(propertyId, url);
-      if (actionRes.success && actionRes.url) {
-        return actionRes.url;
-      }
-
-      // 2. Fallback to API route
-      const response = await fetch("/api/upload-cover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ propertyId, base64DataUrl: url }),
-      });
-      const data = await response.json();
-      if (data.success && data.url) {
-        return data.url;
+      if (response.ok) {
+        const data = await response.json();
+        if (data.success && data.url) {
+          return data.url;
+        }
+        console.error("[ensurePublicCoverUrl] Multipart upload error:", data.message);
       } else {
-        console.error("[ensurePublicCoverUrl] API upload error:", data.message);
+        console.error("[ensurePublicCoverUrl] Multipart upload HTTP error:", response.status);
       }
     } catch (err) {
-      console.error("[ensurePublicCoverUrl] Failed to upload cover:", err);
+      console.error("[ensurePublicCoverUrl] Multipart upload failed:", err);
+    }
+
+    // 2. Fallback to JSON upload on /api/upload-cover for data:image/ URLs
+    if (url.startsWith("data:image/")) {
+      try {
+        const response = await fetch("/api/upload-cover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ propertyId, base64DataUrl: url }),
+        });
+        if (response.ok) {
+          const data = await response.json();
+          if (data.success && data.url) {
+            return data.url;
+          }
+          console.error("[ensurePublicCoverUrl] JSON upload error:", data.message);
+        } else {
+          console.error("[ensurePublicCoverUrl] JSON upload HTTP error:", response.status);
+        }
+      } catch (err) {
+        console.error("[ensurePublicCoverUrl] JSON upload failed:", err);
+      }
     }
   }
 
@@ -433,10 +435,11 @@ export function SocialPostDialog({
       province: p.province,
       bedrooms: p.bedrooms,
       bathrooms: p.bathrooms,
-      size_sqm: p.size_sqm || p.floor_area,
-      floor: p.floor,
-      parking: p.parking_slots ?? p.parking ?? null,
-      parking_slots: p.parking_slots ?? null,
+      size_sqm: p.size_sqm ?? p.floor_area ?? p.usable_area ?? null,
+      land_size_sqwah: p.land_size_sqwah ?? p.land_area ?? null,
+      floor: p.floor ?? p.floor_number ?? null,
+      parking: p.parking_slots ?? p.parking_spaces ?? p.parking ?? null,
+      parking_slots: p.parking_slots ?? p.parking_spaces ?? p.parking ?? null,
       is_foreigner_quota: p.is_foreigner_quota ?? null,
       transit_type: p.transit_type,
       transit_station_name: p.transit_station_name,
@@ -666,6 +669,17 @@ export function SocialPostDialog({
           ];
 
       const postResults: { label: string; success: boolean; message?: string }[] = [];
+
+      // Guard: Never send raw base64/blob cover URLs into Server Actions (triggers Next.js Flight array size limit)
+      for (const pkg of packagesToPost) {
+        if (pkg.coverUrl && (pkg.coverUrl.startsWith("data:image/") || pkg.coverUrl.startsWith("blob:"))) {
+          throw new Error(
+            isEn
+              ? "Failed to upload custom cover image. Please re-upload or try again."
+              : "ไม่สามารถอัปโหลดภาพปกขึ้นเซิร์ฟเวอร์ได้ กรุณาลองอัปโหลดภาพปกใหม่อีกครั้ง"
+          );
+        }
+      }
 
       for (const pkg of packagesToPost) {
         // If content is not customized, pass undefined so Server Action generates the type-specific template

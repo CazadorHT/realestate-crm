@@ -58,6 +58,10 @@ interface StudioContentEditorProps {
   setSpecFontSizeCustom?: (val: number) => void;
   customProjectName: string;
   setCustomProjectName: (v: string) => void;
+  headerYOffset?: number;
+  setHeaderYOffset?: (val: number) => void;
+  cardYOffset?: number;
+  setCardYOffset?: (val: number) => void;
   customTitle: string;
   setCustomTitle: (v: string) => void;
   customTransitText: string;
@@ -198,6 +202,10 @@ interface StudioContentEditorProps {
 }
 
 export function StudioContentEditor({
+  headerYOffset = 0,
+  setHeaderYOffset,
+  cardYOffset = 0,
+  setCardYOffset,
   language: _studioLang,
   selectedBadges,
   onToggleBadge,
@@ -1198,8 +1206,8 @@ export function StudioContentEditor({
           </div>
         )}
 
-        {/* Editable AI Headline (Multi-line Support) */}
-        <div className="space-y-1">
+        {/* Editable AI Headline (Multi-line Support) + Luxury EN Sale/Rent Presets + Y-Offset */}
+        <div className="space-y-2">
           <div className="flex justify-between text-[11px] text-slate-400 font-medium">
             <span>{isEn ? "✨ AI Hook Headline" : "✨ พาดหัวบนภาพ (AI Hook)"}</span>
             <span className="text-[10px] text-amber-400/80">{isEn ? "Press Enter to wrap" : "กด Enter เพื่อเว้นบรรทัดได้"}</span>
@@ -1208,9 +1216,122 @@ export function StudioContentEditor({
             value={headline}
             onChange={(e) => setHeadline(e.target.value)}
             rows={2}
-            placeholder={isEn ? "Catchy headline on image (Press Enter to wrap lines)..." : "ข้อความพาดหัวบนภาพ (กด Enter เพื่อขึ้นบรรทัดใหม่ / เว้นบรรทัดได้)..."}
+            placeholder={isEn ? "e.g. LUXURY CONDO FOR RENT / HOME OFFICE FOR RENT..." : "เช่น LUXURY CONDO FOR RENT / HOME OFFICE FOR RENT (ปล่อยว่างเพื่อใช้ค่าอัตโนมัติ)..."}
             className="w-full bg-slate-800/80 border border-slate-700 text-white text-xs p-2 rounded-xl focus:outline-none focus:ring-1 focus:ring-amber-400 resize-none font-medium leading-relaxed placeholder:text-slate-500"
           />
+
+          {/* 1-Click Luxury English Headline Presets separated by RENT / SALE */}
+          <div className="space-y-1.5 rounded-xl bg-slate-900/60 border border-slate-800 p-2">
+            <div className="space-y-1">
+              <div className="text-[10px] font-bold text-sky-400">🔑 FOR RENT (เช่า)</div>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  "LUXURY CONDO FOR RENT",
+                  "MODERN CONDO FOR RENT",
+                  "LUXURY HOUSE FOR RENT",
+                  "MODERN HOUSE FOR RENT",
+                  "HOME OFFICE FOR RENT",
+                  "POOL VILLA FOR RENT",
+                  "TOWNHOME FOR RENT",
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setHeadline(preset)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
+                      headline.trim().toUpperCase() === preset
+                        ? "bg-sky-600 text-white border-sky-400"
+                        : "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1 pt-1 border-t border-slate-800/80">
+              <div className="text-[10px] font-bold text-amber-400">🏷️ FOR SALE (ขาย)</div>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  "LUXURY CONDO FOR SALE",
+                  "MODERN CONDO FOR SALE",
+                  "LUXURY HOUSE FOR SALE",
+                  "MODERN HOUSE FOR SALE",
+                  "HOME OFFICE FOR SALE",
+                  "POOL VILLA FOR SALE",
+                  "TOWNHOME FOR SALE",
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setHeadline(preset)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
+                      headline.trim().toUpperCase() === preset
+                        ? "bg-amber-600 text-white border-amber-400"
+                        : "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Vertical Position Nudgers (Up / Down) for Headline & Bottom Title */}
+          {(setHeaderYOffset || setCardYOffset) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl bg-slate-900/60 border border-slate-800 p-2">
+              {setHeaderYOffset && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-slate-300 font-semibold">
+                    <span>↕️ {isEn ? "Headline Vertical" : "ขยับพาดหัวบนขึ้น–ลง"}</span>
+                    <button
+                      type="button"
+                      onClick={() => setHeaderYOffset(0)}
+                      className="text-sky-400 hover:text-sky-300 font-mono cursor-pointer"
+                      title="รีเซ็ตกลับ 0"
+                    >
+                      {headerYOffset > 0 ? `+${headerYOffset}` : headerYOffset}px (รีเซ็ต)
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={-80}
+                    max={120}
+                    step={2}
+                    value={headerYOffset}
+                    onChange={(e) => setHeaderYOffset(Number(e.target.value))}
+                    className="w-full accent-sky-500 cursor-pointer"
+                  />
+                </div>
+              )}
+              {setCardYOffset && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-slate-300 font-semibold">
+                    <span>↕️ {isEn ? "Title Vertical" : "ขยับชื่อโครงการล่างขึ้น–ลง"}</span>
+                    <button
+                      type="button"
+                      onClick={() => setCardYOffset(0)}
+                      className="text-amber-400 hover:text-amber-300 font-mono cursor-pointer"
+                      title="รีเซ็ตกลับ 0"
+                    >
+                      {cardYOffset > 0 ? `+${cardYOffset}` : cardYOffset}px (รีเซ็ต)
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={-120}
+                    max={80}
+                    step={2}
+                    value={cardYOffset}
+                    onChange={(e) => setCardYOffset(Number(e.target.value))}
+                    className="w-full accent-amber-500 cursor-pointer"
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Custom Text Color Pickers */}

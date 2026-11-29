@@ -79,6 +79,48 @@ export interface StarterTemplate {
 }
 
 export const STARTER_TEMPLATES: StarterTemplate[] = [
+  // --- 0. VCC ASSET SIGNATURE 1:1 COLLAGE ---
+  {
+    id: "vcc_signature_collage",
+    name: {
+      th: "🎨 ปก VCC Signature (คอลลาจ 3 รูป)",
+      en: "🎨 VCC Signature (3-Photo Collage)",
+    },
+    subtitle: {
+      th: "แถบน้ำเงินบน-ล่าง + คอลลาจ 3 รูป + ไอคอนสเปกขาวคลีน 1:1",
+      en: "Royal Blue Header + 3-Photo Collage + Clean White Specs (1:1)",
+    },
+    icon: "🎨",
+    badge: {
+      th: "VCC แนะนำ 1:1",
+      en: "VCC Signature 1:1",
+    },
+    badgeColor: "indigo",
+    ratio: "1:1",
+    category: "1:1",
+    description: {
+      th: "เทมเพลตปกแบรนด์ VCC Asset สไตล์โปร แถบราคาด้านบน + คอลลาจ 3 รูป + สเปกไอคอนขาวด้านล่าง พร้อมลงกลุ่ม & Marketplace",
+      en: "Signature VCC Asset 1:1 cover with bold blue price header, 3-photo asymmetric collage, and navy footer with crisp white spec icons.",
+    },
+    config: {
+      aspectRatio: "1:1",
+      layout: "vcc_collage",
+      theme: "modern",
+      cardBackground: "solid",
+      cardOpacity: 0,
+      contentPosition: "bottom",
+      fontSizeScale: "md",
+      priceFontSizeScale: "xl",
+      specFontSizeScale: "md",
+      priceFormatStyle: "default",
+      photoFilter: "none",
+      showCardContent: true,
+      showSpecs: true,
+      showPrice: true,
+      showHeadline: true,
+      showBrandingHeader: false,
+    },
+  },
   // --- 1. FACEBOOK HORIZONTAL ALBUM (3:2) ---
   {
     id: "fb_cover_minimal",

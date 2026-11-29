@@ -111,6 +111,7 @@ export function StudioLayoutControls({
       case "split_two":
         return 2;
       case "hero_plus_two":
+      case "vcc_collage":
         return 3;
       case "four_grid":
         return 4;
@@ -150,6 +151,7 @@ export function StudioLayoutControls({
             { id: "single", label: isEn ? "1 Hero" : "1 รูปใหญ่", sub: "1 Hero" },
             { id: "split_two", label: isEn ? "2 Split" : "2 รูปคู่", sub: "Split 2" },
             { id: "hero_plus_two", label: isEn ? "3 Photos" : "3 รูปฮิต", sub: "1 Hero+2" },
+            { id: "vcc_collage", label: isEn ? "VCC Cover" : "🎨 VCC ปก 3 รูป", sub: "Brand 1:1" },
             { id: "four_grid", label: isEn ? "4 Grid" : "4 รูปกริด", sub: "2x2 Grid" },
             { id: "five_grid", label: isEn ? "5 Grid" : "5 รูปกริด", sub: isEn ? "1 Hero+2x2" : "1 ใหญ่+4 กริด" },
             { id: "six_grid", label: isEn ? "6 Grid" : "6 รูปกริด", sub: isEn ? "2x3 (3 rows)" : "2x3 (3 แถว)" },

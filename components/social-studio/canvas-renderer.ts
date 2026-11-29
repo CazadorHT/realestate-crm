@@ -91,6 +91,7 @@ import { drawBackgroundLayout, applyPhotoFilter } from "./renderer/background-la
 import { renderTextEffect, drawPromoOverlay } from "./renderer/text-effects";
 import { renderCalloutPointers } from "./renderer/callout-pointers";
 import { renderCustomTexts } from "./renderer/custom-texts";
+import { renderVccCollageBanner } from "./renderer/vcc-collage";
 
 interface SpecPillItem {
   icon?: "bed" | "bath" | "parking" | "sqm" | "land" | "floor";
@@ -465,6 +466,28 @@ export async function renderBannerToCanvas(
 
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas 2D context not supported");
+
+  // Fast-path: VCC Asset Signature 1:1 Branded Collage Cover (with optional overlays)
+  if (options.layout === "vcc_collage") {
+    await renderVccCollageBanner(ctx, width, height, options);
+    if (options.promoText?.trim()) {
+      drawPromoOverlay(
+        ctx,
+        options.promoText,
+        options.promoPosition || "top_right",
+        options.promoColor || "#EF4444",
+        width,
+        height,
+      );
+    }
+    if (options.calloutPointers && options.calloutPointers.length > 0) {
+      renderCalloutPointers(ctx, options.calloutPointers, width, height);
+    }
+    if (options.customTexts && options.customTexts.length > 0) {
+      renderCustomTexts(ctx, options.customTexts, width, height);
+    }
+    return;
+  }
 
   // Font Size Multipliers
   const fScale =

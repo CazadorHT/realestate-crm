@@ -128,20 +128,55 @@ export function useSocialStudioState({ isOpen, property, initialLanguage = "th",
   const [customTitle, setCustomTitle] = useState<string>(
     initialLanguage === "en" && property.title_en ? property.title_en : (property.title || "")
   );
+  // Helper: extract numeric specs from DB first, with gentle title fallback when DB column is empty/0
+  const resolvePropertySpecs = (prop: SocialStudioProperty) => {
+    const anyP = prop as any;
+    const titleBlob = `${prop.title || ""} ${prop.title_en || ""}`;
+    const parseNum = (re: RegExp): number | null => {
+      const m = titleBlob.match(re);
+      return m?.[1] ? Number(m[1].replace(/,/g, "")) : null;
+    };
+
+    const bedrooms =
+      prop.bedrooms && prop.bedrooms > 0
+        ? prop.bedrooms
+        : parseNum(/(\d+)\s*(?:ห้องนอน|นอน|bed(?:room)?s?|br\b)/i);
+    const bathrooms =
+      prop.bathrooms && prop.bathrooms > 0
+        ? prop.bathrooms
+        : parseNum(/(\d+)\s*(?:ห้องน้ำ|น้ำ|bath(?:room)?s?)/i);
+    const sizeSqm =
+      (prop.size_sqm || anyP.floor_area || anyP.usable_area || null) ??
+      parseNum(/(\d+(?:\.\d+)?)\s*(?:ตร\.?\s*ม\.?|ตารางเมตร|sq\.?\s*m\.?|sqm)/i);
+    const landSqw =
+      (prop.land_size_sqwah || anyP.land_area || null) ??
+      parseNum(/(\d+(?:\.\d+)?)\s*(?:ตร\.?\s*ว\.?|ตารางวา|sq\.?\s*w\.?|sqw)/i);
+    const parking =
+      (prop.parking_slots || prop.parking || anyP.parking_spaces || null) ??
+      parseNum(/(?:จอดรถ(?:ได้)?(?:กว่า)?|parking)\s*(\d+)/i);
+    const floor =
+      (prop.floor || anyP.floor_number || null) ??
+      parseNum(/(?:ชั้น|floor)\s*(\d+)/i);
+
+    return { bedrooms, bathrooms, sizeSqm, landSqw, parking, floor };
+  };
+
+  const initSpecs = resolvePropertySpecs(property);
+
   const [customTransitText, setCustomTransitText] = useState<string>("");
-  const [customBedrooms, setCustomBedrooms] = useState<number | string | null>(property.bedrooms ?? "");
-  const [customBathrooms, setCustomBathrooms] = useState<number | string | null>(property.bathrooms ?? "");
-  const [customSizeSqm, setCustomSizeSqm] = useState<number | string | null>(property.size_sqm ?? "");
-  const [customLandSizeSqwah, setCustomLandSizeSqwah] = useState<number | string | null>(property.land_size_sqwah ?? (property as any).land_area ?? "");
-  const [customParking, setCustomParking] = useState<number | string | null>(property.parking_slots ?? property.parking ?? "");
-  const [customFloor, setCustomFloor] = useState<number | string | null>(property.floor ?? "");
+  const [customBedrooms, setCustomBedrooms] = useState<number | string | null>(initSpecs.bedrooms ?? "");
+  const [customBathrooms, setCustomBathrooms] = useState<number | string | null>(initSpecs.bathrooms ?? "");
+  const [customSizeSqm, setCustomSizeSqm] = useState<number | string | null>(initSpecs.sizeSqm ?? "");
+  const [customLandSizeSqwah, setCustomLandSizeSqwah] = useState<number | string | null>(initSpecs.landSqw ?? "");
+  const [customParking, setCustomParking] = useState<number | string | null>(initSpecs.parking ?? "");
+  const [customFloor, setCustomFloor] = useState<number | string | null>(initSpecs.floor ?? "");
   const [enabledSpecs, setEnabledSpecs] = useState<EnabledSpecsConfig>(() => ({
-    bedrooms: Boolean(property.bedrooms),
-    bathrooms: Boolean(property.bathrooms),
-    parking: Boolean(property.parking_slots ?? property.parking),
-    sizeSqm: Boolean(property.size_sqm ?? (property as any).floor_area),
-    landSizeSqwah: Boolean(property.land_size_sqwah ?? (property as any).land_area),
-    floor: Boolean(property.floor),
+    bedrooms: Boolean(initSpecs.bedrooms),
+    bathrooms: Boolean(initSpecs.bathrooms),
+    parking: Boolean(initSpecs.parking),
+    sizeSqm: Boolean(initSpecs.sizeSqm),
+    landSizeSqwah: Boolean(initSpecs.landSqw),
+    floor: Boolean(initSpecs.floor),
   }));
 
   // Helper: Reliable Clean Project Name across 4 languages
@@ -319,20 +354,22 @@ export function useSocialStudioState({ isOpen, property, initialLanguage = "th",
     const currentPropTitle = language === "en" && property.title_en ? property.title_en : property.title || "";
     setCustomProjectName(projName);
     setCustomTitle(currentPropTitle);
+    const nextSpecs = resolvePropertySpecs(property);
+
     setCustomTransitText("");
-    setCustomBedrooms(property.bedrooms ?? "");
-    setCustomBathrooms(property.bathrooms ?? "");
-    setCustomSizeSqm(property.size_sqm ?? "");
-    setCustomLandSizeSqwah(property.land_size_sqwah ?? (property as any).land_area ?? "");
-    setCustomParking(property.parking_slots ?? property.parking ?? "");
-    setCustomFloor(property.floor ?? "");
+    setCustomBedrooms(nextSpecs.bedrooms ?? "");
+    setCustomBathrooms(nextSpecs.bathrooms ?? "");
+    setCustomSizeSqm(nextSpecs.sizeSqm ?? "");
+    setCustomLandSizeSqwah(nextSpecs.landSqw ?? "");
+    setCustomParking(nextSpecs.parking ?? "");
+    setCustomFloor(nextSpecs.floor ?? "");
     setEnabledSpecs({
-      bedrooms: Boolean(property.bedrooms),
-      bathrooms: Boolean(property.bathrooms),
-      parking: Boolean(property.parking_slots ?? property.parking),
-      sizeSqm: Boolean(property.size_sqm ?? (property as any).floor_area),
-      landSizeSqwah: Boolean(property.land_size_sqwah ?? (property as any).land_area),
-      floor: Boolean(property.floor),
+      bedrooms: Boolean(nextSpecs.bedrooms),
+      bathrooms: Boolean(nextSpecs.bathrooms),
+      parking: Boolean(nextSpecs.parking),
+      sizeSqm: Boolean(nextSpecs.sizeSqm),
+      landSizeSqwah: Boolean(nextSpecs.landSqw),
+      floor: Boolean(nextSpecs.floor),
     });
     hasFetchedInitialAI.current = false;
     fetchAIContent(language);
@@ -1271,10 +1308,10 @@ export function useSocialStudioState({ isOpen, property, initialLanguage = "th",
         specs: {
           bedrooms: customBedrooms !== "" && customBedrooms !== null ? Number(customBedrooms) : (property.bedrooms ?? null),
           bathrooms: customBathrooms !== "" && customBathrooms !== null ? Number(customBathrooms) : (property.bathrooms ?? null),
-          sizeSqm: customSizeSqm !== "" && customSizeSqm !== null ? Number(customSizeSqm) : (property.size_sqm ?? null),
+          sizeSqm: customSizeSqm !== "" && customSizeSqm !== null ? Number(customSizeSqm) : (property.size_sqm ?? (property as any).floor_area ?? null),
           landSizeSqwah: customLandSizeSqwah !== "" && customLandSizeSqwah !== null ? Number(customLandSizeSqwah) : (property.land_size_sqwah ?? (property as any).land_area ?? null),
-          floor: customFloor !== "" && customFloor !== null ? Number(customFloor) : (property.floor ?? null),
-          parking: customParking !== "" && customParking !== null ? Number(customParking) : (property.parking_slots ?? property.parking ?? null),
+          floor: customFloor !== "" && customFloor !== null ? Number(customFloor) : (property.floor ?? (property as any).floor_number ?? null),
+          parking: customParking !== "" && customParking !== null ? Number(customParking) : (property.parking_slots ?? property.parking ?? (property as any).parking_spaces ?? null),
         },
         enabledSpecs,
         ownershipBadge: selectedBadges.find((b) => {

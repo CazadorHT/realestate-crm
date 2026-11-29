@@ -1,6 +1,6 @@
 export type AspectRatio = "9:16" | "1:1" | "4:5" | "2:3" | "3:2";
 export type StudioTheme = "luxury" | "modern" | "hotdeal" | "emerald" | "purple" | "orange" | "custom";
-export type StudioLayout = "single" | "split_two" | "hero_plus_two" | "four_grid" | "five_grid" | "six_grid";
+export type StudioLayout = "single" | "split_two" | "hero_plus_two" | "vcc_collage" | "four_grid" | "five_grid" | "six_grid";
 export type CardBackground =
   | "frosted_luxury"
   | "crystal_glass"

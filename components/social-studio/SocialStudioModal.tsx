@@ -92,7 +92,7 @@ export function SocialStudioModal({
         ? 1
         : newLayout === "split_two"
           ? 2
-          : newLayout === "hero_plus_two"
+          : newLayout === "hero_plus_two" || newLayout === "vcc_collage"
             ? 3
             : newLayout === "four_grid"
               ? 4
@@ -575,6 +575,10 @@ export function SocialStudioModal({
                       }
                       headline={state.headline}
                       setHeadline={state.setHeadline}
+                      headerYOffset={state.headerYOffset}
+                      setHeaderYOffset={state.setHeaderYOffset}
+                      cardYOffset={state.cardYOffset}
+                      setCardYOffset={state.setCardYOffset}
                       targetListingType={state.targetListingType}
                       setTargetListingType={state.setTargetListingType}
                       hasBothSaleAndRent={state.hasBothSaleAndRent}

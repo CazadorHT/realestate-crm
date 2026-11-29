@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
     const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
     const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
     const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") || 250), 300);
-    const cacheKey = `vcc_ext_active_props_v1:${limit}`;
+    const cacheKey = `vcc_ext_active_props_v2:${limit}`;
 
     // Serve from Upstash Redis cache (5-min TTL) to slash Supabase egress by >95%
     if (!q && !forceRefresh && redis) {
@@ -104,7 +104,9 @@ export async function GET(req: NextRequest) {
           title,
           description,
           address_info,
-          meta_data
+          meta_data,
+          amenities,
+          pricing
         ),
         property_images (
           image_url,
@@ -143,6 +145,15 @@ export async function GET(req: NextRequest) {
             slug?: string;
             project_name?: string;
             project_name_en?: string;
+          };
+          amenities?: {
+            is_pet_friendly?: boolean;
+            allow_airbnb?: boolean;
+            has_flexible_lease?: boolean;
+            airbnb_min_contract?: string | null;
+          };
+          pricing?: {
+            min_contract_months?: number | null;
           };
         };
 
@@ -196,6 +207,17 @@ export async function GET(req: NextRequest) {
 
         const slug = String(row.slug || details.meta_data?.slug || row.id);
 
+        const minContractMonths =
+          details.pricing?.min_contract_months && Number(details.pricing.min_contract_months) > 0
+            ? Number(details.pricing.min_contract_months)
+            : null;
+        const isPetFriendly = Boolean(details.amenities?.is_pet_friendly);
+        const allowShortTerm = Boolean(
+          details.amenities?.has_flexible_lease ||
+            details.amenities?.allow_airbnb ||
+            (minContractMonths !== null && minContractMonths < 12),
+        );
+
         return {
           id: String(row.id),
           title: titleTh,
@@ -209,6 +231,9 @@ export async function GET(req: NextRequest) {
           bedrooms: row.bedrooms ? Number(row.bedrooms) : null,
           bathrooms: row.bathrooms ? Number(row.bathrooms) : null,
           sizeSqm: row.floor_area ? Number(row.floor_area) : null,
+          isPetFriendly,
+          minContractMonths,
+          allowShortTerm,
           district: details.address_info?.district || "",
           province: details.address_info?.province || "",
           popularArea: details.address_info?.popular_area || "",
