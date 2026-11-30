@@ -12,23 +12,32 @@ import {
  */
 export async function GET(request: NextRequest) {
   try {
-    if (
+    const isCacheBust =
       request.nextUrl.searchParams.get("fresh") === "1" ||
-      process.env.NODE_ENV === "development"
-    ) {
+      request.nextUrl.searchParams.has("v");
+    if (isCacheBust || process.env.NODE_ENV === "development") {
       invalidateMapPinsMemoryCache();
     }
     const payload = await getPublicMapPins();
-    const cacheHeader =
-      payload.pins.length > 0
-        ? "public, max-age=3600, s-maxage=2592000, stale-while-revalidate=31536000"
-        : "no-cache, no-store, must-revalidate";
+    const shouldCacheOnCdn = payload.pins.length > 0 && !isCacheBust;
 
-    return NextResponse.json(payload, {
-      headers: {
-        "Cache-Control": cacheHeader,
-      },
-    });
+    const headers: Record<string, string> = shouldCacheOnCdn
+      ? {
+          // Browser: always revalidate (max-age=0) — browser cache cannot be purged on-demand.
+          "Cache-Control":
+            "public, max-age=0, must-revalidate, s-maxage=2592000, stale-while-revalidate=31536000",
+          // Vercel Edge CDN: consumes this header and strips s-maxage from Cache-Control downstream
+          "Vercel-CDN-Cache-Control":
+            "public, s-maxage=2592000, stale-while-revalidate=31536000",
+          // Cloudflare Edge CDN (RFC 9213): passed through untouched by Vercel, purged by revalidatePropertyPublicCache
+          "Cloudflare-CDN-Cache-Control":
+            "public, max-age=2592000, stale-while-revalidate=31536000",
+        }
+      : {
+          "Cache-Control": "no-cache, no-store, must-revalidate",
+        };
+
+    return NextResponse.json(payload, { headers });
   } catch (error) {
     console.error("[API /api/public/map-pins] Error:", error);
     return NextResponse.json(

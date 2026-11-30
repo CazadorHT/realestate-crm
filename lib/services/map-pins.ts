@@ -473,10 +473,12 @@ const fetchCachedMapPinsPayload = unstable_cache(
 );
 
 export const getPublicMapPins = cache(async (): Promise<MapPinsPayload> => {
+  // NOTE: The in-process memory cache is ONLY used as a fallback on errors.
+  // Serving it as a primary hit caused stale inventory on serverless: on-demand
+  // invalidation only clears the instance that handled the mutation, while other
+  // warm instances kept serving the old list for up to 1 hour.
+  // The Next.js Data Cache (unstable_cache) is shared and purged globally via tags.
   const cached = getMapPinsMemoryCache();
-  if (cached && cached.pins.length > 0) {
-    return cached;
-  }
   try {
     const payload = await fetchCachedMapPinsPayload();
     if (payload && payload.pins.length > 0) {

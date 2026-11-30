@@ -111,11 +111,33 @@ export function PropertySearchPage({
   // 1b. Lightweight Full-Inventory Pipeline (~15KB gzipped, cached 1 year)
   // Provides 100% full-inventory client-side parity across grid, split, and map views
   const isMapActive = viewMode !== "grid";
+  // Server-rendered listings are always fresh (ISR purged on mutation). Only check IDs
+  // with valid Thailand coordinates (matching map-pins.ts bounds) so listings without
+  // coordinates never trigger endless cache-busting refetches to Origin.
+  const freshPropertyIds = useMemo(
+    () =>
+      (initialProperties || [])
+        .filter((p) => {
+          const lat = (p as { latitude?: number | null }).latitude;
+          const lng = (p as { longitude?: number | null }).longitude;
+          return (
+            Boolean(p.id) &&
+            typeof lat === "number" &&
+            typeof lng === "number" &&
+            lat >= 5 &&
+            lat <= 21 &&
+            lng >= 97 &&
+            lng <= 106
+          );
+        })
+        .map((p) => p.id),
+    [initialProperties]
+  );
   const {
     pins: mapPins,
     stations: mapStations,
     isLoading: isMapPinsLoading,
-  } = useMapPins(true);
+  } = useMapPins(true, null, freshPropertyIds);
 
   // Full inventory for filtering & facets: prefer full inventory from mapPins if loaded, fallback to properties
   const inventorySource = useMemo(() => {
