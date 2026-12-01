@@ -25,7 +25,9 @@ import {
   Minimize2,
   DollarSign,
   Maximize,
+  BedDouble,
 } from "lucide-react";
+import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import {
   FaFire as FireIcon,
   FaTrainSubway as TrainIcon,
@@ -34,6 +36,7 @@ import {
 import { PriceRangeSelect } from "./PriceRangeSelect";
 import { AreaSizeSelect } from "./AreaSizeSelect";
 import { QuickFeatureFilters } from "./QuickFeatureFilters";
+import { UNIT_LAYOUT_CONFIG, UNIT_LAYOUT_ENUM, unitLayoutLabel } from "@/features/properties/labels";
 import { StationSearchSelect } from "./StationSearchSelect";
 import { cn } from "@/lib/utils";
 import { formatStationLabel } from "@/lib/property-utils";
@@ -102,6 +105,8 @@ interface DesktopFiltersProps {
   setMaxSize: (v: string) => void;
   bedrooms: string;
   setBedrooms: (v: string) => void;
+  unitLayout?: string;
+  setUnitLayout?: (v: string) => void;
   nearTrain: boolean;
   setNearTrain: (v: boolean) => void;
   petFriendly: boolean;
@@ -119,6 +124,7 @@ interface DesktopFiltersProps {
   cbd?: boolean;
   setCbd?: (v: boolean) => void;
   availableBedrooms: Record<string, number>;
+  availableUnitLayouts?: Record<string, number>;
   availableStations: {
     name: string;
     count: number;
@@ -238,6 +244,8 @@ export function DesktopFilters({
   setMaxSize,
   bedrooms,
   setBedrooms,
+  unitLayout = "ALL",
+  setUnitLayout,
   nearTrain,
   setNearTrain,
   petFriendly,
@@ -255,6 +263,7 @@ export function DesktopFilters({
   cbd,
   setCbd,
   availableBedrooms,
+  availableUnitLayouts = {},
   availableStations,
   allStations,
   availableProvinces,
@@ -283,6 +292,7 @@ export function DesktopFilters({
   setBulkFilters,
 }: DesktopFiltersProps) {
   const [showBottomPanel, setShowBottomPanel] = useState(false);
+  const [isRoomDialogOpen, setIsRoomDialogOpen] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showLeftArrow, setShowLeftArrow] = useState(false);
@@ -609,6 +619,7 @@ export function DesktopFilters({
       minSize !== "0" ||
       maxSize !== "0" ||
       bedrooms !== "ALL" ||
+      (unitLayout && unitLayout !== "ALL") ||
       petFriendly ||
       fullyFurnished ||
       isForeigner ||
@@ -629,6 +640,7 @@ export function DesktopFilters({
     minSize,
     maxSize,
     bedrooms,
+    unitLayout,
     petFriendly,
     fullyFurnished,
     isForeigner,
@@ -646,6 +658,7 @@ export function DesktopFilters({
     if (area && area !== "ALL") count += selectedAreaList.length > 0 ? selectedAreaList.length : 1;
     if (transitStation) count += 1;
     if (bedrooms && bedrooms !== "ALL") count += 1;
+    if (unitLayout && unitLayout !== "ALL") count += 1;
     if ((minPrice && minPrice !== "0") || (maxPrice && maxPrice !== "0")) count += 1;
     if ((minSize && minSize !== "0") || (maxSize && maxSize !== "0")) count += 1;
     if (petFriendly) count += 1;
@@ -665,6 +678,7 @@ export function DesktopFilters({
     selectedAreaList,
     transitStation,
     bedrooms,
+    unitLayout,
     minPrice,
     maxPrice,
     minSize,
@@ -919,32 +933,222 @@ export function DesktopFilters({
           className="w-[190px]"
         />
 
-        <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200 shadow-sm h-10">
-          <span className="text-xs text-slate-500 font-medium px-2">
-            {t("search.bedrooms")}
-          </span>
-          {["ALL", "1", "2", "3", "4+"].map((bed) => {
-            const count = availableBedrooms[bed] || 0;
-            const isDisabled = count === 0 && bed !== "ALL";
-
-            return (
-              <button
-                key={bed}
-                disabled={isDisabled}
-                onClick={() => setBedrooms(bedrooms === bed && bed !== "ALL" ? "ALL" : bed)}
-                className={`h-8 px-3 rounded-lg transition-all font-medium text-xs flex items-center gap-1.5 ${
-                  bedrooms === bed
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : isDisabled
-                      ? "text-slate-300 bg-slate-50 cursor-not-allowed opacity-60"
-                      : "text-slate-600 hover:bg-indigo-50"
-                }`}
-              >
-                <span>{bed === "ALL" ? t("common.all") : bed}</span>
-              </button>
+        {/* Combined 1-slot Bedrooms + Unit Layout Trigger -> ResponsiveDialog with live counts */}
+        {(() => {
+          const langKey = language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
+          const hasBed = bedrooms !== "ALL";
+          const hasLayout = Boolean(unitLayout && unitLayout !== "ALL");
+          const isActive = hasBed || hasLayout;
+          const summaryParts: string[] = [];
+          if (hasBed) {
+            summaryParts.push(
+              language === "en" ? `${bedrooms} Bed` : language === "zh" ? `${bedrooms}卧` : `${bedrooms} นอน`,
             );
-          })}
-        </div>
+          }
+          if (hasLayout) {
+            summaryParts.push(unitLayoutLabel(unitLayout, langKey));
+          }
+          const triggerLabel =
+            summaryParts.length > 0
+              ? summaryParts.join(" • ")
+              : language === "en"
+                ? "Rooms / Layout"
+                : language === "zh"
+                  ? "卧室 / 户型"
+                  : "ห้องนอน / รูปแบบ";
+
+          return (
+            <ResponsiveDialog
+              open={isRoomDialogOpen}
+              onOpenChange={setIsRoomDialogOpen}
+              title={
+                <span className="flex items-center gap-2">
+                  <BedDouble className="w-5 h-5 text-indigo-600" />
+                  <span>
+                    {language === "en"
+                      ? "Bedrooms & Unit Layout"
+                      : language === "zh"
+                        ? "卧室数量与户型"
+                        : "จำนวนห้องนอน & ประเภทห้อง"}
+                  </span>
+                </span>
+              }
+              description={
+                language === "en"
+                  ? "Select bedrooms and preferred unit layout"
+                  : language === "zh"
+                    ? "选择卧室数量与偏好户型"
+                    : "เลือกจำนวนห้องนอนและรูปแบบยูนิตที่ต้องการ"
+              }
+              trigger={
+                <button
+                  type="button"
+                  className={cn(
+                    "flex items-center justify-between gap-2 h-10 px-3 rounded-xl border shadow-sm text-xs font-medium transition-all cursor-pointer whitespace-nowrap",
+                    isActive
+                      ? "bg-indigo-50 border-indigo-300 text-indigo-700"
+                      : "bg-white border-slate-200 text-slate-700 hover:border-indigo-200 hover:bg-slate-50",
+                  )}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <BedDouble className={cn("w-3.5 h-3.5 shrink-0", isActive ? "text-indigo-600" : "text-slate-400")} />
+                    <span className="truncate max-w-[140px]">{triggerLabel}</span>
+                  </span>
+                  <ChevronDown className={cn("w-3.5 h-3.5 shrink-0 opacity-60", isActive ? "text-indigo-600" : "text-slate-400")} />
+                </button>
+              }
+              footer={
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setBedrooms("ALL");
+                      setUnitLayout?.("ALL");
+                    }}
+                    className="text-slate-500 hover:text-slate-800"
+                  >
+                    {language === "en" ? "Reset" : language === "zh" ? "重置" : "ล้างค่า"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setIsRoomDialogOpen(false)}
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 rounded-xl"
+                  >
+                    {language === "en" ? "Apply" : language === "zh" ? "确定" : "ตกลง"}
+                  </Button>
+                </div>
+              }
+            >
+              <div className="space-y-5 py-2">
+                {/* Section 1: Bedrooms with counts */}
+                <div className="space-y-2.5">
+                  <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    {t("search.bedrooms")}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {["ALL", "1", "2", "3", "4+"].map((bed) => {
+                      const count = availableBedrooms[bed] || 0;
+                      const isSelected = bedrooms === bed;
+                      const isDisabled = !isSelected && count === 0 && bed !== "ALL";
+                      return (
+                        <button
+                          key={bed}
+                          type="button"
+                          disabled={isDisabled}
+                          onClick={() => setBedrooms(isSelected && bed !== "ALL" ? "ALL" : bed)}
+                          className={cn(
+                            "h-10 px-3.5 rounded-xl border text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer",
+                            isSelected
+                              ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                              : isDisabled
+                                ? "bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed opacity-60"
+                                : "bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40",
+                          )}
+                        >
+                          <span>
+                            {bed === "ALL"
+                              ? t("common.all")
+                              : `${bed} ${language === "en" ? (bed === "1" ? "Bed" : "Beds") : language === "zh" ? "卧" : "ห้องนอน"}`}
+                          </span>
+                          {count > 0 && (
+                            <span
+                              className={cn(
+                                "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                                isSelected
+                                  ? "bg-white/20 text-white"
+                                  : "bg-slate-100 text-slate-600",
+                              )}
+                            >
+                              {count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Section 2: Unit Layout with counts */}
+                {setUnitLayout && (
+                  <div className="space-y-2.5 pt-3 border-t border-slate-100">
+                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      {language === "en"
+                        ? "Unit Layout / Room Type"
+                        : language === "zh"
+                          ? "户型类别"
+                          : "ประเภทห้อง / รูปแบบยูนิต"}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setUnitLayout("ALL")}
+                        className={cn(
+                          "h-10 px-3.5 rounded-xl border text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer",
+                          unitLayout === "ALL"
+                            ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                            : "bg-white text-slate-700 border-slate-200 hover:border-purple-300 hover:bg-purple-50/40",
+                        )}
+                      >
+                        <span>{t("common.all")}</span>
+                        {(availableUnitLayouts.ALL || 0) > 0 && (
+                          <span
+                            className={cn(
+                              "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                              unitLayout === "ALL"
+                                ? "bg-white/20 text-white"
+                                : "bg-slate-100 text-slate-600",
+                            )}
+                          >
+                            {availableUnitLayouts.ALL}
+                          </span>
+                        )}
+                      </button>
+                      {UNIT_LAYOUT_ENUM.map((key) => {
+                        const count = availableUnitLayouts[key] || 0;
+                        const isSelected = unitLayout === key;
+                        const isDisabled = !isSelected && count === 0;
+                        const lbl = UNIT_LAYOUT_CONFIG[key].label[langKey];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            disabled={isDisabled}
+                            onClick={() => setUnitLayout(isSelected ? "ALL" : key)}
+                            className={cn(
+                              "h-10 px-3.5 rounded-xl border text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer",
+                              isSelected
+                                ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                                : isDisabled
+                                  ? "bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed opacity-60"
+                                  : "bg-white text-slate-700 border-slate-200 hover:border-purple-300 hover:bg-purple-50/40",
+                            )}
+                          >
+                            <span>{lbl}</span>
+                            <span
+                              className={cn(
+                                "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                                isSelected
+                                  ? "bg-white/20 text-white"
+                                  : count > 0
+                                    ? "bg-purple-50 text-purple-700"
+                                    : "bg-slate-100 text-slate-400",
+                              )}
+                            >
+                              {count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </ResponsiveDialog>
+          );
+        })()}
 
         <StationSearchSelect
           transitStation={transitStation}
@@ -1159,6 +1363,13 @@ export function DesktopFilters({
                           label={`${bedrooms} ${t("search.bedrooms")}`}
                           onClear={() => setBedrooms("ALL")}
                           variant="slate"
+                        />
+                      )}
+                      {unitLayout && unitLayout !== "ALL" && setUnitLayout && (
+                        <Badge
+                          label={unitLayoutLabel(unitLayout, language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th")}
+                          onClear={() => setUnitLayout("ALL")}
+                          variant="purple"
                         />
                       )}
                       {/* Price Badge */}

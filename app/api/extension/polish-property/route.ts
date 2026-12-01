@@ -230,6 +230,7 @@ ${rawText}
   "description_html": "เนื้อหาส่วนที่ 2-6 จัดรูปแบบด้วย HTML Tags (<h2>, <p>, <ul>, <li>, <strong>) พร้อม Emoji สวยงาม ห้ามใส่เบอร์เจ้าของ",
   "social_post": "โพสต์พร้อมลงโซเชียลครบทั้ง 7 ส่วน (รวมหัวข้อและแฮชแท็ก) พร้อม Emoji แบบ Plain Text ห้ามใส่เบอร์เจ้าของ",
   "property_type": "CONDO | HOUSE | TOWNHOME | LAND | COMMERCIAL_BUILDING | WAREHOUSE | OFFICE_BUILDING | VILLA | POOL_VILLA | HOME_OFFICE | OTHER",
+  "unit_layout": "STUDIO | SIMPLEX | ONE_BED_PLUS | DUPLEX | LOFT | PENTHOUSE | COMBINE | TWIN_HOUSE | SERVICED_OFFICE | null (สำหรับคอนโดให้ระบุประเภทห้อง เช่น 1 Bed Plus=ONE_BED_PLUS, ดูเพล็กซ์=DUPLEX, ลอฟท์/เพดานสูง=LOFT, เพนท์เฮาส์=PENTHOUSE, สตูดิโอ=STUDIO, ห้อง Combine=COMBINE, ห้องปกติ=SIMPLEX; สำหรับบ้านแฝด=TWIN_HOUSE; Serviced Office=SERVICED_OFFICE)",
   "listing_type": "SALE | RENT | SALE_AND_RENT",
   "price": number หรือ null (ราคาขายสุทธิเป็นตัวเลขบาท เช่น 4500000),
   "rental_price": number หรือ null (ค่าเช่าต่อเดือนเป็นตัวเลขบาท เช่น 18000),
@@ -237,7 +238,13 @@ ${rawText}
   "land_size_sqwah": number หรือ null,
   "bedrooms": number หรือ null (สำหรับคอนโด/บ้าน/ทาวน์โฮม/วิลล่า ถ้าโพสต์ไม่ได้ระบุไว้ชัดเจน ให้ประเมินจากขนาดพื้นที่ ตร.ม. และบริบท เช่น คอนโด 22-55 ตร.ม. มักเป็น 1 ห้องนอน เว้นแต่ระบุสตูดิโอให้ใส่ 0, 56-95 ตร.ม. มักเป็น 2 ห้องนอน),
   "bathrooms": number หรือ null (ถ้าโพสต์ไม่ได้ระบุไว้ชัดเจน ให้ประเมินจากขนาดพื้นที่และจำนวนห้องนอน เช่น คอนโด 1 ห้องนอน/สตูดิโอ มักเป็น 1 ห้องน้ำ),
-  "floor": number หรือ null,
+  "parking_slots": number หรือ null (จำนวนที่จอดรถ เช่น 1, 2, 4),
+  "floor": number หรือ null (ถ้าเป็นคอนโด/ออฟฟิศให้เช่าชั้นเดียว = อยู่ชั้นที่เท่าไหร่; ถ้าเป็นบ้าน/ทาวน์โฮม/โฮมออฟฟิศ/อาคารทั้งหลัง = จำนวนชั้นทั้งหมด เช่น 2, 3, 4),
+  "is_total_floors": boolean (true ถ้าเป็นจำนวนชั้นทั้งหมดของบ้าน/ทาวน์โฮม/วิลล่า/โฮมออฟฟิศ/ตึกแถว, false ถ้าเป็นเลขชั้นของคอนโด/ห้องเช่า),
+  "maid_rooms": number หรือ null (จำนวนห้องแม่บ้าน ถ้ามี),
+  "office_capacity": "จำนวนที่นั่ง/พนักงานที่รองรับ เช่น 10-15 หรือ null" หรือ null,
+  "halls": number หรือ null (จำนวนห้องโถง/ห้องรับแขก ถ้ามี),
+  "dining_rooms": number หรือ null (จำนวนห้องอาหาร ถ้ามี),
   "min_contract_months": number หรือ null,
   "orientation": "N" | "S" | "E" | "W" | "NE" | "NW" | "SE" | "SW" | null,
   "province": "ชื่อจังหวัดภาษาไทย เช่น กรุงเทพมหานคร" หรือ null,
@@ -252,6 +259,7 @@ ${rawText}
   "is_corner_unit": boolean,
   "has_pool_view": boolean,
   "has_city_view": boolean,
+  "special_features": ["เลือกเฉพาะคีย์ที่ตรงกับเงื่อนไข/จุดเด่นในโพสต์จริงเท่านั้น (ห้ามเดาถ้าโพสต์ปฏิเสธ เช่น ห้ามเลี้ยงสัตว์/ห้ามสูบบุหรี่) จากชุดคีย์: is_pet_friendly, is_foreigner_quota, allow_smoking, allow_airbnb, is_selling_with_tenant, has_flexible_lease, is_tax_registered, is_cbd, near_transit, is_renovated, is_corner_unit, is_fully_furnished, is_bare_shell, is_fully_fitted, is_never_lived_in, is_high_floor, is_smart_home, has_private_pool, is_high_ceiling, has_private_elevator, has_garden_view, has_pool_view, has_city_view, has_unblocked_view, has_river_view, facing_north, facing_south, facing_east, facing_west, is_grade_a, has_raised_floor, is_column_free, is_central_air, is_split_air, has_247_access, has_fiber_optic, has_multi_parking, is_green_building, has_large_kitchen, has_western_kitchen, has_separate_thai_kitchen, has_bar_counter, has_bathtub, has_walk_in_closet, has_private_garden, has_garage, has_bbq_area, has_home_theatre, has_private_gym, has_wine_cellar"],
   "owner_name_in_post": "ชื่อเจ้าของที่ระบุในโพสต์ เช่น คุณมิน หรือ K'Aoomeko (ถ้าไม่มีใส่ null)" หรือ null,
   "owner_phone": "เบอร์โทรเจ้าของจากโพสต์ (เฉพาะตัวเลข เช่น 0869266699) หรือ null" หรือ null,
   "owner_line_id": "LINE ID เจ้าของจากโพสต์ เช่น Aoomeko หรือ null" หรือ null,
@@ -370,7 +378,267 @@ ${rawText}
     const draftId = randomUUID();
     const uploadedImagePaths = await uploadImagesToStorage(body.images ?? [], draftId);
 
+    // Auto-detect all Step 2 Special Features (AI special_features + negation-safe Thai/EN regex)
+    const ALLOWED_SPECIAL_FEATURES = new Set<string>([
+      "is_pet_friendly",
+      "is_foreigner_quota",
+      "allow_smoking",
+      "allow_airbnb",
+      "is_selling_with_tenant",
+      "has_flexible_lease",
+      "is_tax_registered",
+      "is_cbd",
+      "near_transit",
+      "is_renovated",
+      "is_corner_unit",
+      "is_fully_furnished",
+      "is_bare_shell",
+      "is_fully_fitted",
+      "is_never_lived_in",
+      "is_high_floor",
+      "is_smart_home",
+      "has_private_pool",
+      "is_high_ceiling",
+      "has_private_elevator",
+      "has_garden_view",
+      "has_pool_view",
+      "has_city_view",
+      "has_unblocked_view",
+      "has_river_view",
+      "facing_north",
+      "facing_south",
+      "facing_east",
+      "facing_west",
+      "is_grade_a",
+      "has_raised_floor",
+      "is_column_free",
+      "is_central_air",
+      "is_split_air",
+      "has_247_access",
+      "has_fiber_optic",
+      "has_multi_parking",
+      "is_green_building",
+      "has_large_kitchen",
+      "has_western_kitchen",
+      "has_separate_thai_kitchen",
+      "has_bar_counter",
+      "has_bathtub",
+      "has_walk_in_closet",
+      "has_private_garden",
+      "has_garage",
+      "has_bbq_area",
+      "has_home_theatre",
+      "has_private_gym",
+      "has_wine_cellar",
+    ]);
+
+    const detectedFeatures: Record<string, boolean> = {};
+    if (Array.isArray(parsed.special_features)) {
+      for (const k of parsed.special_features) {
+        if (typeof k === "string" && ALLOWED_SPECIAL_FEATURES.has(k)) {
+          detectedFeatures[k] = true;
+        }
+      }
+    }
+
+    // Negation guards for sensitive rules
+    const noPets =
+      /(?:ไม่รับ|ห้าม|งด|ไม่อนุญาต)[^\n]{0,15}(?:สัตว์เลี้ยง|สัตว์|หมา|แมว)|no\s*pets?/i.test(rawText);
+    const noSmoking =
+      /(?:ห้าม|งด|ปลอด)[^\n]{0,12}(?:สูบบุหรี่|บุหรี่)|no\s*smoking/i.test(rawText);
+    const noAirbnb = /(?:ห้าม|งด|ไม่รับ)[^\n]{0,10}airbnb|no\s*airbnb/i.test(rawText);
+
+    if (noPets) delete detectedFeatures.is_pet_friendly;
+    if (noSmoking) delete detectedFeatures.allow_smoking;
+    if (noAirbnb) delete detectedFeatures.allow_airbnb;
+
+    const regexFeatureRules: Array<[string, RegExp, boolean?]> = [
+      ["is_pet_friendly", /pet[\s-]?friendly|เลี้ยงสัตว์ได้|รับสัตว์เลี้ยง|อนุญาตให้เลี้ยงสัตว์/i, !noPets],
+      ["is_foreigner_quota", /foreign(?:er)?\s*quota|โควต้า?ต่างชาติ|รับต่างชาติ|รับชาวต่างชาติ|expat\s*welcome/i],
+      ["allow_smoking", /สูบบุหรี่ได้|smoking\s*allowed/i, !noSmoking],
+      ["allow_airbnb", /airbnb\s*(?:friendly|allowed|ok)|รองรับ\s*airbnb|ปล่อย\s*airbnb\s*ได้/i, !noAirbnb],
+      ["is_selling_with_tenant", /ขายพร้อมผู้เช่า|sell(?:ing)?\s*with\s*tenant/i],
+      ["has_flexible_lease", /สัญญาระยะสั้น|เช่าระยะสั้น|short[\s-]?term|flexible\s*lease|สัญญา\s*[1-6]\s*เดือน/i],
+      ["is_tax_registered", /จดทะเบียนบริษัท|จดบริษัทได้|company\s*registrat/i],
+      ["is_renovated", /รีโนเวท|ตกแต่งใหม่|renovated/i],
+      ["is_corner_unit", /ห้องมุม|หลังมุม|corner\s*unit/i],
+      ["is_fully_furnished", /เฟอร์นิเจอร์ครบ|เฟอร์ครบ|ตกแต่งครบ|fully\s*furnished/i],
+      ["is_bare_shell", /ห้องเปล่า|บ้านเปล่า|bare\s*shell|unfurnished/i],
+      ["is_fully_fitted", /fully\s*fitted/i],
+      ["is_never_lived_in", /มือหนึ่ง|มือ\s*1\b|ห้องใหม่ไม่เคยเข้าอยู่|ไม่เคยเข้าอยู่|brand\s*new|never\s*lived\s*in/i],
+      ["is_high_floor", /ชั้นสูง|high\s*floor/i],
+      ["is_smart_home", /smart\s*home|สมาร์ทโฮม|digital\s*door\s*lock/i],
+      ["has_private_pool", /สระว่ายน้ำส่วนตัว|สระส่วนตัว|private\s*pool|pool\s*villa|พูลวิลล่า/i],
+      ["is_high_ceiling", /เพดานสูง|double\s*volume|high\s*ceiling|\bduplex\b|\bloft\b|ดูเพล็กซ์/i],
+      ["has_private_elevator", /ลิฟต์ส่วนตัว|private\s*(?:lift|elevator)/i],
+      ["has_garden_view", /วิวสวน|garden\s*view|park\s*view/i],
+      ["has_pool_view", /วิวสระ|pool\s*view/i],
+      ["has_city_view", /วิวเมือง|city\s*view/i],
+      ["has_unblocked_view", /วิวโล่ง|ไม่บล็อกวิว|ไม่บังวิว|unblocked\s*view/i],
+      ["has_river_view", /วิวแม่น้ำ|วิวโค้งน้ำ|river\s*view/i],
+      ["is_grade_a", /grade\s*a\b|เกรด\s*a\b|เกรดเอ/i],
+      ["has_raised_floor", /raised\s*floor|พื้นยก/i],
+      ["is_column_free", /column[\s-]?free|ไม่มีเสา/i],
+      ["is_central_air", /central\s*air|แอร์ส่วนกลาง/i],
+      ["is_split_air", /split[\s-]?type|แอร์แยก/i],
+      ["has_247_access", /เข้าออก\s*24\s*(?:ชม\.|ชั่วโมง)|24\/7\s*access/i],
+      ["has_fiber_optic", /fiber\s*optic|ไฟเบอร์ออปติก/i],
+      ["has_multi_parking", /จอดรถได้หลายคัน|multi\s*parking|ที่จอดรถ\s*[3-9]\d*\s*คัน/i],
+      ["is_green_building", /green\s*building|\bleed\b/i],
+      ["has_large_kitchen", /ครัวใหญ่|large\s*kitchen/i],
+      ["has_western_kitchen", /ครัวฝรั่ง|western\s*kitchen/i],
+      ["has_separate_thai_kitchen", /ครัวไทย|thai\s*kitchen/i],
+      ["has_bar_counter", /เคาน์เตอร์บาร์|bar\s*counter/i],
+      ["has_bathtub", /อ่างอาบน้ำ|bathtub|jacuzzi|จากุซซี่/i],
+      ["has_walk_in_closet", /walk[\s-]?in\s*closet|ห้องแต่งตัว/i],
+      ["has_private_garden", /สวนส่วนตัว|private\s*garden/i],
+      ["has_garage", /โรงจอดรถ|garage/i],
+      ["has_bbq_area", /บาร์บีคิว|\bbbq\b/i],
+      ["has_home_theatre", /โฮมเธียเตอร์|home\s*theat(?:re|er)/i],
+      ["has_private_gym", /ฟิตเนสส่วนตัว|private\s*gym/i],
+      ["has_wine_cellar", /ห้องเก็บไวน์|ตู้ไวน์|wine\s*cellar/i],
+    ];
+
+    for (const [key, re, guard] of regexFeatureRules) {
+      if (guard === false) continue;
+      if (re.test(rawText)) {
+        detectedFeatures[key] = true;
+      }
+    }
+
+    // Derived signals from floor / total floors / parking / maid / office capacity / orientation / transit
+    const floorNum = typeof parsed.floor === "number" && parsed.floor > 0 ? parsed.floor : null;
+    const isLandedBuildingType = [
+      "HOUSE",
+      "TOWNHOME",
+      "VILLA",
+      "POOL_VILLA",
+      "HOME_OFFICE",
+      "COMMERCIAL_BUILDING",
+    ].includes(propTypeStr);
+    const isTotalFloors =
+      typeof parsed.is_total_floors === "boolean"
+        ? parsed.is_total_floors
+        : isLandedBuildingType && (floorNum === null || floorNum <= 8);
+
+    // Parking slots (AI + Thai/EN regex fallback)
+    let parkingSlotsNum: number | null =
+      typeof parsed.parking_slots === "number" && parsed.parking_slots > 0
+        ? parsed.parking_slots
+        : null;
+    if (parkingSlotsNum === null) {
+      const pMatch =
+        rawText.match(/(?:ที่จอดรถ|จอดรถ(?:ได้)?|จอดได้|parking)\s*[:：]?\s*(\d{1,2})\s*(?:คัน|cars?|lots?|spaces?)?/i) ??
+        rawText.match(/(\d{1,2})\s*(?:ที่จอดรถ|คัน\s*(?:ที่จอด|จอดรถ)|parking\s*(?:spaces?|lots?|cars?))/i);
+      if (pMatch?.[1]) {
+        const n = Number(pMatch[1]);
+        if (n > 0 && n <= 50) parkingSlotsNum = n;
+      }
+    }
+    if (parkingSlotsNum !== null && parkingSlotsNum >= 3) {
+      detectedFeatures.has_multi_parking = true;
+    }
+
+    // Maid rooms (AI + regex fallback)
+    let maidRoomsNum: number | null =
+      typeof parsed.maid_rooms === "number" && parsed.maid_rooms > 0 ? parsed.maid_rooms : null;
+    if (maidRoomsNum === null) {
+      const mMatch =
+        rawText.match(/(\d)\s*(?:ห้องแม่บ้าน|maid(?:'s)?\s*rooms?)/i) ??
+        rawText.match(/(?:ห้องแม่บ้าน|maid(?:'s)?\s*room)\s*[:：]?\s*(\d)/i);
+      if (mMatch?.[1]) {
+        maidRoomsNum = Number(mMatch[1]);
+      } else if (/ห้องแม่บ้าน|maid(?:'s)?\s*room/i.test(rawText)) {
+        maidRoomsNum = 1;
+      }
+    }
+
+    // Office capacity (AI + regex fallback)
+    let officeCapacityStr: string | null =
+      typeof parsed.office_capacity === "string" && parsed.office_capacity.trim()
+        ? parsed.office_capacity.trim()
+        : null;
+    if (!officeCapacityStr) {
+      const capMatch = rawText.match(
+        /(?:รองรับ(?:พนักงาน)?|นั่งได้|capacity)\s*[:：]?\s*(\d{1,3}(?:\s*[-–~]\s*\d{1,3})?)\s*(?:คน|ท่าน|ที่นั่ง|seats?|pax|staff|workstations?)/i,
+      );
+      if (capMatch?.[1]) officeCapacityStr = capMatch[1].replace(/\s+/g, "");
+    }
+
+    const hallsNum = typeof parsed.halls === "number" && parsed.halls > 0 ? parsed.halls : null;
+    const diningRoomsNum =
+      typeof parsed.dining_rooms === "number" && parsed.dining_rooms > 0 ? parsed.dining_rooms : null;
+
+    if (!isTotalFloors && floorNum !== null && floorNum >= 15) {
+      detectedFeatures.is_high_floor = true;
+    }
+    const orient = typeof parsed.orientation === "string" ? parsed.orientation.toUpperCase() : "";
+    if (orient.includes("N")) detectedFeatures.facing_north = true;
+    if (orient.includes("S")) detectedFeatures.facing_south = true;
+    if (orient.includes("E")) detectedFeatures.facing_east = true;
+    if (orient.includes("W")) detectedFeatures.facing_west = true;
+    if (parsed.transit_station_name) detectedFeatures.near_transit = true;
+
+    // Detect unit_layout (AI + Thai/EN regex fallback)
+    const ALLOWED_UNIT_LAYOUTS = new Set([
+      "STUDIO",
+      "SIMPLEX",
+      "ONE_BED_PLUS",
+      "DUPLEX",
+      "LOFT",
+      "PENTHOUSE",
+      "COMBINE",
+      "TWIN_HOUSE",
+      "SERVICED_OFFICE",
+    ]);
+    let resolvedUnitLayout: string | null =
+      typeof parsed.unit_layout === "string" &&
+      ALLOWED_UNIT_LAYOUTS.has(parsed.unit_layout.trim().toUpperCase())
+        ? parsed.unit_layout.trim().toUpperCase()
+        : null;
+
+    if (!resolvedUnitLayout) {
+      if (propTypeStr === "CONDO") {
+        if (/penthouse|เพนท์?เฮ้า?ส์?|เพ้นท์?เฮ้า?ส์?|sky\s*villa|สกายวิลล่า|ห้องชั้นบนสุด/i.test(rawText)) {
+          resolvedUnitLayout = "PENTHOUSE";
+        } else if (
+          /\bduplex\b|ดูเพล็?กซ์?|ดูเพ็?กซ์?|คอนโด\s*(?:2|สอง)\s*ชั้น|ห้อง\s*(?:2|สอง)\s*ชั้น|(?:2|two)[\s-]*(?:story|storey|floor)s?\s*(?:condo|unit|room)/i.test(
+            rawText,
+          )
+        ) {
+          resolvedUnitLayout = "DUPLEX";
+        } else if (
+          /\bloft\b|ลอฟท์?|ลอฟต์?|double\s*volume|high\s*ceiling|เพดานสูง|ฝ้าสูง|โถงสูง|ชั้นลอย|mezzanine|duo\s*space|ดูโอ\s*สเปซ|vertiplex|เวอร์ติเพล็กซ์?/i.test(
+            rawText,
+          )
+        ) {
+          resolvedUnitLayout = "LOFT";
+        } else if (
+          /1\s*(?:bed(?:room)?|br|b\b|ห้องนอน|นอน)\s*(?:\+|plus|พลัส|พลาส)|1\s*\+\s*1\s*(?:bed|br|นอน|ห้อง)?|1\s*(?:ห้องนอน|นอน)\s*(?:[+&และ,/\s]|มี)*\s*(?:1\s*)?(?:ห้องทำงาน|ห้องอเนกประสงค์|ห้องหนังสือ|อเนกประสงค์|study|office|multipurpose)|1\s*(?:bed(?:room)?|br)\s*(?:with|\+|and)\s*(?:study|office|multipurpose)|ห้องพลัส/i.test(
+            rawText,
+          )
+        ) {
+          resolvedUnitLayout = "ONE_BED_PLUS";
+        } else if (/\bcombine(?:d)?\b|คอมบายน์?|ห้องตีทะลุ|ตีทะลุ|ห้องเชื่อมกัน|รวม\s*2\s*ห้อง/i.test(rawText)) {
+          resolvedUnitLayout = "COMBINE";
+        } else if (inferredBedrooms === 0 || /สตูดิโอ|ห้องสตู|\bสตู\b|\bstudio\b/i.test(rawText)) {
+          resolvedUnitLayout = "STUDIO";
+        } else {
+          resolvedUnitLayout = "SIMPLEX";
+        }
+      } else if (["HOUSE", "TOWNHOME"].includes(propTypeStr)) {
+        if (/บ้านแฝด|แฝดอิสระ|twin\s*house|twin\s*home|semi[\s-]*detached|duplex\s*house/i.test(rawText)) {
+          resolvedUnitLayout = "TWIN_HOUSE";
+        }
+      } else if (["OFFICE_BUILDING", "HOME_OFFICE"].includes(propTypeStr)) {
+        if (/serviced?\s*office|ออฟฟิศพร้อมใช้|ออฟฟิศสำเร็จรูป|สำนักงานพร้อมใช้|private\s*office|co[\s-]*working/i.test(rawText)) {
+          resolvedUnitLayout = "SERVICED_OFFICE";
+        }
+      }
+    }
+
     const formValues: Record<string, unknown> = {
+      ...detectedFeatures,
       title: parsed.title || "",
       title_en: parsed.title_en || "",
       title_cn: parsed.title_cn || "",
@@ -379,6 +647,7 @@ ${rawText}
       address_line1_en: projectNameEn || projectNameTh || undefined,
       description: formattedDescHtml,
       property_type: propTypeStr,
+      unit_layout: resolvedUnitLayout,
       listing_type:
         parsed.listing_type ||
         (priceNum && rentNum ? "SALE_AND_RENT" : priceNum ? "SALE" : "RENT"),
@@ -391,7 +660,13 @@ ${rawText}
       land_size_sqwah: typeof parsed.land_size_sqwah === "number" ? parsed.land_size_sqwah : null,
       bedrooms: inferredBedrooms,
       bathrooms: inferredBathrooms,
-      floor: typeof parsed.floor === "number" ? parsed.floor : null,
+      parking_slots: parkingSlotsNum,
+      floor: floorNum,
+      is_total_floors: isTotalFloors,
+      maid_rooms: maidRoomsNum,
+      office_capacity: officeCapacityStr,
+      halls: hallsNum,
+      dining_rooms: diningRoomsNum,
       min_contract_months:
         typeof parsed.min_contract_months === "number" ? parsed.min_contract_months : null,
       orientation: parsed.orientation || null,
@@ -399,16 +674,16 @@ ${rawText}
       district: parsed.district || undefined,
       subdistrict: parsed.subdistrict || undefined,
       popular_area: parsed.popular_area || null,
-      near_transit: Boolean(parsed.transit_station_name),
+      near_transit: Boolean(parsed.transit_station_name) || Boolean(detectedFeatures.near_transit),
       transit_station_name: parsed.transit_station_name || null,
       transit_distance_meters:
         typeof parsed.transit_distance_meters === "number" ? parsed.transit_distance_meters : null,
-      is_pet_friendly: Boolean(parsed.is_pet_friendly),
-      is_fully_furnished: Boolean(parsed.is_fully_furnished),
-      is_renovated: Boolean(parsed.is_renovated),
-      is_corner_unit: Boolean(parsed.is_corner_unit),
-      has_pool_view: Boolean(parsed.has_pool_view),
-      has_city_view: Boolean(parsed.has_city_view),
+      is_pet_friendly: !noPets && (Boolean(parsed.is_pet_friendly) || Boolean(detectedFeatures.is_pet_friendly)),
+      is_fully_furnished: Boolean(parsed.is_fully_furnished) || Boolean(detectedFeatures.is_fully_furnished),
+      is_renovated: Boolean(parsed.is_renovated) || Boolean(detectedFeatures.is_renovated),
+      is_corner_unit: Boolean(parsed.is_corner_unit) || Boolean(detectedFeatures.is_corner_unit),
+      has_pool_view: Boolean(parsed.has_pool_view) || Boolean(detectedFeatures.has_pool_view),
+      has_city_view: Boolean(parsed.has_city_view) || Boolean(detectedFeatures.has_city_view),
       // Step 4: Images & Clean Reference Post URL
       images: uploadedImagePaths.length > 0 ? uploadedImagePaths : undefined,
       property_source: postUrl || `Facebook: ${resolvedOwnerName}`,

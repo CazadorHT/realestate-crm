@@ -82,6 +82,7 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
     availableListingTypes,
     availableQuickFilters,
     availableBedrooms,
+    availableUnitLayouts,
     availablePrices,
     availableSizes,
     availableStations,
@@ -229,6 +230,7 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
           availablePrices={availablePrices}
           availableSizes={availableSizes}
           availableBedrooms={availableBedrooms}
+          availableUnitLayouts={availableUnitLayouts}
           availableStations={availableStations}
           allStations={allStations}
           properties={pins}

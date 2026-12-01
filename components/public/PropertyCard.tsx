@@ -79,6 +79,7 @@ export type PropertyCardProps = {
   land_size_sqwah?: number | null;
   parking_slots?: number | null;
   floor?: number | null;
+  unit_layout?: string | null;
   price_per_sqm?: number | null;
   rent_price_per_sqm?: number | null;
   original_price?: number | null;

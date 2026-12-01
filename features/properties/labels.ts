@@ -349,3 +349,121 @@ export const NEARBY_PLACE_CATEGORIES = [
 export const POPULAR_AREAS = [
   "อ่อนนุช", "บางนา", "ลาดพร้าว", "พระราม 9", "สุขุมวิท", "อารีย์", "ทองหล่อ", "เอกมัย", "สยาม", "รัชดา", "ปิ่นเกล้า", "นนทบุรี", "รามอินทรา", "สาทร", "สีลม", "พญาไท", "ราชเทวี", "สะพานควาย", "พหลโยธิน", "เจริญกรุง", "พัฒนาการ", "ศรีนครินทร์", "เพชรบุรี", "พร้อมพงษ์", "นานา", "อโศก"
 ] as const;
+
+export const UNIT_LAYOUT_ENUM = [
+  "STUDIO",
+  "SIMPLEX",
+  "ONE_BED_PLUS",
+  "DUPLEX",
+  "LOFT",
+  "PENTHOUSE",
+  "COMBINE",
+  "TWIN_HOUSE",
+  "SERVICED_OFFICE",
+] as const;
+
+export type UnitLayout = (typeof UNIT_LAYOUT_ENUM)[number];
+
+export const UNIT_LAYOUT_CONFIG: Record<
+  UnitLayout,
+  {
+    label: MultiLangLabel;
+    propertyTypes: PropertyType[];
+  }
+> = {
+  STUDIO: {
+    label: { th: "สตูดิโอ", en: "Studio", cn: "开间 Studio", ru: "Студия" },
+    propertyTypes: ["CONDO"],
+  },
+  SIMPLEX: {
+    label: { th: "ห้องชั้นเดียวปกติ", en: "Simplex", cn: "平层公寓", ru: "Обычная" },
+    propertyTypes: ["CONDO"],
+  },
+  ONE_BED_PLUS: {
+    label: { th: "1 ห้องนอนพลัส", en: "1 Bed Plus", cn: "1卧+多功能房", ru: "1 Спальня Плюс" },
+    propertyTypes: ["CONDO"],
+  },
+  DUPLEX: {
+    label: { th: "ดูเพล็กซ์ 2 ชั้น", en: "Duplex", cn: "复式 Duplex", ru: "Дуплекс" },
+    propertyTypes: ["CONDO"],
+  },
+  LOFT: {
+    label: { th: "ลอฟท์ เพดานสูง", en: "Loft", cn: "挑高 Loft", ru: "Лофт" },
+    propertyTypes: ["CONDO"],
+  },
+  PENTHOUSE: {
+    label: { th: "เพนท์เฮาส์", en: "Penthouse", cn: "顶层豪宅 Penthouse", ru: "Пентхаус" },
+    propertyTypes: ["CONDO"],
+  },
+  COMBINE: {
+    label: { th: "ห้อง Combine", en: "Combined Unit", cn: "打通大户型", ru: "Объединённая" },
+    propertyTypes: ["CONDO"],
+  },
+  TWIN_HOUSE: {
+    label: { th: "บ้านแฝด", en: "Twin House", cn: "双拼别墅", ru: "Таунхаус / Дуплекс дом" },
+    propertyTypes: ["HOUSE", "TOWNHOME"],
+  },
+  SERVICED_OFFICE: {
+    label: { th: "Serviced Office", en: "Serviced Office", cn: "服务式办公室", ru: "Сервисный офис" },
+    propertyTypes: ["OFFICE_BUILDING", "HOME_OFFICE"],
+  },
+};
+
+export const getUnitLayoutsForPropertyType = (propertyType?: string | null): UnitLayout[] => {
+  const pt = (propertyType || "CONDO").toUpperCase() as PropertyType;
+  return UNIT_LAYOUT_ENUM.filter((key) => UNIT_LAYOUT_CONFIG[key].propertyTypes.includes(pt));
+};
+
+export const unitLayoutLabel = (v: string | null | undefined, lang: keyof MultiLangLabel = "th"): string => {
+  if (!v) return "";
+  const cfg = UNIT_LAYOUT_CONFIG[v.toUpperCase() as UnitLayout];
+  return cfg?.label[lang] || v;
+};
+
+/**
+ * Shared unit layout inference from Thai/EN/CN real-estate market text for properties
+ * missing an explicit `unit_layout` tag.
+ */
+export function inferUnitLayoutFromText(
+  text: string,
+  options?: { propertyType?: string | null; bedrooms?: number | null; defaultCondoSimplex?: boolean },
+): UnitLayout | null {
+  const pt = (options?.propertyType || "CONDO").toUpperCase();
+  if (pt === "HOUSE" || pt === "TOWNHOME") {
+    if (/บ้านแฝด|แฝดอิสระ|twin\s*house|twin\s*home|semi[\s-]*detached|duplex\s*house/i.test(text)) {
+      return "TWIN_HOUSE";
+    }
+    return null;
+  }
+  if (pt === "OFFICE_BUILDING" || pt === "HOME_OFFICE") {
+    if (/serviced?\s*office|ออฟฟิศพร้อมใช้|ออฟฟิศสำเร็จรูป|สำนักงานพร้อมใช้|private\s*office/i.test(text)) {
+      return "SERVICED_OFFICE";
+    }
+    return null;
+  }
+  if (pt !== "CONDO") return null;
+
+  if (/penthouse|เพนท์?เฮ้า?ส์?|เพ้นท์?เฮ้า?ส์?|sky\s*villa|สกายวิลล่า|ห้องชั้นบนสุด/i.test(text)) {
+    return "PENTHOUSE";
+  }
+  if (/\bduplex\b|ดูเพล็?กซ์?|ดูเพ็?กซ์?|คอนโด\s*(?:2|สอง)\s*ชั้น|ห้อง\s*(?:2|สอง)\s*ชั้น|(?:2|two)[\s-]*(?:story|storey|floor)s?\s*(?:condo|unit|room)/i.test(text)) {
+    return "DUPLEX";
+  }
+  if (/\bloft\b|ลอฟท์?|ลอฟต์?|double\s*volume|high\s*ceiling|เพดานสูง|ฝ้าสูง|โถงสูง|ชั้นลอย|mezzanine|duo\s*space|ดูโอ\s*สเปซ|vertiplex|เวอร์ติเพล็กซ์?/i.test(text)) {
+    return "LOFT";
+  }
+  if (/1\s*(?:bed(?:room)?|br|b\b|ห้องนอน|นอน)\s*(?:\+|plus|พลัส|พลาส)|1\s*\+\s*1\s*(?:bed|br|นอน|ห้อง)?|1\s*(?:ห้องนอน|นอน)\s*(?:[+&และ,/\s]|มี)*\s*(?:1\s*)?(?:ห้องทำงาน|ห้องอเนกประสงค์|ห้องหนังสือ|อเนกประสงค์|study|office|multipurpose)|1\s*(?:bed(?:room)?|br)\s*(?:with|\+|and)\s*(?:study|office|multipurpose)|ห้องพลัส/i.test(text)) {
+    return "ONE_BED_PLUS";
+  }
+  if (/\bcombine(?:d)?\b|คอมบายน์?|ห้องตีทะลุ|ตีทะลุ|ห้องเชื่อมกัน|รวม\s*2\s*ห้อง/i.test(text)) {
+    return "COMBINE";
+  }
+  if (
+    options?.bedrooms === 0 ||
+    ((options?.bedrooms == null || options.bedrooms === 0) &&
+      /สตูดิโอ|ห้องสตู|\bสตู\b|\bstudio\b/i.test(text))
+  ) {
+    return "STUDIO";
+  }
+  return options?.defaultCondoSimplex ? "SIMPLEX" : null;
+}

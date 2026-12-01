@@ -52,6 +52,8 @@ interface SearchFilterBarProps {
   setPriceType?: (v: string) => void;
   bedrooms: string;
   setBedrooms: (v: string) => void;
+  unitLayout?: string;
+  setUnitLayout?: (v: string) => void;
   transitStation: string;
   setTransitStation: (v: string) => void;
   filteredLength: number;
@@ -69,6 +71,7 @@ interface SearchFilterBarProps {
   availableListingTypes: Record<string, number>;
   availableQuickFilters: Record<string, number>;
   availableBedrooms: Record<string, number>;
+  availableUnitLayouts?: Record<string, number>;
   availableStations: {
     name: string;
     count: number;
@@ -131,6 +134,8 @@ export function SearchFilterBar({
   setPriceType,
   bedrooms,
   setBedrooms,
+  unitLayout = "ALL",
+  setUnitLayout,
   transitStation,
   setTransitStation,
   filteredLength,
@@ -142,6 +147,7 @@ export function SearchFilterBar({
   availableListingTypes,
   availableQuickFilters,
   availableBedrooms,
+  availableUnitLayouts,
   availableStations,
   availablePrices,
   availableSizes,
@@ -212,6 +218,7 @@ export function SearchFilterBar({
       (minSize && minSize !== "0") ||
       maxSize ||
       (bedrooms && bedrooms !== "ALL") ||
+      (unitLayout && unitLayout !== "ALL") ||
       keyword ||
       transitStation ||
       nearTrain ||
@@ -279,6 +286,7 @@ export function SearchFilterBar({
     minSize,
     maxSize,
     bedrooms,
+    unitLayout,
     keyword,
     transitStation,
     nearTrain,
@@ -319,6 +327,7 @@ export function SearchFilterBar({
       (minPrice && minPrice !== "0") ||
       maxPrice ||
       (bedrooms && bedrooms !== "ALL") ||
+      (unitLayout && unitLayout !== "ALL") ||
       keyword ||
       transitStation ||
       nearTrain ||
@@ -375,6 +384,7 @@ export function SearchFilterBar({
     minPrice,
     maxPrice,
     bedrooms,
+    unitLayout,
     keyword,
     transitStation,
     nearTrain,
@@ -542,6 +552,7 @@ export function SearchFilterBar({
     setAllowAirbnb(false);
     setCbd && setCbd(false);
     setBedrooms("ALL");
+    setUnitLayout?.("ALL");
     setTransitStation("");
     setPriceType && setPriceType("");
   };
@@ -597,12 +608,15 @@ export function SearchFilterBar({
           setMaxSize={setMaxSize}
           bedrooms={bedrooms}
           setBedrooms={setBedrooms}
+          unitLayout={unitLayout}
+          setUnitLayout={setUnitLayout}
           availableProvinces={availableProvinces}
           availableAreas={availableAreas}
           availableTypes={availableTypes}
           availableListingTypes={availableListingTypes}
           availableQuickFilters={availableQuickFilters}
           availableBedrooms={availableBedrooms}
+          availableUnitLayouts={availableUnitLayouts}
           availableStations={availableStations}
           allStations={allStations}
           filteredLength={filteredLength}
@@ -652,6 +666,8 @@ export function SearchFilterBar({
           setMaxSize={setMaxSize}
           bedrooms={bedrooms}
           setBedrooms={setBedrooms}
+          unitLayout={unitLayout}
+          setUnitLayout={setUnitLayout}
           nearTrain={nearTrain}
           setNearTrain={setNearTrain}
           petFriendly={petFriendly}
@@ -671,6 +687,7 @@ export function SearchFilterBar({
           transitStation={transitStation}
           setTransitStation={setTransitStation}
           availableBedrooms={availableBedrooms}
+          availableUnitLayouts={availableUnitLayouts}
           availableProvinces={availableProvinces}
           availableTypes={availableTypes}
           availableListingTypes={availableListingTypes}

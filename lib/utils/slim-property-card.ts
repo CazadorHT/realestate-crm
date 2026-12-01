@@ -72,10 +72,17 @@ export function slimPropertyForCard<T>(p: T): SlimmedProperty<T> {
       : allValidImages.length
     : validExistingTotal;
 
+  const rawAmenities = record.amenities as Record<string, unknown> | null | undefined;
+  const extractedUnitLayout =
+    (typeof record.unit_layout === "string" && record.unit_layout.trim()) ||
+    (rawAmenities && typeof rawAmenities.unit_layout === "string" && rawAmenities.unit_layout.trim()) ||
+    undefined;
+
   const rawTransits = record.nearby_transits;
 
   return {
     ...rest,
+    ...(extractedUnitLayout ? { unit_layout: extractedUnitLayout } : {}),
     images: slimImages,
     ...(totalImages !== undefined ? { total_images: totalImages } : {}),
     nearby_transits: Array.isArray(rawTransits)

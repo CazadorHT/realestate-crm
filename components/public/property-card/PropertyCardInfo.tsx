@@ -21,6 +21,7 @@ import {
   MdApartment,
 } from "react-icons/md";
 import { getTypeColor, getSafeText } from "@/lib/property-utils";
+import { inferUnitLayoutFromText, unitLayoutLabel } from "@/features/properties/labels";
 import { getLocaleValue } from "@/lib/utils/locale-utils";
 import { getProvinceName, PROVINCES } from "@/lib/utils/provinces";
 import type { PropertyCardProps } from "../PropertyCard";
@@ -100,16 +101,43 @@ export function PropertyCardInfo({
   const projectSlug =
     projectsObj?.slug || (property as any).project_slug || null;
 
+  // Unit Layout badge (explicit unit_layout or inferred from title for older listings, skip SIMPLEX)
+  const rawLayout = (
+    property.unit_layout ||
+    ((property as any).amenities?.unit_layout as string | undefined) ||
+    ""
+  )
+    .trim()
+    .toUpperCase();
+  const titleBlob = `${property.title || ""} ${property.title_en || ""}`;
+  const resolvedLayout =
+    rawLayout ||
+    inferUnitLayoutFromText(titleBlob, {
+      propertyType: property.property_type,
+      bedrooms: property.bedrooms,
+    }) ||
+    "";
+  const layoutLang = language === "cn" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
+  const layoutBadgeText =
+    resolvedLayout && resolvedLayout !== "SIMPLEX" ? unitLayoutLabel(resolvedLayout, layoutLang) : "";
+
   return (
     <div className="space-y-2 mb-1">
       {/* Top row: Badge and Compare button (outside detail links) */}
-      <div className="flex justify-between items-center gap-4 mb-2">
-        <span
-          className={`flex items-center gap-1.5 text-[10px] sm:text-[11px] md:text-xs font-semibold ${typeColor.text} ${typeColor.bg} px-2 py-0.5 md:py-1  rounded-lg uppercase tracking-wide shadow-xs`}
-        >
-          <IconComponent className="h-3.5 w-3.5 " />
-          {typeLabel}
-        </span>
+      <div className="flex justify-between items-center gap-2 mb-2">
+        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+          <span
+            className={`flex items-center gap-1.5 text-[10px] sm:text-[11px] md:text-xs font-semibold ${typeColor.text} ${typeColor.bg} px-2 py-0.5 md:py-1 rounded-lg uppercase tracking-wide shadow-xs shrink-0`}
+          >
+            <IconComponent className="h-3.5 w-3.5" />
+            {typeLabel}
+          </span>
+          {layoutBadgeText && (
+            <span className="inline-flex items-center text-[10px] sm:text-[11px] font-semibold text-purple-700 bg-purple-50 border border-purple-200/80 px-2 py-0.5 md:py-1 rounded-lg truncate max-w-[130px]">
+              {layoutBadgeText}
+            </span>
+          )}
+        </div>
 
         {/* Compare Checkbox - Optimized Touch Target */}
         <button

@@ -5,6 +5,7 @@ import { detectSearchIntent } from "@/lib/search-config";
 import { isCbdProperty } from "@/lib/property-utils";
 import { getParentAreaName, AREA_PARENT_MAP } from "@/lib/utils/area-hierarchy";
 import { normalizeProvinceInput } from "@/lib/utils/provinces";
+import { inferUnitLayoutFromText } from "@/features/properties/labels";
 
 type ApiProperty = PropertyCardProps;
 
@@ -19,6 +20,7 @@ interface FilteringOptions {
   petFriendly: boolean;
   fullyFurnished: boolean;
   bedrooms: string;
+  unitLayout?: string;
   isForeigner: boolean;
   companyRegistered: boolean;
   isHotDeal: boolean;
@@ -44,11 +46,21 @@ export function usePropertyFiltering(
 ) {
   const {
     keyword, province, type, listingType, priceType, area,
-    nearTrain, petFriendly, fullyFurnished, bedrooms,
+    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout = "ALL",
     isForeigner, companyRegistered, isHotDeal, allowAirbnb,
     minPrice, maxPrice, minSize, maxSize, sort, transitStation,
     luxuryVilla, cbd,
   } = options;
+
+  const resolvePropertyUnitLayout = useCallback((p: ApiProperty): string | null => {
+    const raw = ((p as any).unit_layout || (p as any).amenities?.unit_layout || "").toString().trim().toUpperCase();
+    if (raw) return raw;
+    return inferUnitLayoutFromText(`${p.title || ""} ${p.title_en || ""}`, {
+      propertyType: p.property_type,
+      bedrooms: p.bedrooms,
+      defaultCondoSimplex: true,
+    });
+  }, []);
 
   const CBD_AREAS = useMemo(() => [
     "สุขุมวิท", "สาทร", "สีลม", "ทองหล่อ", "พร้อมพงษ์", "พระราม 9",
@@ -248,6 +260,11 @@ export function usePropertyFiltering(
       else if (beds !== parseInt(bedrooms)) return false;
     }
 
+    if (!excludeFilters.includes("unitLayout") && unitLayout && unitLayout !== "ALL") {
+      const resolved = resolvePropertyUnitLayout(p);
+      if (resolved !== unitLayout.toUpperCase()) return false;
+    }
+
     if (!excludeFilters.includes("price")) {
       const min = minPrice ? Number(minPrice) : 0;
       const max = maxPrice ? Number(maxPrice) : Infinity;
@@ -310,7 +327,7 @@ export function usePropertyFiltering(
     }
 
     return true;
-  }, [searchIntent, province, type, listingType, priceType, area, expandedSelectedAreaSet, nearTrain, petFriendly, fullyFurnished, bedrooms, isForeigner, companyRegistered, isHotDeal, allowAirbnb, luxuryVilla, cbd, CBD_AREAS, minPrice, maxPrice, minSize, maxSize, transitStation]);
+  }, [searchIntent, province, type, listingType, priceType, area, expandedSelectedAreaSet, nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, resolvePropertyUnitLayout, isForeigner, companyRegistered, isHotDeal, allowAirbnb, luxuryVilla, cbd, CBD_AREAS, minPrice, maxPrice, minSize, maxSize, transitStation]);
 
   // Single-Pass Engine (O(N))
   const results = useMemo(() => {
@@ -321,6 +338,7 @@ export function usePropertyFiltering(
     const listingTypeCounts: Record<string, number> = { ALL: 0, SALE: 0, RENT: 0, SALE_AND_RENT: 0 };
     const quickCounts = { nearTrain: 0, petFriendly: 0, fullyFurnished: 0, isForeigner: 0, companyRegistered: 0, isHotDeal: 0, allowAirbnb: 0, cbd: 0 };
     const bedroomCounts: Record<string, number> = { ALL: 0, "1": 0, "2": 0, "3": 0, "4+": 0 };
+    const unitLayoutCounts: Record<string, number> = { ALL: 0 };
     const stationMap = new Map<string, { count: number; type: string; name_en?: string | null; name_cn?: string | null; name_ru?: string | null }>();
     const allStationsMap = new Map<string, { type: string; name_en?: string | null; name_cn?: string | null; name_ru?: string | null }>();
 
@@ -430,6 +448,14 @@ export function usePropertyFiltering(
         if (beds >= 4) bedroomCounts["4+"]++;
         else if (beds >= 1 && beds <= 3) bedroomCounts[beds.toString()]++;
       }
+
+      if (checkMatch(p, ["unitLayout"])) {
+        unitLayoutCounts.ALL++;
+        const layout = resolvePropertyUnitLayout(p);
+        if (layout) {
+          unitLayoutCounts[layout] = (unitLayoutCounts[layout] || 0) + 1;
+        }
+      }
     });
 
     filteredList.sort((a, b) => {
@@ -457,6 +483,7 @@ export function usePropertyFiltering(
       availableListingTypes: listingTypeCounts,
       availableQuickFilters: quickCounts,
       availableBedrooms: bedroomCounts,
+      availableUnitLayouts: unitLayoutCounts,
       availableStations: Array.from(stationMap.entries()).map(([name, val]) => ({
         name,
         count: val.count,
@@ -574,6 +601,7 @@ export function usePropertyFiltering(
     type,
     listingType,
     bedrooms,
+    unitLayout,
     minPrice,
     maxPrice,
     minSize,

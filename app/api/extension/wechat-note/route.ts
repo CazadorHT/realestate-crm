@@ -273,7 +273,7 @@ export async function POST(req: NextRequest) {
 - 交易类型：${listingType}（出售价格：${salePrice ? `${salePrice.toLocaleString()} 泰铢` : "无"}｜月租金：${rentPrice ? `${rentPrice.toLocaleString()} 泰铢/月` : "无"}）
 - 物业类型：${propertyType}
 - 区域地点：${areaDisplay}
-- 户型面积：${row.bedrooms ?? "-"} 卧 ${row.bathrooms ?? "-"} 卫｜使用面积：${row.floor_area ? `${row.floor_area} ㎡` : "-"}｜土地面积：${row.land_area ? `${row.land_area} 平方哇` : "无"}
+- 户型面积：${row.bedrooms ?? "-"} 卧 ${row.bathrooms ?? "-"} 卫${amenities.unit_layout && amenities.unit_layout !== "SIMPLEX" ? `（户型类别：${amenities.unit_layout}）` : ""}｜使用面积：${row.floor_area ? `${row.floor_area} ㎡` : "-"}｜土地面积：${row.land_area ? `${row.land_area} 平方哇` : "无"}
 - 租赁/交易参数：最短租期 ${pricing.min_contract_months ?? "默认1年"} 个月｜押金 ${pricing.deposit_months ?? "2"} 个月｜预付 ${pricing.advance_months ?? "1"} 个月｜允许宠物：${amenities.is_pet_friendly ? "是（Pet Friendly）" : "未注明/否"}｜楼层：${amenities.floor ?? "-"}｜车位：${amenities.parking_spaces ?? amenities.parking ?? "-"}｜装修状态：${amenities.furnishing ?? "-"}
 - 附近交通（CRM已翻译）：${resolvedTransits.length > 0 ? resolvedTransits.join("、") : "见详情"}
 - 附近地标：${nearbyPlaces.length > 0 ? nearbyPlaces.join("、") : "见详情"}

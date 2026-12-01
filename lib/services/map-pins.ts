@@ -336,6 +336,10 @@ const fetchCachedMapPinsPayload = unstable_cache(
         land_size_sqwah: row.land_size_sqwah ?? null,
         parking_slots: parsedParking,
         floor: parsedFloor,
+        unit_layout:
+          typeof amenitiesObj?.unit_layout === "string" && amenitiesObj.unit_layout.trim()
+            ? amenitiesObj.unit_layout.trim().toUpperCase()
+            : null,
         province: row.province || null,
         popular_area: row.popular_area || null,
         popular_area_en: row.popular_area_en || areaTrans?.en || null,

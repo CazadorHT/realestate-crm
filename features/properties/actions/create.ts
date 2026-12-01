@@ -404,6 +404,7 @@ export async function createPropertyAction(
         amenities: {
           floor: safeValues.floor,
           is_total_floors: safeValues.is_total_floors,
+          unit_layout: safeValues.unit_layout || null,
           parking_slots: safeValues.parking_slots,
           is_pet_friendly: safeValues.is_pet_friendly,
           is_fully_furnished: safeValues.is_fully_furnished,

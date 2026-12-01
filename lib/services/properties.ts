@@ -195,6 +195,7 @@ export interface GetPropertiesOptions {
   fullyFurnished?: boolean;
   isForeigner?: boolean;
   companyRegistered?: boolean;
+  unitLayout?: string;
   allowAirbnb?: boolean;
   luxuryVilla?: boolean;
   cbd?: boolean;
@@ -343,6 +344,9 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
         if (options.isForeigner) query = query.eq("is_foreigner_quota", true);
         if (options.companyRegistered) query = query.eq("is_tax_registered", true);
         if (options.allowAirbnb) query = query.eq("amenities->>allow_airbnb" as any, "true");
+        if (options.unitLayout && options.unitLayout !== "ALL") {
+          query = query.eq("amenities->>unit_layout" as any, options.unitLayout.toUpperCase());
+        }
 
         if (options.transitStation) {
           const [stationName, stationType] = options.transitStation.replace(/"/g, "").split("|");
@@ -494,6 +498,7 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
           !options.isForeigner &&
           !options.companyRegistered &&
           !options.allowAirbnb &&
+          !(options.unitLayout && options.unitLayout !== "ALL") &&
           !options.transitStation &&
           !options.q;
 

@@ -76,6 +76,9 @@ export function usePropertyFilters(
   const [bedrooms, setBedrooms] = useState(
     () => searchParams.get("bedrooms") || "ALL",
   );
+  const [unitLayout, setUnitLayout] = useState(
+    () => searchParams.get("unit_layout") || "ALL",
+  );
   const [isForeigner, setIsForeigner] = useState(
     () => searchParams.get("foreigner") === "true",
   );
@@ -125,6 +128,7 @@ export function usePropertyFilters(
     setIsHotDeal(searchParams.get("hot_deal") === "true");
     setAllowAirbnb(searchParams.get("airbnb") === "true");
     setBedrooms(searchParams.get("bedrooms") || "ALL");
+    setUnitLayout(searchParams.get("unit_layout") || "ALL");
     setLuxuryVilla(searchParams.get("luxury_villa") === "true" || (searchParams.get("luxury_villa") === null && !!defaultFilters?.luxuryVilla));
     setCbd(searchParams.get("cbd") === "true" || (searchParams.get("cbd") === null && !!defaultFilters?.cbd));
     
@@ -179,6 +183,7 @@ export function usePropertyFilters(
     if (petFriendly) params.set("pet_friendly", "true"); else params.delete("pet_friendly");
     if (fullyFurnished) params.set("fully_furnished", "true"); else params.delete("fully_furnished");
     if (bedrooms !== "ALL") params.set("bedrooms", bedrooms); else params.delete("bedrooms");
+    if (unitLayout !== "ALL") params.set("unit_layout", unitLayout); else params.delete("unit_layout");
     if (isForeigner) params.set("foreigner", "true"); else params.delete("foreigner");
     if (companyRegistered) params.set("company_registered", "true"); else params.delete("company_registered");
     if (isHotDeal) params.set("hot_deal", "true"); else params.delete("hot_deal");
@@ -204,7 +209,7 @@ export function usePropertyFilters(
     }
   }, [
     keyword, type, listingType, priceType, minPrice, maxPrice, area, province,
-    nearTrain, petFriendly, fullyFurnished, bedrooms, isForeigner,
+    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, isForeigner,
     companyRegistered, isHotDeal, allowAirbnb, luxuryVilla, cbd, minSize, maxSize, transitStation,
     basePath, language
   ]);
@@ -230,6 +235,7 @@ export function usePropertyFilters(
     setLuxuryVilla(!!defaultFilters?.luxuryVilla);
     setCbd(!!defaultFilters?.cbd);
     setBedrooms("ALL");
+    setUnitLayout("ALL");
     setTransitStation(defaultTransitStation);
     setAiInsight(null);
   }, [defaultFilters, defaultTransitStation]);
@@ -248,6 +254,7 @@ export function usePropertyFilters(
     if (petFriendly) p.set("pet_friendly", "true");
     if (fullyFurnished) p.set("fully_furnished", "true");
     if (bedrooms !== "ALL") p.set("bedrooms", bedrooms);
+    if (unitLayout !== "ALL") p.set("unit_layout", unitLayout);
     if (isForeigner) p.set("foreigner", "true");
     if (companyRegistered) p.set("company_registered", "true");
     if (isHotDeal) p.set("hot_deal", "true");
@@ -262,7 +269,7 @@ export function usePropertyFilters(
     return p.toString();
   }, [
     debouncedKeyword, type, listingType, priceType, minPrice, maxPrice, area, province,
-    nearTrain, petFriendly, fullyFurnished, bedrooms, isForeigner,
+    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, isForeigner,
     companyRegistered, isHotDeal, allowAirbnb, luxuryVilla, cbd, minSize, maxSize, transitStation, sort
   ]);
 
@@ -282,6 +289,7 @@ export function usePropertyFilters(
     if (updates.petFriendly !== undefined) setPetFriendly(updates.petFriendly);
     if (updates.fullyFurnished !== undefined) setFullyFurnished(updates.fullyFurnished);
     if (updates.bedrooms !== undefined) setBedrooms(updates.bedrooms);
+    if (updates.unitLayout !== undefined) setUnitLayout(updates.unitLayout);
     if (updates.isHotDeal !== undefined) setIsHotDeal(updates.isHotDeal);
     if (updates.allowAirbnb !== undefined) setAllowAirbnb(updates.allowAirbnb);
     if (updates.luxuryVilla !== undefined) setLuxuryVilla(updates.luxuryVilla);
@@ -307,6 +315,7 @@ export function usePropertyFilters(
     petFriendly, setPetFriendly,
     fullyFurnished, setFullyFurnished,
     bedrooms, setBedrooms,
+    unitLayout, setUnitLayout,
     isForeigner, setIsForeigner,
     companyRegistered, setCompanyRegistered,
     isHotDeal, setIsHotDeal,

@@ -207,6 +207,7 @@ export async function GET(req: NextRequest) {
           };
           amenities?: {
             floor?: number | string | null;
+            unit_layout?: string | null;
             parking_slots?: number | string | null;
             parking_spaces?: number | string | null;
             maid_rooms?: number | string | null;
@@ -446,6 +447,7 @@ export async function GET(req: NextRequest) {
           sizeSqm: row.floor_area ? Number(row.floor_area) : null,
           landAreaSqw: row.land_area ? Number(row.land_area) : null,
           floor: floorNum,
+          unitLayout: typeof am.unit_layout === "string" && am.unit_layout.trim() ? am.unit_layout.trim() : undefined,
           parkingSlots,
           maidRooms,
           isPetFriendly,

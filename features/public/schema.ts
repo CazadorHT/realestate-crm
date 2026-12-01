@@ -60,6 +60,7 @@ export const publicPropertyFilterSchema = z.object({
   popular_area: z.string().optional(),
   bedrooms: z.coerce.number().optional(),
   bathrooms: z.coerce.number().optional(),
+  unitLayout: z.string().optional(),
   ids: z.array(z.string()).optional(),
   filter: z.enum(["hot_deals", "all"]).default("all").optional(),
   limit: z.coerce.number().default(12).optional(),

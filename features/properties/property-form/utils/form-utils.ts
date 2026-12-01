@@ -28,6 +28,7 @@ export const EMPTY_VALUES: PropertyFormValues = {
   land_size_sqwah: undefined,
   floor: undefined,
   is_total_floors: false,
+  unit_layout: null,
   min_contract_months: 12,
   verified: true,
   airbnb_daily_price: undefined,
@@ -192,6 +193,7 @@ export const STEP_FIELDS: Record<number, (keyof PropertyFormValues)[]> = {
     "land_size_sqwah",
     "floor",
     "is_total_floors",
+    "unit_layout",
     "min_contract_months",
     "maintenance_fee",
     "parking_slots",
@@ -492,6 +494,7 @@ export function mapRowToFormValues(
     land_size_sqwah: Number(row.land_size_sqwah || 0) || undefined,
     floor: Number(get("floor", 0)) || undefined,
     is_total_floors: Boolean(get("is_total_floors", false)),
+    unit_layout: (get("unit_layout", null) as string | null) || null,
     
     // 3. Details (Warm Blocks)
     min_contract_months: Number(get("min_contract_months", 12)),

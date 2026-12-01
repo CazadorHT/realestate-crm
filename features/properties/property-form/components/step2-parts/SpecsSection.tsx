@@ -42,6 +42,10 @@ import {
 import { useFormContext, type UseFormReturn } from "react-hook-form";
 import { PropertyFormValues } from "@/features/properties/schema";
 import { useLanguage } from "@/components/providers/LanguageProvider";
+import {
+  getUnitLayoutsForPropertyType,
+  UNIT_LAYOUT_CONFIG,
+} from "@/features/properties/labels";
 
 interface SpecsSectionProps {
   form?: UseFormReturn<PropertyFormValues>; // Optional: falls back to useFormContext
@@ -101,6 +105,13 @@ export function SpecsSection({
         form.setValue("is_total_floors", false);
       } else if (propertyType && propertyType !== "LAND") {
         form.setValue("is_total_floors", true);
+      }
+    }
+    const currentLayout = form.getValues("unit_layout");
+    if (currentLayout) {
+      const validLayouts = getUnitLayoutsForPropertyType(propertyType);
+      if (!validLayouts.includes(currentLayout as any)) {
+        form.setValue("unit_layout", null, { shouldDirty: true });
       }
     }
   }, [propertyType]);
@@ -263,6 +274,54 @@ export function SpecsSection({
                 />
               ))}
             </div>
+
+            {/* Unit Layout / Room Type Selector (context-aware by property_type) */}
+            {(() => {
+              const layoutOptions = getUnitLayoutsForPropertyType(propertyType);
+              if (layoutOptions.length === 0) return null;
+              return (
+                <FormField
+                  control={form.control}
+                  name="unit_layout"
+                  render={({ field }) => (
+                    <FormItem className="pt-2 border-t border-slate-100">
+                      <FormLabel className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                        <LayoutGrid className="h-3.5 w-3.5 text-purple-500" />
+                        <span>{isEn ? "Unit Layout / Room Type" : "ประเภทห้อง / รูปแบบยูนิต"}</span>
+                      </FormLabel>
+                      <FormControl>
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {layoutOptions.map((key) => {
+                            const selected = field.value === key;
+                            const lbl = UNIT_LAYOUT_CONFIG[key].label[isEn ? "en" : "th"];
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                disabled={isReadOnly}
+                                onClick={() =>
+                                  field.onChange(selected ? null : key)
+                                }
+                                className={[
+                                  "px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer",
+                                  selected
+                                    ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                                    : "bg-white text-slate-600 border-slate-200 hover:border-purple-300 hover:bg-purple-50/50",
+                                  isReadOnly ? "opacity-50 pointer-events-none" : "",
+                                ].join(" ")}
+                              >
+                                {lbl}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              );
+            })()}
           </div>
           {/* Size & Area Zone - 2 (Emerald) */}
           <div className="space-y-6">

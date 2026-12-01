@@ -19,6 +19,7 @@ interface SpinCaptionRequest {
     salePrice?: number | null;
     rentPrice?: number | null;
     bedrooms?: number | null;
+    unitLayout?: string | null;
     bathrooms?: number | null;
     sizeSqm?: number | null;
     district?: string;
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
 - ประเภท: ${p.propertyType || "CONDO"} (${p.listingType || "RENT"})
 - ราคาขาย: ${p.salePrice ? `${p.salePrice.toLocaleString()} บาท` : "-"}
 - ค่าเช่า: ${p.rentPrice ? `${p.rentPrice.toLocaleString()} บาท/เดือน` : "-"}
-- ขนาด: ${p.sizeSqm ? `${p.sizeSqm} ตร.ม.` : "-"} | ${p.bedrooms ?? "-"} ห้องนอน ${p.bathrooms ?? "-"} ห้องน้ำ
+- ขนาด: ${p.sizeSqm ? `${p.sizeSqm} ตร.ม.` : "-"} | ${p.bedrooms ?? "-"} ห้องนอน ${p.bathrooms ?? "-"} ห้องน้ำ${p.unitLayout && p.unitLayout !== "SIMPLEX" ? ` | รูปแบบห้อง: ${p.unitLayout.replace(/_/g, " ")}` : ""}
 - ทำเล: ${p.popularArea || p.district || "-"}
 - รายละเอียดเดิม: ${(p.description || "").slice(0, 900)}
 

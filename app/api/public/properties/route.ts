@@ -48,6 +48,8 @@ export async function GET(request: Request) {
       rawParams["maxSize"] = Number(value);
     } else if (key === "bedrooms") {
       rawParams["bedrooms"] = value === "ALL" ? undefined : Number(value);
+    } else if (key === "unit_layout") {
+      rawParams["unitLayout"] = value === "ALL" ? undefined : value.toUpperCase();
     } else if (key === "listing_type") {
       rawParams["listingType"] = value === "ALL" ? "ALL" : value.toUpperCase();
     } else if (key === "property_type") {

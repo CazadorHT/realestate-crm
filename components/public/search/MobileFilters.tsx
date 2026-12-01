@@ -1,5 +1,6 @@
 "use client";
 import { useState, useMemo } from "react";
+import { UNIT_LAYOUT_CONFIG, UNIT_LAYOUT_ENUM, unitLayoutLabel } from "@/features/properties/labels";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -180,6 +181,8 @@ interface MobileFiltersProps {
   setMaxSize: (v: string) => void;
   bedrooms: string;
   setBedrooms: (v: string) => void;
+  unitLayout?: string;
+  setUnitLayout?: (v: string) => void;
   availableProvinces: { name: string; count: number }[];
   availableAreas: any[];
   availableTypes: Record<string, number>;
@@ -196,6 +199,7 @@ interface MobileFiltersProps {
   PROPERTY_TYPES: { value: string; label: string }[];
   availableQuickFilters: Record<string, number>;
   availableBedrooms: Record<string, number>;
+  availableUnitLayouts?: Record<string, number>;
   availableStations: {
     name: string;
     count: number;
@@ -268,12 +272,15 @@ export function MobileFilters({
   setMaxSize,
   bedrooms,
   setBedrooms,
+  unitLayout = "ALL",
+  setUnitLayout,
   availableProvinces,
   availableAreas,
   availableTypes,
   availableListingTypes,
   availableQuickFilters,
   availableBedrooms,
+  availableUnitLayouts = {},
   availableStations,
   filteredLength,
   showAllProvincesMobile,
@@ -333,6 +340,7 @@ export function MobileFilters({
     if (hasActivePrice) count++;
     if (hasActiveSize) count++;
     if (bedrooms && bedrooms !== "ALL") count++;
+    if (unitLayout && unitLayout !== "ALL") count++;
     if (transitStation) count++;
     if (nearTrain) count++;
     if (petFriendly) count++;
@@ -345,7 +353,7 @@ export function MobileFilters({
     return count;
   }, [
     keyword, listingType, type, province, selectedAreaList,
-    hasActivePrice, hasActiveSize, bedrooms, transitStation,
+    hasActivePrice, hasActiveSize, bedrooms, unitLayout, transitStation,
     nearTrain, petFriendly, fullyFurnished, isForeigner,
     companyRegistered, isHotDeal, allowAirbnb, cbd,
   ]);
@@ -1495,7 +1503,9 @@ export function MobileFilters({
                                 )}
                               >
                                 <span>
-                                  {bed === "ALL" ? t("common.all") : bed}
+                                  {bed === "ALL"
+                                    ? t("common.all")
+                                    : `${bed} ${language === "en" ? (bed === "1" ? "Bed" : "Beds") : language === "zh" ? "卧" : "ห้องนอน"}`}
                                 </span>
                                 {count > 0 && (
                                   <span
@@ -1514,6 +1524,64 @@ export function MobileFilters({
                           })}
                         </div>
                       </div>
+
+                      {setUnitLayout && (
+                        <div className="space-y-3">
+                          <label className="text-sm font-medium text-slate-900">
+                            {language === "en" ? "Unit Layout" : language === "zh" ? "户型" : "ประเภทห้อง / รูปแบบยูนิต"}
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setUnitLayout("ALL")}
+                              className={cn(
+                                "h-9 px-3 rounded-xl border transition-all font-medium text-xs",
+                                unitLayout === "ALL"
+                                  ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                                  : "bg-white text-slate-700 border-slate-200",
+                              )}
+                            >
+                              {t("common.all")}
+                            </button>
+                            {UNIT_LAYOUT_ENUM.map((key) => {
+                              const count = availableUnitLayouts[key] || 0;
+                              const isSelected = unitLayout === key;
+                              const isDisabled = !isSelected && count === 0;
+                              const lbl = UNIT_LAYOUT_CONFIG[key].label[language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th"];
+                              return (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  disabled={isDisabled}
+                                  onClick={() => setUnitLayout(isSelected ? "ALL" : key)}
+                                  className={cn(
+                                    "h-9 px-3 rounded-xl border transition-all font-medium text-xs flex items-center gap-1.5",
+                                    isSelected
+                                      ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                                      : isDisabled
+                                        ? "bg-slate-50 text-slate-300 border-slate-100 opacity-60 cursor-not-allowed"
+                                        : "bg-white text-slate-700 border-slate-200",
+                                  )}
+                                >
+                                  <span>{lbl}</span>
+                                  <span
+                                    className={cn(
+                                      "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                                      isSelected
+                                        ? "bg-white/20 text-white"
+                                        : count > 0
+                                          ? "bg-purple-50 text-purple-700"
+                                          : "bg-slate-100 text-slate-400",
+                                    )}
+                                  >
+                                    {count}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </AccordionContent>
                   </AccordionItem>
                 </Accordion>
@@ -1637,6 +1705,13 @@ export function MobileFilters({
                   : `${bedrooms} ${t("search.bedrooms")}`
               }
               onClear={() => setBedrooms("ALL")}
+              variant="purple"
+            />
+          )}
+          {unitLayout && unitLayout !== "ALL" && setUnitLayout && (
+            <MobileBadge
+              label={unitLayoutLabel(unitLayout, language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th")}
+              onClear={() => setUnitLayout("ALL")}
               variant="purple"
             />
           )}

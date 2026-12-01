@@ -249,6 +249,7 @@ export interface PropertyDetail {
   meta_keywords?: string[] | null;
   floor?: number | null;
   is_total_floors?: boolean | null;
+  unit_layout?: string | null;
   floor_plan_url: string | null;
   created_at: string | null;
   updated_at: string | null;
