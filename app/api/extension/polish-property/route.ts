@@ -204,7 +204,10 @@ export async function POST(req: NextRequest) {
 1) แกะข้อมูลลงฟิลด์ CRM ให้แม่นยำ (ห้ามมั่วตัวเลข ถ้าไม่มีให้ใส่ null)
 2) เกลาโพสต์ประกาศตามโครงสร้าง 7 ส่วนมาตรฐานของ VCC Asset (ตัดเบอร์โทรและ LINE ของเจ้าของออกทั้งหมด เพื่อนำไปลงเว็บและโซเชียลของเอเจนซี่):
    - ส่วนที่ 1: SEO Titles 4 ภาษา (TH / EN / ZH / RU) สูตร: [ประเภทธุรกรรม + ประเภททรัพย์] + [ชื่อโครงการ] + [จำนวนห้อง + ขนาด + ชั้น/ทิศ] + [จุดขายเด่น] + [แลนด์มาร์ก/รถไฟฟ้า]
-   - ส่วนที่ 2: พาดหัวหลักและสรุปจุดเด่นทำเล (FOR SALE & RENT | ขายและให้เช่า ... + ✅ Prime [ย่าน] Location)
+   - ส่วนที่ 2: พาดหัวหลักและสรุปจุดเด่นทำเล **ต้องแยกบรรทัดชัดเจนห้ามต่อท้ายในบรรทัดเดียวกันเด็ดขาด**:
+     • บรรทัดที่ 1 (ใน <h2>): เฉพาะประเภทธุรกรรม + ชื่อโครงการ เช่น <h2>FOR RENT | ให้เช่า คอนโด เมโทร สกาย วุฒากาศ</h2> (หรือ FOR SALE | ขาย ... / FOR SALE & RENT | ขายและให้เช่า ...)
+     • บรรทัดที่ 2 (ขึ้นบรรทัดใหม่ใน <p> แยกต่างหาก): <p><strong>✅ Prime [ย่าน] Location</strong></p>
+     • บรรทัดที่ 3 (ใน <p>): ประโยคสรุปจุดเด่นทำเลและห้อง 1-2 บรรทัด
    - ส่วนที่ 3: เงื่อนไขราคาและสัญญา (🏷️ ราคาขาย, 💵 ค่าเช่า, 🔒 มัดจำ+ล่วงหน้า, ✨ สถานะห้อง)
    - ส่วนที่ 4: ข้อมูลพื้นฐานของทรัพย์ (📏 ขนาด ตร.ม./ตร.ว., อาคาร, ชั้น, ทิศ/วิว, 🛋️ รูปแบบห้อง)
    - ส่วนที่ 5: จุดเด่นการตกแต่ง เครื่องใช้ไฟฟ้า และเฟอร์นิเจอร์ในห้อง (✨ 📺 🛏️)
@@ -350,6 +353,20 @@ ${rawText}
     const projectNameEn =
       typeof parsed.project_name_en === "string" ? parsed.project_name_en.trim() : "";
 
+    const rawDescHtml = typeof parsed.description_html === "string" ? parsed.description_html : "";
+    // Defensive HTML formatting: never allow "✅ Prime ..." to be merged on the same line inside <h2>
+    const formattedDescHtml = rawDescHtml.replace(
+      /(<h[1-3][^>]*>)([\s\S]*?)\s*((?:✅|📍|✨)\s*Prime[\s\S]*?)(<\/h[1-3]>)/gi,
+      (_, openTag: string, headline: string, primePart: string, closeTag: string) =>
+        `${openTag}${headline.trim()}${closeTag}\n<p><strong>${primePart.trim()}</strong></p>`,
+    );
+
+    const rawSocialPost = typeof parsed.social_post === "string" ? parsed.social_post : "";
+    const formattedSocialPost = rawSocialPost.replace(
+      /(FOR\s+(?:RENT|SALE(?:\s*&\s*RENT)?)\s*\|[^\n]+?)\s+((?:✅|📍|✨)\s*Prime)/gi,
+      "$1\n$2",
+    );
+
     const draftId = randomUUID();
     const uploadedImagePaths = await uploadImagesToStorage(body.images ?? [], draftId);
 
@@ -360,7 +377,7 @@ ${rawText}
       title_ru: parsed.title_ru || "",
       address_line1: projectNameTh || projectNameEn || undefined,
       address_line1_en: projectNameEn || projectNameTh || undefined,
-      description: parsed.description_html || "",
+      description: formattedDescHtml,
       property_type: propTypeStr,
       listing_type:
         parsed.listing_type ||
@@ -397,8 +414,7 @@ ${rawText}
       property_source: postUrl || `Facebook: ${resolvedOwnerName}`,
     };
 
-    const socialPost =
-      typeof parsed.social_post === "string" ? parsed.social_post : String(parsed.title || "");
+    const socialPost = formattedSocialPost || String(parsed.title || "");
 
     await saveImportDraft(draftId, {
       createdAt: Date.now(),
