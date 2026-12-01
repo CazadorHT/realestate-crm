@@ -199,13 +199,33 @@ export async function POST(req: NextRequest) {
     const phones = body.phones ?? [];
     const lineIds = body.lineIds ?? [];
 
-    const prompt = `คุณเป็นผู้เชี่ยวชาญด้านอสังหาริมทรัพย์และ SEO ของ VCC Asset
+    const prompt = `คุณเป็นผู้เชี่ยวชาญด้านอสังหาริมทรัพย์และ SEO ระดับมืออาชีพของ VCC Asset
 งานของคุณคืออ่านประกาศดิบจากเจ้าของทรัพย์ด้านล่าง แล้ว:
 1) แกะข้อมูลลงฟิลด์ CRM ให้แม่นยำ (ห้ามมั่วตัวเลข ถ้าไม่มีให้ใส่ null)
-2) เกลาโพสต์ประกาศตามโครงสร้าง 7 ส่วนมาตรฐานของ VCC Asset (ตัดเบอร์โทรและ LINE ของเจ้าของออกทั้งหมด เพื่อนำไปลงเว็บและโซเชียลของเอเจนซี่):
-   - ส่วนที่ 1: SEO Titles 4 ภาษา (TH / EN / ZH / RU) สูตร: [ประเภทธุรกรรม + ประเภททรัพย์] + [ชื่อโครงการ] + [จำนวนห้อง + ขนาด + ชั้น/ทิศ] + [จุดขายเด่น] + [แลนด์มาร์ก/รถไฟฟ้า]
+2) สร้าง **SEO Titles 4 ภาษา (TH / EN / CN / RU)** สำหรับเว็บไซต์ที่เน้นติดค้นหา Google (Search-Intent First):
+   - **กฎเหล็ก SEO สำหรับ Google Search:**
+     • **Front-Load คีย์เวิร์ดที่คนพิมพ์ค้นหาจริงไว้ต้นประโยค (ภายใน 45 ตัวอักษรแรก):** [ธุรกรรม + ประเภททรัพย์] + [ชื่อโครงการ] + [สถานี BTS/MRT หรือย่าน] แล้วค่อยต่อด้วย [ห้องนอน/ขนาด หรือจุดเด่น 1 อย่าง]
+     • **กระชับ ไม่ยาวเยิ่นเย้อ เพื่อไม่ให้ Google ตัดทิ้งเป็น ...**
+     • ห้ามใส่ Emoji, แฮชแท็ก (#), ราคา, เบอร์โทร, คำโปรยสแปม ("ด่วน!!", "ถูกมาก", "HOT", "FOR RENT |") หรือจุดเด่นที่โพสต์ปฏิเสธ (เช่น ไม่รับจดทะเบียน / ห้ามเลี้ยงสัตว์)
+     • ใช้ภาษาค้นหาจริงของเจ้าของภาษาแต่ละประเทศ (ห้ามแปลตรงตัว)
+   - **ภาษาไทย (title, 45–68 ตัวอักษร):**
+     สูตร: [ให้เช่า/ขาย/ขายและให้เช่า] [ประเภททรัพย์] [ชื่อโครงการภาษาอังกฤษ] [(ชื่อไทย เฉพาะเมื่อชื่อสั้นและรวมทั้งประโยคยัง ≤ 68 ตัวอักษร)] [BTS/MRT หรือย่าน] [ห้องนอน + ขนาด ตร.ม.]
+     • ใช้ **ชื่อโครงการภาษาอังกฤษเป็นหลัก** ตามพฤติกรรมการค้นหาจริงของคนไทย (ยกเว้นโครงการที่คนไทยพิมพ์ไทยล้วน เช่น ศุภาลัย/ลุมพินี)
+     • ถ้าชื่อโครงการยาว ห้ามใส่วงเล็บชื่อไทยใน Title เพื่อไม่ให้ BTS/ทำเลโดน Google ตัดทิ้ง (ให้เอาชื่อโครงการภาษาไทยไปใส่ใน <h2> และย่อหน้าแรกของ description_html แทน)
+     ตัวอย่างชื่อสั้น: "ให้เช่า คอนโด Life Asoke (ไลฟ์ อโศก) MRT เพชรบุรี 1 นอน 35 ตร.ม."
+     ตัวอย่างชื่อยาว: "ให้เช่า คอนโด Ideo Q Sukhumvit 36 BTS ทองหล่อ 1 นอน 35 ตร.ม."
+   - **ภาษาอังกฤษ (title_en, 45–62 ตัวอักษร):**
+     สูตร: [Project Name] [Property Type] for [Rent/Sale] [Area/BTS], [X Bed / X Sqm]
+     ตัวอย่าง: "Ideo Q Sukhumvit 36 Condo for Rent near BTS Thong Lo, 1 Bed"
+   - **ภาษาจีนตัวย่อ (title_cn, 20–35 ตัวอักษร):**
+     สูตร: 曼谷[ชื่อโครงการ][公寓/别墅/办公楼][出租/出售] 近[BTS/MRT/ย่าน] [X房X㎡]
+     ตัวอย่าง: "曼谷Ideo Q Sukhumvit 36公寓出租 近BTS通罗站 1房35㎡"
+   - **ภาษารัสเซีย (title_ru, 45–65 ตัวอักษร):**
+     สูตร: [Аренда/Продажа] [кондо/виллы/таунхауса] [Project Name] Бангкок, [BTS/ย่าน], [X сп. / X кв.м]
+     ตัวอย่าง: "Аренда кондо Ideo Q Sukhumvit 36 Бангкок, BTS Thong Lo, 1 сп."
+3) เกลาโพสต์ประกาศตามโครงสร้างมาตรฐานของ VCC Asset (ตัดเบอร์โทรและ LINE ของเจ้าของออกทั้งหมด เพื่อนำไปลงเว็บและโซเชียลของเอเจนซี่):
    - ส่วนที่ 2: พาดหัวหลักและสรุปจุดเด่นทำเล **ต้องแยกบรรทัดชัดเจนห้ามต่อท้ายในบรรทัดเดียวกันเด็ดขาด**:
-     • บรรทัดที่ 1 (ใน <h2>): เฉพาะประเภทธุรกรรม + ชื่อโครงการ เช่น <h2>FOR RENT | ให้เช่า คอนโด เมโทร สกาย วุฒากาศ</h2> (หรือ FOR SALE | ขาย ... / FOR SALE & RENT | ขายและให้เช่า ...)
+     • บรรทัดที่ 1 (ใน <h2>): เฉพาะประเภทธุรกรรม + ชื่อโครงการ (ใส่ทั้งชื่ออังกฤษและชื่อไทยเพื่อเก็บ SEO คีย์เวิร์ดครบ 2 ภาษา) เช่น <h2>FOR RENT | ให้เช่า คอนโด Metro Sky Wutthakat (เมโทร สกาย วุฒากาศ)</h2> (หรือ FOR SALE | ขาย ... / FOR SALE & RENT | ขายและให้เช่า ...)
      • บรรทัดที่ 2 (ขึ้นบรรทัดใหม่ใน <p> แยกต่างหาก): <p><strong>✅ Prime [ย่าน] Location</strong></p>
      • บรรทัดที่ 3 (ใน <p>): ประโยคสรุปจุดเด่นทำเลและห้อง 1-2 บรรทัด
    - ส่วนที่ 3: เงื่อนไขราคาและสัญญา (🏷️ ราคาขาย, 💵 ค่าเช่า, 🔒 มัดจำ+ล่วงหน้า, ✨ สถานะห้อง)
@@ -221,10 +241,10 @@ ${rawText}
 
 ตอบกลับเป็น JSON เท่านั้น (ห้ามใส่ markdown code block \`\`\`json) ตามโครงสร้างนี้:
 {
-  "title": "SEO Title ภาษาไทย",
-  "title_en": "SEO Title English",
-  "title_cn": "SEO Title Simplified Chinese",
-  "title_ru": "SEO Title Russian",
+  "title": "SEO Title ภาษาไทยเน้นติดค้นหา Google (45–68 ตัวอักษร, ไม่มี Emoji/ราคา/แฮชแท็ก)",
+  "title_en": "SEO Title English search-intent first (45–62 chars, no emoji/price/hashtags)",
+  "title_cn": "SEO Title Simplified Chinese search-intent first (20–35 chars, 曼谷+项目+出租/出售+近BTS)",
+  "title_ru": "SEO Title Russian search-intent first (45–65 chars, Аренда/Продажа+Бангкок+BTS)",
   "project_name": "ชื่อโครงการภาษาไทย หรือชื่อโครงการตามประกาศ (เฉพาะชื่อโครงการ ไม่มีคำว่าให้เช่า/ขาย เช่น เดอะ ไลน์ พหลโยธิน พาร์ค หรือ Noble Ploenchit) หรือ null",
   "project_name_en": "ชื่อโครงการภาษาอังกฤษ (เฉพาะชื่อโครงการ เช่น The Line Phahonyothin Park หรือ Noble Ploenchit) หรือ null",
   "description_html": "เนื้อหาส่วนที่ 2-6 จัดรูปแบบด้วย HTML Tags (<h2>, <p>, <ul>, <li>, <strong>) พร้อม Emoji สวยงาม ห้ามใส่เบอร์เจ้าของ",
@@ -266,7 +286,16 @@ ${rawText}
   "owner_other_contact": "ช่องทางติดต่ออื่นๆ เช่น WhatsApp / WeChat / Email ถ้ามี หรือ null" หรือ null
 }`;
 
-    const aiResponse = await generateText(prompt);
+    let modelName: string | undefined;
+    try {
+      const { getAiModelConfig } = await import("@/features/ai-settings/actions");
+      const aiConfig = await getAiModelConfig();
+      modelName = aiConfig.description_model || "gemini-flash-latest";
+    } catch {
+      modelName = "gemini-flash-latest";
+    }
+
+    const aiResponse = await generateText(prompt, modelName);
     const cleaned = aiResponse.text
       .trim()
       .replace(/^```(?:json)?\s*/i, "")
@@ -443,26 +472,63 @@ ${rawText}
 
     // Negation guards for sensitive rules
     const noPets =
-      /(?:ไม่รับ|ห้าม|งด|ไม่อนุญาต)[^\n]{0,15}(?:สัตว์เลี้ยง|สัตว์|หมา|แมว)|no\s*pets?/i.test(rawText);
+      /(?:ไม่รับ|ไม่ให้|ห้าม|งด|ไม่อนุญาต)[^\n]{0,15}(?:สัตว์เลี้ยง|สัตว์|หมา|แมว)|(?:เลี้ยงสัตว์|สัตว์เลี้ยง|pets?)[^\n]{0,12}(?:ไม่ได้|ไม่รับ|ไม่อนุญาต|not\s*allowed|prohibited)|\bno\s*pets?\b|\bnot\s*pet[\s-]?friendly\b/i.test(
+        rawText,
+      );
     const noSmoking =
-      /(?:ห้าม|งด|ปลอด)[^\n]{0,12}(?:สูบบุหรี่|บุหรี่)|no\s*smoking/i.test(rawText);
-    const noAirbnb = /(?:ห้าม|งด|ไม่รับ)[^\n]{0,10}airbnb|no\s*airbnb/i.test(rawText);
+      /(?:ไม่รับ|ไม่ให้|ห้าม|งด|ปลอด|ไม่อนุญาต)[^\n]{0,12}(?:สูบบุหรี่|บุหรี่)|(?:สูบบุหรี่|smoking)[^\n]{0,10}(?:ไม่ได้|not\s*allowed|prohibited)|\bno\s*smoking\b/i.test(
+        rawText,
+      );
+    const noAirbnb =
+      /(?:ห้าม|งด|ไม่รับ|ไม่อนุญาต)[^\n]{0,12}(?:airbnb|ปล่อยรายวัน)|airbnb[^\n]{0,12}(?:ไม่ได้|not\s*allowed|prohibited)|\bno\s*airbnb\b/i.test(
+        rawText,
+      );
+    const noTaxReg =
+      /(?:ไม่รับ|ไม่ให้|ไม่สะดวก|ห้าม|งด|ไม่อนุญาต|ไม่สามารถ)[^\n]{0,15}(?:จดทะเบียน(?:บริษัท)?|จดบริษัท|company\s*registrat)/i.test(
+        rawText,
+      ) ||
+      /ไม่\s*(?:จดทะเบียน(?:บริษัท)?|จดบริษัท)/i.test(rawText) ||
+      /(?:จดทะเบียน(?:บริษัท)?|จดบริษัท|company\s*registrat)[^\n]{0,12}(?:ไม่ได้|ไม่รับ|ไม่อนุญาต|no\b|not\s*allowed)/i.test(
+        rawText,
+      ) ||
+      /\bno\s*company\s*registrat/i.test(rawText);
+    const noShortTerm =
+      /(?:ไม่รับ|ไม่ให้|ห้าม|งด|ไม่อนุญาต)[^\n]{0,15}(?:สัญญาระยะสั้น|เช่าระยะสั้น|ระยะสั้น|รายเดือน|short[\s-]?term)|(?:สัญญาระยะสั้น|เช่าระยะสั้น|short[\s-]?term)[^\n]{0,12}(?:ไม่ได้|ไม่รับ|not\s*allowed)|\bno\s*short[\s-]?term\b/i.test(
+        rawText,
+      );
+    const noForeigner =
+      /(?:ไม่รับ|งดรับ|งด|ห้าม)[^\n]{0,12}(?:ต่างชาติ|ชาวต่างชาติ|expat|foreigners?)|เฉพาะคนไทย|\bthai\s*(?:only|quota\s*only)\b|\bno\s*foreigners?\b/i.test(
+        rawText,
+      );
+    const noMaidRoom = /(?:ไม่มี|no)\s*(?:ห้องแม่บ้าน|maid(?:'s)?\s*room)/i.test(rawText);
+    const noBathtub = /(?:ไม่มี|no)\s*(?:อ่างอาบน้ำ|bathtub|jacuzzi)/i.test(rawText);
+    const notRenovated = /(?:ยังไม่|ไม่ได้)\s*รีโนเวท|not\s*renovated/i.test(rawText);
+    const noFurniture =
+      /(?:ไม่มี|ไม่รวม|ไม่ให้)\s*เฟอร์(?:นิเจอร์)?|\bno\s*furniture\b|\bunfurnished\b/i.test(rawText);
+    const noTenant = /(?:ไม่มีผู้เช่า|ห้องว่างพร้อมอยู่|\bvacant\b)/i.test(rawText);
 
     if (noPets) delete detectedFeatures.is_pet_friendly;
     if (noSmoking) delete detectedFeatures.allow_smoking;
     if (noAirbnb) delete detectedFeatures.allow_airbnb;
+    if (noTaxReg) delete detectedFeatures.is_tax_registered;
+    if (noShortTerm) delete detectedFeatures.has_flexible_lease;
+    if (noForeigner) delete detectedFeatures.is_foreigner_quota;
+    if (noBathtub) delete detectedFeatures.has_bathtub;
+    if (notRenovated) delete detectedFeatures.is_renovated;
+    if (noFurniture) delete detectedFeatures.is_fully_furnished;
+    if (noTenant) delete detectedFeatures.is_selling_with_tenant;
 
     const regexFeatureRules: Array<[string, RegExp, boolean?]> = [
       ["is_pet_friendly", /pet[\s-]?friendly|เลี้ยงสัตว์ได้|รับสัตว์เลี้ยง|อนุญาตให้เลี้ยงสัตว์/i, !noPets],
-      ["is_foreigner_quota", /foreign(?:er)?\s*quota|โควต้า?ต่างชาติ|รับต่างชาติ|รับชาวต่างชาติ|expat\s*welcome/i],
+      ["is_foreigner_quota", /foreign(?:er)?\s*quota|โควต้า?ต่างชาติ|รับต่างชาติ|รับชาวต่างชาติ|expat\s*welcome/i, !noForeigner],
       ["allow_smoking", /สูบบุหรี่ได้|smoking\s*allowed/i, !noSmoking],
       ["allow_airbnb", /airbnb\s*(?:friendly|allowed|ok)|รองรับ\s*airbnb|ปล่อย\s*airbnb\s*ได้/i, !noAirbnb],
-      ["is_selling_with_tenant", /ขายพร้อมผู้เช่า|sell(?:ing)?\s*with\s*tenant/i],
-      ["has_flexible_lease", /สัญญาระยะสั้น|เช่าระยะสั้น|short[\s-]?term|flexible\s*lease|สัญญา\s*[1-6]\s*เดือน/i],
-      ["is_tax_registered", /จดทะเบียนบริษัท|จดบริษัทได้|company\s*registrat/i],
-      ["is_renovated", /รีโนเวท|ตกแต่งใหม่|renovated/i],
+      ["is_selling_with_tenant", /ขายพร้อมผู้เช่า|sell(?:ing)?\s*with\s*tenant/i, !noTenant],
+      ["has_flexible_lease", /สัญญาระยะสั้น|เช่าระยะสั้น|short[\s-]?term|flexible\s*lease|สัญญา\s*[1-6]\s*เดือน/i, !noShortTerm],
+      ["is_tax_registered", /จดทะเบียนบริษัท|จดบริษัทได้|company\s*registrat/i, !noTaxReg],
+      ["is_renovated", /รีโนเวท|ตกแต่งใหม่|renovated/i, !notRenovated],
       ["is_corner_unit", /ห้องมุม|หลังมุม|corner\s*unit/i],
-      ["is_fully_furnished", /เฟอร์นิเจอร์ครบ|เฟอร์ครบ|ตกแต่งครบ|fully\s*furnished/i],
+      ["is_fully_furnished", /เฟอร์นิเจอร์ครบ|เฟอร์ครบ|ตกแต่งครบ|fully\s*furnished/i, !noFurniture],
       ["is_bare_shell", /ห้องเปล่า|บ้านเปล่า|bare\s*shell|unfurnished/i],
       ["is_fully_fitted", /fully\s*fitted/i],
       ["is_never_lived_in", /มือหนึ่ง|มือ\s*1\b|ห้องใหม่ไม่เคยเข้าอยู่|ไม่เคยเข้าอยู่|brand\s*new|never\s*lived\s*in/i],
@@ -489,7 +555,7 @@ ${rawText}
       ["has_western_kitchen", /ครัวฝรั่ง|western\s*kitchen/i],
       ["has_separate_thai_kitchen", /ครัวไทย|thai\s*kitchen/i],
       ["has_bar_counter", /เคาน์เตอร์บาร์|bar\s*counter/i],
-      ["has_bathtub", /อ่างอาบน้ำ|bathtub|jacuzzi|จากุซซี่/i],
+      ["has_bathtub", /อ่างอาบน้ำ|bathtub|jacuzzi|จากุซซี่/i, !noBathtub],
       ["has_walk_in_closet", /walk[\s-]?in\s*closet|ห้องแต่งตัว/i],
       ["has_private_garden", /สวนส่วนตัว|private\s*garden/i],
       ["has_garage", /โรงจอดรถ|garage/i],
@@ -504,6 +570,9 @@ ${rawText}
       if (re.test(rawText)) {
         detectedFeatures[key] = true;
       }
+    }
+    if (detectedFeatures.is_bare_shell) {
+      delete detectedFeatures.is_fully_furnished;
     }
 
     // Derived signals from floor / total floors / parking / maid / office capacity / orientation / transit
@@ -548,7 +617,7 @@ ${rawText}
         rawText.match(/(?:ห้องแม่บ้าน|maid(?:'s)?\s*room)\s*[:：]?\s*(\d)/i);
       if (mMatch?.[1]) {
         maidRoomsNum = Number(mMatch[1]);
-      } else if (/ห้องแม่บ้าน|maid(?:'s)?\s*room/i.test(rawText)) {
+      } else if (!noMaidRoom && /ห้องแม่บ้าน|maid(?:'s)?\s*room/i.test(rawText)) {
         maidRoomsNum = 1;
       }
     }
@@ -637,12 +706,22 @@ ${rawText}
       }
     }
 
+    const sanitizeSeoTitle = (val: unknown): string => {
+      if (typeof val !== "string") return "";
+      return val
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}★☆✨🔥💥✅📌📍🔴🟢🔵🟠🟡⚫⚪]+/gu, " ")
+        .replace(/#[^\s#]+/g, "")
+        .replace(/^(?:FOR\s+(?:RENT|SALE(?:\s*(?:&|AND)\s*RENT)?)\s*[|\-:]\s*)/i, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    };
+
     const formValues: Record<string, unknown> = {
       ...detectedFeatures,
-      title: parsed.title || "",
-      title_en: parsed.title_en || "",
-      title_cn: parsed.title_cn || "",
-      title_ru: parsed.title_ru || "",
+      title: sanitizeSeoTitle(parsed.title),
+      title_en: sanitizeSeoTitle(parsed.title_en),
+      title_cn: sanitizeSeoTitle(parsed.title_cn),
+      title_ru: sanitizeSeoTitle(parsed.title_ru),
       address_line1: projectNameTh || projectNameEn || undefined,
       address_line1_en: projectNameEn || projectNameTh || undefined,
       description: formattedDescHtml,
@@ -679,8 +758,11 @@ ${rawText}
       transit_distance_meters:
         typeof parsed.transit_distance_meters === "number" ? parsed.transit_distance_meters : null,
       is_pet_friendly: !noPets && (Boolean(parsed.is_pet_friendly) || Boolean(detectedFeatures.is_pet_friendly)),
-      is_fully_furnished: Boolean(parsed.is_fully_furnished) || Boolean(detectedFeatures.is_fully_furnished),
-      is_renovated: Boolean(parsed.is_renovated) || Boolean(detectedFeatures.is_renovated),
+      is_fully_furnished:
+        !noFurniture &&
+        !detectedFeatures.is_bare_shell &&
+        (Boolean(parsed.is_fully_furnished) || Boolean(detectedFeatures.is_fully_furnished)),
+      is_renovated: !notRenovated && (Boolean(parsed.is_renovated) || Boolean(detectedFeatures.is_renovated)),
       is_corner_unit: Boolean(parsed.is_corner_unit) || Boolean(detectedFeatures.is_corner_unit),
       has_pool_view: Boolean(parsed.has_pool_view) || Boolean(detectedFeatures.has_pool_view),
       has_city_view: Boolean(parsed.has_city_view) || Boolean(detectedFeatures.has_city_view),

@@ -64,12 +64,20 @@ ${text.slice(0, 1000)}
         zones: Array.isArray(parsed.zones)
           ? parsed.zones.filter((z): z is string => typeof z === "string" && z.trim().length >= 2)
           : [],
-        petFriendly: Boolean(parsed.petFriendly),
+        petFriendly:
+          !/(?:ไม่มี|ไม่รับ|ไม่เลี้ยง|ห้าม|งด|ปลอด)[^\n]{0,12}(?:สัตว์เลี้ยง|สัตว์|หมา|แมว)|สัตว์เลี้ยง\s*[:：\-]\s*(?:ไม่มี|ไม่|no\b|none\b|-)|\bno\s*pets?\b|\bnot\s*pet[\s-]?friendly\b/i.test(
+            text,
+          ) && Boolean(parsed.petFriendly),
       };
     }
   } catch (err) {
     console.warn("[MatchTenant] AI parse fallback to regex:", err);
   }
+
+  const noPets =
+    /(?:ไม่มี|ไม่รับ|ไม่เลี้ยง|ห้าม|งด|ปลอด)[^\n]{0,12}(?:สัตว์เลี้ยง|สัตว์|หมา|แมว)|สัตว์เลี้ยง\s*[:：\-]\s*(?:ไม่มี|ไม่|no\b|none\b|-)|\bno\s*pets?\b|\bnot\s*pet[\s-]?friendly\b/i.test(
+      text,
+    );
 
   // Regex fallback
   const budgetMatch = text.match(/(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:บาท|บ\.|k|พัน|หมื่น|ล้าน)/i);
@@ -87,7 +95,7 @@ ${text.slice(0, 1000)}
     maxBudget,
     bedrooms: bedMatch?.[1] ? parseInt(bedMatch[1], 10) : null,
     zones: [],
-    petFriendly: /เลี้ยงสัตว์|สัตว์เลี้ยง|pet/i.test(text),
+    petFriendly: !noPets && /(?:เลี้ยงสัตว์ได้|รับสัตว์เลี้ยง|pet[\s-]?friendly|มีสัตว์เลี้ยง|น้องหมา|น้องแมว)/i.test(text),
   };
 }
 

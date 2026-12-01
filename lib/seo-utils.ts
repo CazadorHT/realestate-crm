@@ -624,14 +624,28 @@ export function generateMetaTitle(
 
   const secondaryInfo = secondaryParts.length > 0 ? secondaryParts.join(" ") : undefined;
 
+  const titleLower = title.toLowerCase();
+  const hasLocationInTitle = Boolean(locationStr && titleLower.includes(locationStr.toLowerCase()));
+  const hasActionInTitle =
+    lang === "th"
+      ? /(?:ให้เช่า|เช่า|ขาย)/.test(title)
+      : lang === "cn"
+        ? /(?:出租|出售|租售)/.test(title)
+        : lang === "ru"
+          ? /(?:аренда|продажа|снять|купить)/i.test(title)
+          : /\b(?:for\s*rent|for\s*sale|rent|sale)\b/i.test(title);
+
+  const maxLen = lang === "th" ? 72 : lang === "cn" ? 42 : 65;
+
   return formatPrioritySeoTitle(
     {
       primarySubject: title,
-      prefix: locationStr ? locationStr : undefined,
-      action: actionStr,
+      prefix: locationStr && !hasLocationInTitle ? locationStr : undefined,
+      action: hasActionInTitle ? undefined : actionStr,
       secondaryInfo,
     },
-    siteConfig.name
+    siteConfig.name,
+    maxLen
   );
 }
 
