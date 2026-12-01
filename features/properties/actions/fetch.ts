@@ -349,7 +349,15 @@ export async function addPopularAreaAction(data: {
   revalidateTag("popular-areas", "seconds");
   revalidateTag("public-data", "seconds");
 
-  return { success: true };
+  return {
+    success: true,
+    area: {
+      name: nameTh,
+      name_en: nameEn || "",
+      name_cn: nameCn || "",
+      name_ru: nameRu || "",
+    },
+  };
 }
 
 type PropertyViewRow = {

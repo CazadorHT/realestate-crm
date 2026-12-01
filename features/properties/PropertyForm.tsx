@@ -48,6 +48,10 @@ import {
   mapRowToFormValues,
   STEP_FIELDS,
 } from "./property-form/utils/form-utils";
+import {
+  fetchFurnishedSyncedFeatureIds,
+  mergeFeatureIds,
+} from "./property-form/utils/furnished-feature-sync";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AuditTimeline } from "./property-form/components/AuditTimeline";
@@ -393,6 +397,79 @@ export function PropertyForm({
           }
         }
 
+        // Smart Popular Area Sync:
+        // 1) Check if area already exists in popular_areas_v3 (exact/space-normalized match) -> snap to canonical TH/EN/CN/RU
+        // 2) If missing -> automatically run AI Translate + SEO backend generation + Save (same as "+ ไม่พบย่านที่ต้องการ? เพิ่มใหม่" -> "AI ช่วยแปลชื่อย่าน" -> "+ เพิ่มย่านใหม่") and auto-select!
+        let areaStatusText = "";
+        const rawPopularArea = typeof fv.popular_area === "string" ? fv.popular_area.trim() : "";
+        const resolvedProvince =
+          (typeof fv.province === "string" && fv.province.trim()) ||
+          form.getValues("province") ||
+          "กรุงเทพมหานคร";
+
+        if (rawPopularArea) {
+          try {
+            const { checkPopularAreaExistsAction } = await import(
+              "@/features/properties/actions/popular-area-actions"
+            );
+            const checkRes = await checkPopularAreaExistsAction(resolvedProvince, rawPopularArea);
+
+            if (checkRes.exists && checkRes.data?.name) {
+              const matched = checkRes.data.name;
+              const canonicalTh = (matched.th || rawPopularArea).trim();
+              form.setValue("popular_area", canonicalTh, {
+                shouldValidate: true,
+                shouldDirty: true,
+                shouldTouch: true,
+              });
+              if (matched.en) form.setValue("popular_area_en", matched.en, { shouldDirty: true });
+              if (matched.cn) form.setValue("popular_area_cn", matched.cn, { shouldDirty: true });
+              if (matched.ru) form.setValue("popular_area_ru", matched.ru, { shouldDirty: true });
+              if (isCbdProperty({ popular_area: canonicalTh })) {
+                form.setValue("is_cbd", true, { shouldDirty: true, shouldValidate: true });
+              }
+            } else {
+              const areaToastId = toast.loading(
+                `✨ ไม่พบย่าน "${rawPopularArea}" ในระบบ — กำลังให้ AI แปล 4 ภาษา + สร้างข้อมูลย่านหลังบ้านและบันทึกให้อัตโนมัติ...`,
+              );
+              const addRes = await addPopularAreaAction({
+                name: rawPopularArea,
+                name_en: typeof fv.popular_area_en === "string" ? fv.popular_area_en : "",
+                name_cn: typeof fv.popular_area_cn === "string" ? fv.popular_area_cn : "",
+                name_ru: typeof fv.popular_area_ru === "string" ? fv.popular_area_ru : "",
+                province: resolvedProvince,
+              });
+
+              if (addRes.success) {
+                await refreshPopularAreas(resolvedProvince);
+                const created = addRes.area;
+                const finalTh = created?.name || rawPopularArea;
+                form.setValue("popular_area", finalTh, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                  shouldTouch: true,
+                });
+                if (created?.name_en) form.setValue("popular_area_en", created.name_en, { shouldDirty: true });
+                if (created?.name_cn) form.setValue("popular_area_cn", created.name_cn, { shouldDirty: true });
+                if (created?.name_ru) form.setValue("popular_area_ru", created.name_ru, { shouldDirty: true });
+                if (isCbdProperty({ popular_area: finalTh })) {
+                  form.setValue("is_cbd", true, { shouldDirty: true, shouldValidate: true });
+                }
+                toast.success(`✨ เพิ่มย่านใหม่ "${finalTh}" (AI แปล 4 ภาษา + SEO หลังบ้าน) และเลือกให้แล้ว`, {
+                  id: areaToastId,
+                });
+                areaStatusText = ` + สร้างย่านใหม่ "${finalTh}" อัตโนมัติ`;
+              } else {
+                toast.dismiss(areaToastId);
+                // Fallback: open the add-area input prefilled with Thai name so user can save manually
+                setNewArea(rawPopularArea);
+              }
+            }
+          } catch (areaErr) {
+            console.warn("[VCC Import] smart popular area auto-create skipped:", areaErr);
+          }
+        }
+
         // Auto-create or match Owner in Step 4 using official encrypted createOwnerAction
         let ownerStatusText = "";
         const ownerDraft = json.draft.ownerDraft as
@@ -434,9 +511,9 @@ export function PropertyForm({
         }
 
         toast.success(
-          `✨ นำเข้าจาก VCC Search + เกลาโพสต์ 7 ส่วนแล้ว${ownerStatusText}`,
+          `✨ นำเข้าจาก VCC Search + เกลาโพสต์ 7 ส่วนแล้ว${areaStatusText}${ownerStatusText}`,
           {
-            description: "กรอกข้อมูล Step 1–4, เจ้าของทรัพย์ และลิงก์อ้างอิงใน Step 4 ให้ครบแล้ว",
+            description: "กรอกข้อมูล Step 1–4, ย่านทำเล, เจ้าของทรัพย์ และลิงก์อ้างอิงใน Step 4 ให้ครบแล้ว",
             duration: 9000,
           },
         );
@@ -562,8 +639,27 @@ export function PropertyForm({
     }
   }, [mode, form, searchParams]);
 
-  // Clear irrelevant fields when listing type changes
+  // Clear irrelevant fields when listing type changes & sync Step 2 Fully Furnished -> Step 5 AC + Furnished
   React.useEffect(() => {
+    let cancelled = false;
+
+    const syncFurnishedFeatures = async () => {
+      const requiredIds = await fetchFurnishedSyncedFeatureIds();
+      if (cancelled || requiredIds.length === 0) return;
+      if (!form.getValues("is_fully_furnished")) return;
+
+      const { nextIds, changed } = mergeFeatureIds(
+        form.getValues("feature_ids"),
+        requiredIds,
+      );
+      if (changed) {
+        form.setValue("feature_ids", nextIds, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+      }
+    };
+
     const subscription = form.watch((value, { name }) => {
       if (name === "listing_type") {
         if (value.listing_type === "RENT") {
@@ -572,8 +668,19 @@ export function PropertyForm({
           form.setValue("rental_price", undefined);
         }
       }
+
+      if (
+        (name === "is_fully_furnished" || name === undefined) &&
+        value.is_fully_furnished === true
+      ) {
+        void syncFurnishedFeatures();
+      }
     });
-    return () => subscription.unsubscribe();
+
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
   }, [form]);
 
   const handleAddArea = async () => {

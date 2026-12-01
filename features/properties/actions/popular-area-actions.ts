@@ -31,11 +31,27 @@ export async function checkPopularAreaExistsAction(
       .select("id, name, province")
       .eq("province", cleanProvince)
       .or(`name->>th.ilike.%${cleanName}%,name->>default.ilike.%${cleanName}%,name->>en.ilike.%${cleanName}%`)
-      .limit(1)
-      .maybeSingle();
+      .limit(15);
 
-    if (data) {
-      return { exists: true, data: data as any };
+    const rows = (data || []) as Array<{
+      id: string;
+      name: { th?: string; en?: string; cn?: string; ru?: string; default?: string } | string;
+      province: string;
+    }>;
+
+    const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "").trim();
+    const targetNorm = norm(cleanName);
+
+    const exact = rows.find((r) => {
+      if (typeof r.name === "string") return norm(r.name) === targetNorm;
+      const th = r.name?.th ? norm(r.name.th) : "";
+      const en = r.name?.en ? norm(r.name.en) : "";
+      const def = r.name?.default ? norm(r.name.default) : "";
+      return th === targetNorm || en === targetNorm || def === targetNorm;
+    });
+
+    if (exact) {
+      return { exists: true, data: exact as any };
     }
 
     return { exists: false };

@@ -31,6 +31,10 @@ import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import {
+  findFurnishedSyncedFeatureIds,
+  mergeFeatureIds,
+} from "../utils/furnished-feature-sync";
 
 type Feature = {
   id: string;
@@ -234,7 +238,12 @@ function Step5FeaturesComponent() {
       })
       .map((f) => f.id);
 
-    setValue("feature_ids", matchedIds, {
+    const isFullyFurnished = watch("is_fully_furnished");
+    const finalIds = isFullyFurnished
+      ? mergeFeatureIds(matchedIds, findFurnishedSyncedFeatureIds(features)).nextIds
+      : matchedIds;
+
+    setValue("feature_ids", finalIds, {
       shouldDirty: true,
       shouldValidate: true,
     });
@@ -243,8 +252,8 @@ function Step5FeaturesComponent() {
       : (type === "condo" ? "คอนโด" : type === "house" ? "บ้านเดี่ยว" : "สำนักงาน");
     toast.success(
       isEn
-        ? `Applied ${typeLabel} preset! (${matchedIds.length} items)`
-        : `เลือกสิ่งอำนวยความสะดวกสำหรับ${typeLabel}สำเร็จแล้ว! (${matchedIds.length} รายการ)`
+        ? `Applied ${typeLabel} preset! (${finalIds.length} items)`
+        : `เลือกสิ่งอำนวยความสะดวกสำหรับ${typeLabel}สำเร็จแล้ว! (${finalIds.length} รายการ)`
     );
   };
 
@@ -259,14 +268,21 @@ function Step5FeaturesComponent() {
       const { detectPropertyFeaturesAction } = await import("@/features/properties/property-form/actions/ai-actions");
       const res = await detectPropertyFeaturesAction(formTitle || "", formDescription || "");
       if (res.success && res.matchedFeatureIds) {
-        setValue("feature_ids", res.matchedFeatureIds, {
+        const finalIds = watch("is_fully_furnished")
+          ? mergeFeatureIds(
+              res.matchedFeatureIds,
+              findFurnishedSyncedFeatureIds(features),
+            ).nextIds
+          : res.matchedFeatureIds;
+
+        setValue("feature_ids", finalIds, {
           shouldDirty: true,
           shouldValidate: true,
         });
         toast.success(
           isEn
-            ? `AI detected ${res.matchedFeatureIds.length} suitable amenities! ✨`
-            : `AI ตรวจพบสิ่งอำนวยความสะดวกที่เหมาะสม ${res.matchedFeatureIds.length} รายการ! ✨`
+            ? `AI detected ${finalIds.length} suitable amenities! ✨`
+            : `AI ตรวจพบสิ่งอำนวยความสะดวกที่เหมาะสม ${finalIds.length} รายการ! ✨`
         );
       } else {
         throw new Error(res.message || (isEn ? "Cannot analyze features" : "ไม่สามารถวิเคราะห์ได้"));

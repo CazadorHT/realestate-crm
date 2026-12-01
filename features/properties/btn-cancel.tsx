@@ -36,7 +36,7 @@ export function CancelButton({
     if (canGoBackInApp) {
       router.back();
     } else {
-      router.push("/admin/properties");
+      router.push("/protected/properties");
     }
 
     void cleanupUploadSessionAction(sessionId).catch((e) => {

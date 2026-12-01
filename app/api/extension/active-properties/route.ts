@@ -11,8 +11,16 @@ import {
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, If-None-Match",
+  "Access-Control-Expose-Headers": "ETag, X-VCC-Cache",
 };
+
+function computePropertiesEtag(properties: Array<{ id?: string; updatedAt?: string }>, closedIds: string[]): string {
+  const latest = properties[0]?.updatedAt || "0";
+  const firstId = properties[0]?.id || "none";
+  const closedHead = closedIds[0] || "none";
+  return `"v4-${properties.length}-${closedIds.length}-${firstId.slice(0, 8)}-${closedHead.slice(0, 8)}-${latest.replace(/[^0-9]/g, "").slice(0, 14)}"`;
+}
 
 function toSafeString(val: unknown): string {
   if (typeof val === "string") return val;
@@ -60,16 +68,35 @@ export async function GET(req: NextRequest) {
     const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
     const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
     const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") || 250), 300);
-    const cacheKey = `vcc_ext_active_props_v2:${limit}`;
+    const cacheKey = `vcc_ext_active_props_v4:${limit}`;
+    const ifNoneMatch = (req.headers.get("if-none-match") || "").trim();
 
     // Serve from Upstash Redis cache (5-min TTL) to slash Supabase egress by >95%
     if (!q && !forceRefresh && redis) {
       try {
-        const cached = await redis.get<{ ok: true; properties: unknown[]; closedPropertyIds: string[] }>(cacheKey);
+        const cached = await redis.get<{
+          ok: true;
+          properties: Array<{ id?: string; updatedAt?: string }>;
+          closedPropertyIds: string[];
+          etag?: string;
+        }>(cacheKey);
         if (cached && Array.isArray(cached.properties)) {
+          const etag = cached.etag || computePropertiesEtag(cached.properties, cached.closedPropertyIds || []);
+          if (ifNoneMatch && ifNoneMatch === etag) {
+            return new NextResponse(null, {
+              status: 304,
+              headers: {
+                ...CORS_HEADERS,
+                ETag: etag,
+                "Cache-Control": "private, max-age=120",
+                "X-VCC-Cache": "HIT-304",
+              },
+            });
+          }
           return NextResponse.json(cached, {
             headers: {
               ...CORS_HEADERS,
+              ETag: etag,
               "Cache-Control": "private, max-age=120",
               "X-VCC-Cache": "HIT",
             },
@@ -104,6 +131,7 @@ export async function GET(req: NextRequest) {
           title,
           description,
           address_info,
+          transit_info,
           meta_data,
           amenities,
           pricing_details
@@ -133,27 +161,80 @@ export async function GET(req: NextRequest) {
           ? row.properties_details[0]
           : row.properties_details;
         const details = (detailsRaw || {}) as {
-          title?: { th?: string; en?: string } | string;
-          description?: { th?: string; en?: string } | string;
+          title?: { th?: string; en?: string; cn?: string } | string;
+          description?: { th?: string; en?: string; cn?: string } | string;
           address_info?: {
             province?: string;
+            province_en?: string;
+            province_cn?: string;
             district?: string;
+            district_en?: string;
+            district_cn?: string;
             subdistrict?: string;
             popular_area?: string;
+            popular_area_en?: string;
+            popular_area_cn?: string;
           };
+          transit_info?: {
+            transits?: Array<{
+              type?: string;
+              transit_type?: string;
+              station_name?: string;
+              station_name_en?: string;
+              station_name_cn?: string;
+              distance_meters?: number | null;
+            }>;
+            places?: Array<{
+              category?: string;
+              name?: string;
+              name_en?: string;
+              name_cn?: string;
+              distance_meters?: number | null;
+            }>;
+          } | Array<{
+            type?: string;
+            transit_type?: string;
+            station_name?: string;
+            station_name_en?: string;
+            station_name_cn?: string;
+            distance_meters?: number | null;
+          }>;
           meta_data?: {
             slug?: string;
             project_name?: string;
             project_name_en?: string;
+            view_count?: number | null;
           };
           amenities?: {
+            floor?: number | string | null;
+            parking_slots?: number | string | null;
+            parking_spaces?: number | string | null;
+            maid_rooms?: number | string | null;
             is_pet_friendly?: boolean;
             allow_airbnb?: boolean;
             has_flexible_lease?: boolean;
             airbnb_min_contract?: string | null;
+            is_fully_furnished?: boolean;
+            is_bare_shell?: boolean;
+            is_renovated?: boolean;
+            is_never_lived_in?: boolean;
+            is_corner_unit?: boolean;
+            is_high_ceiling?: boolean;
+            has_private_pool?: boolean;
+            has_private_elevator?: boolean;
+            is_smart_home?: boolean;
+            has_city_view?: boolean;
+            has_river_view?: boolean;
+            has_unblocked_view?: boolean;
+            is_tax_registered?: boolean;
+            is_foreigner_quota?: boolean;
           };
           pricing_details?: {
             min_contract_months?: number | null;
+            deposit_months?: number | null;
+            advance_months?: number | null;
+            original_price?: number | null;
+            original_rental_price?: number | null;
           };
         };
 
@@ -172,7 +253,66 @@ export async function GET(req: NextRequest) {
         const titleTh = toSafeString(details.title) || "ทรัพย์ VCC Asset";
         const titleEn =
           typeof details.title === "object" && details.title ? toSafeString(details.title.en) : "";
+        const titleCn =
+          typeof details.title === "object" && details.title ? toSafeString(details.title.cn) : "";
         const descRaw = details.description;
+        const descCn =
+          typeof descRaw === "object" && descRaw ? stripHtml(descRaw.cn).slice(0, 1200) : "";
+
+        const rawTransits = Array.isArray(details.transit_info)
+          ? details.transit_info
+          : Array.isArray(details.transit_info?.transits)
+            ? details.transit_info.transits
+            : [];
+        const transitStationsCn = rawTransits
+          .map((t) => {
+            if (!t) return null;
+            const prefix = (t.type || t.transit_type || "").toUpperCase();
+            const en = (t.station_name_en || "").trim();
+            const cn = (t.station_name_cn || "").trim();
+            const name = en && cn ? `${en}（${cn}）` : cn || en;
+            if (!name) return null;
+            return prefix ? `${prefix} ${name}` : name;
+          })
+          .filter((x): x is string => Boolean(x))
+          .slice(0, 3);
+
+        const transitHighlights = rawTransits
+          .map((t) => {
+            if (!t) return null;
+            const prefix = (t.type || t.transit_type || "").toUpperCase();
+            const label = (t.station_name || t.station_name_en || "").trim();
+            if (!label) return null;
+            const dist =
+              typeof t.distance_meters === "number" && t.distance_meters > 0
+                ? t.distance_meters >= 1000
+                  ? ` ${(t.distance_meters / 1000).toFixed(1)} กม.`
+                  : ` ${t.distance_meters} ม.`
+                : "";
+            return `${prefix ? `${prefix} ` : ""}${label}${dist}`.trim();
+          })
+          .filter((x): x is string => Boolean(x))
+          .slice(0, 3);
+
+        const rawPlaces =
+          !Array.isArray(details.transit_info) && Array.isArray(details.transit_info?.places)
+            ? details.transit_info.places
+            : [];
+        const nearbyPlaces = rawPlaces
+          .map((p) => {
+            if (!p) return null;
+            const name = (p.name || p.name_en || p.name_cn || "").trim();
+            if (!name) return null;
+            return {
+              cat: p.category || undefined,
+              name,
+              nameEn: p.name_en?.trim() || undefined,
+              nameCn: p.name_cn?.trim() || undefined,
+              dist: typeof p.distance_meters === "number" && p.distance_meters > 0 ? p.distance_meters : undefined,
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => Boolean(x))
+          .slice(0, 6);
 
         const rawImages = (Array.isArray(row.property_images) ? row.property_images : []) as Array<{
           image_url?: string | null;
@@ -212,32 +352,118 @@ export async function GET(req: NextRequest) {
           Number(details.pricing_details.min_contract_months) > 0
             ? Number(details.pricing_details.min_contract_months)
             : null;
-        const isPetFriendly = Boolean(details.amenities?.is_pet_friendly);
+        const depositMonths =
+          details.pricing_details?.deposit_months &&
+          Number(details.pricing_details.deposit_months) > 0
+            ? Number(details.pricing_details.deposit_months)
+            : null;
+        const advanceMonths =
+          details.pricing_details?.advance_months &&
+          Number(details.pricing_details.advance_months) > 0
+            ? Number(details.pricing_details.advance_months)
+            : null;
+        const originalSalePrice =
+          details.pricing_details?.original_price &&
+          Number(details.pricing_details.original_price) > 0
+            ? Number(details.pricing_details.original_price)
+            : null;
+        const originalRentPrice =
+          details.pricing_details?.original_rental_price &&
+          Number(details.pricing_details.original_rental_price) > 0
+            ? Number(details.pricing_details.original_rental_price)
+            : null;
+
+        let priceDropPct: number | null = null;
+        if (originalRentPrice && rentPrice && originalRentPrice > rentPrice) {
+          priceDropPct = Math.round(((originalRentPrice - rentPrice) / originalRentPrice) * 100);
+        } else if (originalSalePrice && salePrice && originalSalePrice > salePrice) {
+          priceDropPct = Math.round(((originalSalePrice - salePrice) / originalSalePrice) * 100);
+        }
+        if (priceDropPct !== null && (priceDropPct < 2 || priceDropPct > 80)) {
+          priceDropPct = null;
+        }
+        const viewCount =
+          details.meta_data?.view_count && Number(details.meta_data.view_count) > 0
+            ? Number(details.meta_data.view_count)
+            : null;
+
+        const am = details.amenities || {};
+        const isPetFriendly = Boolean(am.is_pet_friendly);
         const allowShortTerm = Boolean(
-          details.amenities?.has_flexible_lease ||
-            details.amenities?.allow_airbnb ||
+          am.has_flexible_lease ||
+            am.allow_airbnb ||
             (minContractMonths !== null && minContractMonths < 12),
         );
+        const floorNum = am.floor != null && am.floor !== "" && !Number.isNaN(Number(am.floor))
+          ? Number(am.floor)
+          : null;
+        const rawParking = am.parking_slots ?? am.parking_spaces;
+        const parkingSlots = rawParking != null && rawParking !== "" && !Number.isNaN(Number(rawParking))
+          ? Number(rawParking)
+          : null;
+        const maidRooms = am.maid_rooms != null && am.maid_rooms !== "" && !Number.isNaN(Number(am.maid_rooms))
+          ? Number(am.maid_rooms)
+          : null;
+
+        const amenityFlagEntries: Array<[boolean | undefined, string]> = [
+          [am.is_fully_furnished, "fully_furnished"],
+          [am.is_bare_shell, "bare_shell"],
+          [am.is_renovated, "renovated"],
+          [am.is_never_lived_in, "never_lived_in"],
+          [am.is_corner_unit, "corner_unit"],
+          [am.is_high_ceiling, "high_ceiling"],
+          [am.has_private_pool, "private_pool"],
+          [am.has_private_elevator, "private_elevator"],
+          [am.is_smart_home, "smart_home"],
+          [am.has_city_view, "city_view"],
+          [am.has_river_view, "river_view"],
+          [am.has_unblocked_view, "unblocked_view"],
+          [am.is_tax_registered, "tax_registered"],
+          [am.is_foreigner_quota, "foreigner_quota"],
+        ];
+        const amenityFlags = amenityFlagEntries
+          .filter(([v]) => Boolean(v))
+          .map(([, k]) => k);
 
         return {
           id: String(row.id),
           title: titleTh,
           titleEn,
+          titleCn: titleCn || undefined,
           projectName,
           description: stripHtml(descRaw).slice(0, 500),
+          descriptionCn: descCn || undefined,
           listingType,
           propertyType,
           salePrice,
           rentPrice,
+          originalSalePrice,
+          originalRentPrice,
+          priceDropPct,
+          viewCount,
           bedrooms: row.bedrooms ? Number(row.bedrooms) : null,
           bathrooms: row.bathrooms ? Number(row.bathrooms) : null,
           sizeSqm: row.floor_area ? Number(row.floor_area) : null,
+          landAreaSqw: row.land_area ? Number(row.land_area) : null,
+          floor: floorNum,
+          parkingSlots,
+          maidRooms,
           isPetFriendly,
           minContractMonths,
+          depositMonths,
+          advanceMonths,
           allowShortTerm,
+          amenityFlags: amenityFlags.length > 0 ? amenityFlags : undefined,
           district: details.address_info?.district || "",
+          districtCn: details.address_info?.district_cn || undefined,
           province: details.address_info?.province || "",
+          provinceCn: details.address_info?.province_cn || undefined,
           popularArea: details.address_info?.popular_area || "",
+          popularAreaEn: details.address_info?.popular_area_en || undefined,
+          popularAreaCn: details.address_info?.popular_area_cn || undefined,
+          transitStationsCn: transitStationsCn.length > 0 ? transitStationsCn : undefined,
+          transitHighlights: transitHighlights.length > 0 ? transitHighlights : undefined,
+          nearbyPlaces: nearbyPlaces.length > 0 ? nearbyPlaces : undefined,
           images,
           publicUrl: `${siteUrl}/properties/${slug}`,
           updatedAt: String(row.updated_at || ""),
@@ -269,7 +495,8 @@ export async function GET(req: NextRequest) {
 
     const closedPropertyIds = (closedRows || []).map((r: { id: string }) => String(r.id));
 
-    const payload = { ok: true as const, properties, closedPropertyIds };
+    const etag = computePropertiesEtag(properties, closedPropertyIds);
+    const payload = { ok: true as const, properties, closedPropertyIds, etag };
 
     if (!q && redis) {
       try {
@@ -279,9 +506,22 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    if (!q && ifNoneMatch && ifNoneMatch === etag) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ...CORS_HEADERS,
+          ETag: etag,
+          "Cache-Control": "private, max-age=120",
+          "X-VCC-Cache": "MISS-304",
+        },
+      });
+    }
+
     return NextResponse.json(payload, {
       headers: {
         ...CORS_HEADERS,
+        ETag: etag,
         "Cache-Control": "private, max-age=120",
         "X-VCC-Cache": "MISS",
       },

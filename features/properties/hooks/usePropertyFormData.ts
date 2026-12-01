@@ -3,6 +3,10 @@ import type { UseFormReturn } from "react-hook-form";
 import type { PropertyFormValues } from "@/features/properties/schema";
 import { getPopularAreasAction } from "@/features/properties/actions";
 import { POPULAR_AREAS } from "@/features/properties/labels";
+import {
+  fetchFurnishedSyncedFeatureIds,
+  mergeFeatureIds,
+} from "@/features/properties/property-form/utils/furnished-feature-sync";
 
 export function usePropertyFormData(
   mode: "create" | "edit",
@@ -138,9 +142,16 @@ export function usePropertyFormData(
             .select("feature_id")
             .eq("property_id", defaultValuesId);
 
-          if (featuresData && featuresData.length > 0) {
-            const ids = featuresData.map((f) => f.feature_id);
-            form.setValue("feature_ids", ids);
+          const loadedIds = (featuresData || []).map((f) => f.feature_id);
+          let nextIds = loadedIds;
+
+          if (form.getValues("is_fully_furnished")) {
+            const requiredIds = await fetchFurnishedSyncedFeatureIds();
+            nextIds = mergeFeatureIds(loadedIds, requiredIds).nextIds;
+          }
+
+          if (nextIds.length > 0) {
+            form.setValue("feature_ids", nextIds);
           }
         } catch (err) {
           console.error("Error loading features:", err);

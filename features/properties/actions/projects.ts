@@ -10,6 +10,10 @@ import {
   isWithinThailandBounds,
 } from "@/lib/utils/google-maps-coords";
 import { FACILITY_SYNONYMS } from "@/features/properties/labels";
+import {
+  findSimilarProjects,
+  type SimilarProjectMatch,
+} from "@/lib/project-similarity";
 
 export interface ProjectAdminItem {
   id?: string;
@@ -670,4 +674,63 @@ export async function getProjectDefaultFeaturesAction(projectId: string): Promis
     return { success: false, featureIds: [] };
   }
 }
+
+/**
+ * Checks existing projects in Supabase for exact or highly similar names
+ * (ignoring hyphens, en-dashes, spaces, casing; excluding distinct phase/building numbers 1, 2, 3...)
+ */
+export async function findSimilarProjectsAction(input: {
+  nameTh?: string;
+  nameEn?: string;
+  excludeId?: string;
+}): Promise<{ success: boolean; matches: SimilarProjectMatch[] }> {
+  try {
+    const ctx = await requireAuthContext();
+    assertStaff(ctx.role);
+
+    const nameTh = (input.nameTh || "").trim();
+    const nameEn = (input.nameEn || "").trim();
+    if (!nameTh && !nameEn) {
+      return { success: true, matches: [] };
+    }
+
+    const { data, error } = await ctx.supabase
+      .from("projects")
+      .select(
+        "id, name, slug, developer, province, district, subdistrict, google_maps_url, facilities",
+      )
+      .order("created_at", { ascending: false })
+      .limit(2000);
+
+    if (error) throw error;
+
+    const candidates = (data || []).map((row: any) => {
+      const n = (row.name || {}) as { th?: string; en?: string };
+      return {
+        id: row.id as string,
+        nameTh: n.th || "",
+        nameEn: n.en || "",
+        slug: row.slug || null,
+        developer: row.developer || null,
+        province: row.province || null,
+        district: row.district || null,
+        subdistrict: row.subdistrict || null,
+        googleMapsUrl: row.google_maps_url || null,
+        facilities: Array.isArray(row.facilities) ? row.facilities : [],
+      };
+    });
+
+    const matches = findSimilarProjects(
+      { nameTh, nameEn },
+      candidates,
+      { threshold: 88, limit: 5, excludeId: input.excludeId },
+    );
+
+    return { success: true, matches };
+  } catch (err) {
+    console.error("Error in findSimilarProjectsAction:", err);
+    return { success: false, matches: [] };
+  }
+}
+
 

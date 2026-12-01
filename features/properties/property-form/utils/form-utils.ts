@@ -99,7 +99,7 @@ export const EMPTY_VALUES: PropertyFormValues = {
   co_agent_rent_commission_months: undefined,
   
   is_pet_friendly: false,
-  is_foreigner_quota: false,
+  is_foreigner_quota: true,
   allow_smoking: false,
   allow_airbnb: false,
   is_renovated: false,
@@ -108,7 +108,7 @@ export const EMPTY_VALUES: PropertyFormValues = {
   has_private_pool: false,
   is_selling_with_tenant: false,
   is_bare_shell: false,
-  is_exclusive: false,
+  is_exclusive: true,
   
   has_garden_view: false,
   has_pool_view: false,
