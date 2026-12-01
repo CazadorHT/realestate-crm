@@ -7,7 +7,7 @@ import {
 
 // Mock Supabase
 const mockSingle = vi.fn();
-const mockLimit = vi.fn(() => ({ maybeSingle: mockSingle }));
+const mockLimit = vi.fn();
 const mockOr = vi.fn(() => ({ limit: mockLimit }));
 const mockEq = vi.fn(() => ({ or: mockOr }));
 const mockSelect = vi.fn(() => ({ eq: mockEq }));
@@ -57,12 +57,14 @@ describe("Popular Area Actions (features/properties/actions/popular-area-actions
     });
 
     it("should return true when area exists in popular_areas_v3", async () => {
-      mockSingle.mockResolvedValueOnce({
-        data: {
-          id: "area-123",
-          name: { th: "บางละมุง", en: "Bang Lamung" },
-          province: "ชลบุรี",
-        },
+      mockLimit.mockResolvedValueOnce({
+        data: [
+          {
+            id: "area-123",
+            name: { th: "บางละมุง", en: "Bang Lamung" },
+            province: "ชลบุรี",
+          },
+        ],
         error: null,
       });
 
@@ -72,7 +74,7 @@ describe("Popular Area Actions (features/properties/actions/popular-area-actions
     });
 
     it("should return false when area does not exist", async () => {
-      mockSingle.mockResolvedValueOnce({ data: null, error: null });
+      mockLimit.mockResolvedValueOnce({ data: [], error: null });
 
       const res = await checkPopularAreaExistsAction("ชลบุรี", "ทำเลใหม่เอี่ยม");
       expect(res.exists).toBe(false);

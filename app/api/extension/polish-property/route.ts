@@ -222,6 +222,8 @@ ${rawText}
   "title_en": "SEO Title English",
   "title_cn": "SEO Title Simplified Chinese",
   "title_ru": "SEO Title Russian",
+  "project_name": "ชื่อโครงการภาษาไทย หรือชื่อโครงการตามประกาศ (เฉพาะชื่อโครงการ ไม่มีคำว่าให้เช่า/ขาย เช่น เดอะ ไลน์ พหลโยธิน พาร์ค หรือ Noble Ploenchit) หรือ null",
+  "project_name_en": "ชื่อโครงการภาษาอังกฤษ (เฉพาะชื่อโครงการ เช่น The Line Phahonyothin Park หรือ Noble Ploenchit) หรือ null",
   "description_html": "เนื้อหาส่วนที่ 2-6 จัดรูปแบบด้วย HTML Tags (<h2>, <p>, <ul>, <li>, <strong>) พร้อม Emoji สวยงาม ห้ามใส่เบอร์เจ้าของ",
   "social_post": "โพสต์พร้อมลงโซเชียลครบทั้ง 7 ส่วน (รวมหัวข้อและแฮชแท็ก) พร้อม Emoji แบบ Plain Text ห้ามใส่เบอร์เจ้าของ",
   "property_type": "CONDO | HOUSE | TOWNHOME | LAND | COMMERCIAL_BUILDING | WAREHOUSE | OFFICE_BUILDING | VILLA | POOL_VILLA | HOME_OFFICE | OTHER",
@@ -230,8 +232,8 @@ ${rawText}
   "rental_price": number หรือ null (ค่าเช่าต่อเดือนเป็นตัวเลขบาท เช่น 18000),
   "size_sqm": number หรือ null,
   "land_size_sqwah": number หรือ null,
-  "bedrooms": number หรือ null,
-  "bathrooms": number หรือ null,
+  "bedrooms": number หรือ null (สำหรับคอนโด/บ้าน/ทาวน์โฮม/วิลล่า ถ้าโพสต์ไม่ได้ระบุไว้ชัดเจน ให้ประเมินจากขนาดพื้นที่ ตร.ม. และบริบท เช่น คอนโด 22-55 ตร.ม. มักเป็น 1 ห้องนอน เว้นแต่ระบุสตูดิโอให้ใส่ 0, 56-95 ตร.ม. มักเป็น 2 ห้องนอน),
+  "bathrooms": number หรือ null (ถ้าโพสต์ไม่ได้ระบุไว้ชัดเจน ให้ประเมินจากขนาดพื้นที่และจำนวนห้องนอน เช่น คอนโด 1 ห้องนอน/สตูดิโอ มักเป็น 1 ห้องน้ำ),
   "floor": number หรือ null,
   "min_contract_months": number หรือ null,
   "orientation": "N" | "S" | "E" | "W" | "NE" | "NW" | "SE" | "SW" | null,
@@ -296,6 +298,57 @@ ${rawText}
 
     const priceNum = typeof parsed.price === "number" ? parsed.price : null;
     const rentNum = typeof parsed.rental_price === "number" ? parsed.rental_price : null;
+    const propTypeStr = String(parsed.property_type || "CONDO").toUpperCase();
+    const sizeSqmNum = typeof parsed.size_sqm === "number" && parsed.size_sqm > 0 ? parsed.size_sqm : null;
+
+    // Smart inference for missing bedrooms / bathrooms from property type, size, and text context
+    let inferredBedrooms: number | undefined =
+      typeof parsed.bedrooms === "number" && parsed.bedrooms >= 0 ? parsed.bedrooms : undefined;
+    let inferredBathrooms: number | undefined =
+      typeof parsed.bathrooms === "number" && parsed.bathrooms > 0 ? parsed.bathrooms : undefined;
+
+    if (propTypeStr === "CONDO") {
+      if (inferredBedrooms === undefined) {
+        if (/สตูดิโอ|\bstudio\b/i.test(rawText)) {
+          inferredBedrooms = 0;
+        } else if (sizeSqmNum !== null && sizeSqmNum >= 95) {
+          inferredBedrooms = 3;
+        } else if (sizeSqmNum !== null && sizeSqmNum >= 56) {
+          inferredBedrooms = 2;
+        } else {
+          inferredBedrooms = 1;
+        }
+      }
+      if (inferredBathrooms === undefined) {
+        if (inferredBedrooms <= 1) {
+          inferredBathrooms = 1;
+        } else if (inferredBedrooms === 2) {
+          inferredBathrooms = sizeSqmNum !== null && sizeSqmNum >= 60 ? 2 : 1;
+        } else {
+          inferredBathrooms = Math.max(2, inferredBedrooms - 1);
+        }
+      }
+    } else if (["HOUSE", "TOWNHOME", "VILLA", "POOL_VILLA"].includes(propTypeStr)) {
+      if (inferredBedrooms === undefined) {
+        if (sizeSqmNum !== null && sizeSqmNum >= 250) inferredBedrooms = 4;
+        else if (sizeSqmNum !== null && sizeSqmNum >= 140) inferredBedrooms = 3;
+        else if (sizeSqmNum !== null && sizeSqmNum < 90) inferredBedrooms = 2;
+        else inferredBedrooms = 3;
+      }
+      if (inferredBathrooms === undefined) {
+        inferredBathrooms =
+          sizeSqmNum !== null && sizeSqmNum < 80 ? 1 : Math.max(2, inferredBedrooms ?? 2);
+      }
+    } else if (["HOME_OFFICE", "OFFICE_BUILDING", "COMMERCIAL_BUILDING"].includes(propTypeStr)) {
+      if (inferredBathrooms === undefined) {
+        inferredBathrooms = sizeSqmNum !== null && sizeSqmNum >= 120 ? 2 : 1;
+      }
+    }
+
+    const projectNameTh =
+      typeof parsed.project_name === "string" ? parsed.project_name.trim() : "";
+    const projectNameEn =
+      typeof parsed.project_name_en === "string" ? parsed.project_name_en.trim() : "";
 
     const draftId = randomUUID();
     const uploadedImagePaths = await uploadImagesToStorage(body.images ?? [], draftId);
@@ -305,8 +358,10 @@ ${rawText}
       title_en: parsed.title_en || "",
       title_cn: parsed.title_cn || "",
       title_ru: parsed.title_ru || "",
+      address_line1: projectNameTh || projectNameEn || undefined,
+      address_line1_en: projectNameEn || projectNameTh || undefined,
       description: parsed.description_html || "",
-      property_type: parsed.property_type || "CONDO",
+      property_type: propTypeStr,
       listing_type:
         parsed.listing_type ||
         (priceNum && rentNum ? "SALE_AND_RENT" : priceNum ? "SALE" : "RENT"),
@@ -315,10 +370,10 @@ ${rawText}
       original_price: priceNum ?? undefined,
       rental_price: rentNum,
       original_rental_price: rentNum ?? undefined,
-      size_sqm: typeof parsed.size_sqm === "number" ? parsed.size_sqm : null,
+      size_sqm: sizeSqmNum,
       land_size_sqwah: typeof parsed.land_size_sqwah === "number" ? parsed.land_size_sqwah : null,
-      bedrooms: typeof parsed.bedrooms === "number" ? parsed.bedrooms : undefined,
-      bathrooms: typeof parsed.bathrooms === "number" ? parsed.bathrooms : undefined,
+      bedrooms: inferredBedrooms,
+      bathrooms: inferredBathrooms,
       floor: typeof parsed.floor === "number" ? parsed.floor : null,
       min_contract_months:
         typeof parsed.min_contract_months === "number" ? parsed.min_contract_months : null,

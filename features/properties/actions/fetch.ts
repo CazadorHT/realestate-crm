@@ -348,6 +348,10 @@ export async function addPopularAreaAction(data: {
   revalidatePath("/");
   revalidateTag("popular-areas", "seconds");
   revalidateTag("public-data", "seconds");
+  // Also purge extension bootstrap Redis cache so new area appears immediately
+  import("@/lib/redis")
+    .then(({ redis }) => redis?.del("vcc_ext_bootstrap_v1"))
+    .catch(() => {});
 
   return {
     success: true,

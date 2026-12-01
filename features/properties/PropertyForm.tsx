@@ -65,6 +65,7 @@ import { FaTiktok } from "react-icons/fa";
 import { TopLoader } from "@/components/ui/top-loader";
 import { AiReviewBanner } from "@/components/shared/AiReviewBanner";
 import { PropertyFormTour } from "./_components/PropertyFormTour";
+import { useAITranslation } from "./property-form/hooks/use-ai-translation";
 
 // Step components (Dynamically imported for chunk-splitting)
 const step1Import = () =>
@@ -299,6 +300,8 @@ export function PropertyForm({
           },
   });
 
+  const { translateDescription } = useAITranslation(form);
+
   // === DATA LOADING ===
   const {
     owners,
@@ -397,14 +400,137 @@ export function PropertyForm({
           }
         }
 
-        // Smart Popular Area Sync:
-        // 1) Check if area already exists in popular_areas_v3 (exact/space-normalized match) -> snap to canonical TH/EN/CN/RU
-        // 2) If missing -> automatically run AI Translate + SEO backend generation + Save (same as "+ ไม่พบย่านที่ต้องการ? เพิ่มใหม่" -> "AI ช่วยแปลชื่อย่าน" -> "+ เพิ่มย่านใหม่") and auto-select!
+        // Auto-trigger Step 2 "AI แปลภาษาที่เหลือ (EN, CN, RU)" in the background
+        // so EN/CN/RU descriptions are ready by the time the user reaches Step 2!
+        const hasThaiDesc =
+          typeof fv.description === "string" &&
+          fv.description.replace(/<[^>]*>/g, "").trim().length > 0;
+        const missingDescLangs =
+          !fv.description_en || !fv.description_cn || !fv.description_ru;
+        if (hasThaiDesc && missingDescLangs) {
+          translateDescription({ sourceLang: "th", silent: false }).catch((err) => {
+            console.warn("[VCC Import] auto-translate Step 2 description skipped:", err);
+          });
+        }
+
+        // 1) Smart Project Match FIRST (so if project exists, its authoritative province/district is set before area check!):
+        //    - If project exists in CRM (`projects`) -> auto-select project_id + location/transits/features!
+        //    - If NOT found -> do NOT auto-create; pre-fill address_line1 (TH) & address_line1_en (EN) for manual creation + Google Maps pin
+        let projectStatusText = "";
+        const rawProjTh = typeof fv.address_line1 === "string" ? fv.address_line1.trim() : "";
+        const rawProjEn = typeof fv.address_line1_en === "string" ? fv.address_line1_en.trim() : "";
+
+        if (rawProjTh || rawProjEn) {
+          try {
+            const { getProjectSuggestions } = await import(
+              "@/features/properties/actions/project-suggestions"
+            );
+            const normProj = (s: string) =>
+              s
+                .toLowerCase()
+                .replace(/^(โครงการ|คอนโดมิเนียม|คอนโด|หมู่บ้าน|condominium|condo|project)\s*/i, "")
+                .replace(/[\s\-_@.,'’"()]+/g, "")
+                .trim();
+
+            const targets = Array.from(
+              new Set([rawProjEn, rawProjTh].filter(Boolean).map(normProj).filter((x) => x.length >= 2)),
+            );
+
+            const candidates = await getProjectSuggestions(rawProjEn || rawProjTh, 10);
+            const allCandidates = [...candidates];
+            if (rawProjTh && rawProjEn && rawProjTh.toLowerCase() !== rawProjEn.toLowerCase()) {
+              const extra = await getProjectSuggestions(rawProjTh, 10);
+              const seen = new Set(allCandidates.map((c) => c.id));
+              for (const item of extra) {
+                if (!seen.has(item.id)) allCandidates.push(item);
+              }
+            }
+
+            const matchedProj = allCandidates.find((p) => {
+              const pNames = [
+                p.address_line1,
+                p.address_line1_en,
+                p.name_th,
+                p.name_en,
+                typeof p.name === "string" ? p.name : p.name?.th,
+                typeof p.name === "object" && p.name ? p.name.en : undefined,
+              ]
+                .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+                .map(normProj);
+              return pNames.some((pn) => targets.includes(pn));
+            });
+
+            if (matchedProj) {
+              form.setValue("project_id", matchedProj.id, { shouldValidate: true, shouldDirty: true });
+              form.setValue("address_line1", matchedProj.address_line1, { shouldValidate: true, shouldDirty: true });
+              if (matchedProj.address_line1_en) {
+                form.setValue("address_line1_en", matchedProj.address_line1_en, { shouldValidate: true, shouldDirty: true });
+              }
+              if (matchedProj.province) form.setValue("province", matchedProj.province, { shouldDirty: true });
+              if (matchedProj.district) form.setValue("district", matchedProj.district, { shouldDirty: true });
+              if (matchedProj.subdistrict) form.setValue("subdistrict", matchedProj.subdistrict, { shouldDirty: true });
+              if (matchedProj.postal_code) form.setValue("postal_code", matchedProj.postal_code, { shouldDirty: true });
+              if (matchedProj.google_maps_link) {
+                form.setValue("google_maps_link", matchedProj.google_maps_link, { shouldDirty: true });
+              }
+              if (matchedProj.transit_station_code) {
+                form.setValue("transit_station_name", matchedProj.transit_station_code, { shouldDirty: true });
+                form.setValue("near_transit", true, { shouldDirty: true });
+                if (matchedProj.transit_distance_meters) {
+                  form.setValue("transit_distance_meters", matchedProj.transit_distance_meters, { shouldDirty: true });
+                }
+              }
+
+              // Pull project's saved transits, nearby places, and default features
+              const [locRes, featRes] = await Promise.all([
+                import("./property-form/actions/ai-actions")
+                  .then((m) =>
+                    m.getExistingProjectLocationAction({
+                      projectId: matchedProj.id,
+                      addressLine1: matchedProj.address_line1,
+                    }),
+                  )
+                  .catch(() => null),
+                import("@/features/properties/actions/projects")
+                  .then((m) => m.getProjectDefaultFeaturesAction(matchedProj.id))
+                  .catch(() => null),
+              ]);
+              if (locRes?.success && locRes.data) {
+                if (Array.isArray(locRes.data.transits) && locRes.data.transits.length > 0) {
+                  form.setValue("nearby_transits", locRes.data.transits as never, { shouldDirty: true });
+                }
+                if (Array.isArray(locRes.data.places) && locRes.data.places.length > 0) {
+                  form.setValue("nearby_places", locRes.data.places as never, { shouldDirty: true });
+                }
+              }
+              if (featRes?.success && Array.isArray(featRes.featureIds) && featRes.featureIds.length > 0) {
+                const currentFeats = form.getValues("feature_ids") || [];
+                form.setValue("feature_ids", Array.from(new Set([...currentFeats, ...featRes.featureIds])), {
+                  shouldDirty: true,
+                });
+              }
+
+              projectStatusText = ` + ผูกโครงการ "${matchedProj.address_line1}" อัตโนมัติ`;
+            } else {
+              // Not in CRM -> keep project_id null and pre-fill TH & EN project names for manual creation
+              form.setValue("project_id", null, { shouldDirty: true });
+              if (rawProjTh) form.setValue("address_line1", rawProjTh, { shouldDirty: true });
+              if (rawProjEn) form.setValue("address_line1_en", rawProjEn, { shouldDirty: true });
+              projectStatusText = ` + ยังไม่พบโครงการ "${rawProjTh || rawProjEn}" ในระบบ (กรอกชื่อไทย/EN รอไว้ใน Step 3 แล้ว)`;
+            }
+          } catch (projErr) {
+            console.warn("[VCC Import] smart project match skipped:", projErr);
+          }
+        }
+
+        // 2) Smart Popular Area Sync (uses authoritative province from matched project or form):
+        //    - If area already exists in popular_areas_v3 -> snap to canonical TH/EN/CN/RU
+        //    - If missing -> auto-run AI Translate + SEO backend generation + Save and auto-select!
         let areaStatusText = "";
         const rawPopularArea = typeof fv.popular_area === "string" ? fv.popular_area.trim() : "";
         const resolvedProvince =
+          form.getValues("province")?.trim() ||
           (typeof fv.province === "string" && fv.province.trim()) ||
-          form.getValues("province") ||
           "กรุงเทพมหานคร";
 
         if (rawPopularArea) {
@@ -511,9 +637,9 @@ export function PropertyForm({
         }
 
         toast.success(
-          `✨ นำเข้าจาก VCC Search + เกลาโพสต์ 7 ส่วนแล้ว${areaStatusText}${ownerStatusText}`,
+          `✨ นำเข้าจาก VCC Search + เกลาโพสต์ 7 ส่วนแล้ว${areaStatusText}${projectStatusText}${ownerStatusText}`,
           {
-            description: "กรอกข้อมูล Step 1–4, ย่านทำเล, เจ้าของทรัพย์ และลิงก์อ้างอิงใน Step 4 ให้ครบแล้ว",
+            description: "กรอกข้อมูล Step 1–4, ย่านทำเล, โครงการ, เจ้าของทรัพย์ และลิงก์อ้างอิงใน Step 4 ให้ครบแล้ว",
             duration: 9000,
           },
         );
