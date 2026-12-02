@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
 
 const REDIS_KEY = "vcc_ext_team_groups";
+const MAX_TEAM_GROUPS = 5000;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -15,6 +16,9 @@ interface TeamGroup {
   url: string;
   tags: string[];
   addedAt: string;
+  memberCount?: number;
+  postsPerDay?: number;
+  metaText?: string;
 }
 
 function normalizeUrl(url: string): string {
@@ -81,8 +85,15 @@ export async function POST(req: NextRequest) {
     let uploadedNew = 0;
     for (const g of incoming) {
       if (!g?.id || !g?.name || !g?.url) continue;
-      if (/^(ยังไม่ได้อ่าน|Unread|ยินดีต้อนรับสู่)/i.test(g.name.trim())) continue;
+      if (/^(ยังไม่ได้อ่าน|Unread|ยินดีต้อนรับสู่|Welcome to|ตอนนี้ใน)/i.test(g.name.trim())) continue;
       const norm = normalizeUrl(g.url);
+      const mCount =
+        typeof g.memberCount === "number" && g.memberCount > 0 ? Math.round(g.memberCount) : undefined;
+      const pPerDay =
+        typeof g.postsPerDay === "number" && g.postsPerDay > 0 ? g.postsPerDay : undefined;
+      const mText =
+        typeof g.metaText === "string" && g.metaText.trim() ? g.metaText.trim().slice(0, 120) : undefined;
+
       if (!map.has(norm)) {
         uploadedNew++;
         map.set(norm, {
@@ -91,11 +102,21 @@ export async function POST(req: NextRequest) {
           url: norm,
           tags: Array.isArray(g.tags) ? g.tags.map(String).slice(0, 5) : [],
           addedAt: g.addedAt || new Date().toISOString(),
+          ...(mCount ? { memberCount: mCount } : {}),
+          ...(pPerDay ? { postsPerDay: pPerDay } : {}),
+          ...(mText ? { metaText: mText } : {}),
         });
+      } else {
+        const existingGrp = map.get(norm)!;
+        if (mCount && mCount !== existingGrp.memberCount) existingGrp.memberCount = mCount;
+        if (pPerDay && pPerDay !== existingGrp.postsPerDay) existingGrp.postsPerDay = pPerDay;
+        if (mText && (!existingGrp.metaText || mText.length > existingGrp.metaText.length)) {
+          existingGrp.metaText = mText;
+        }
       }
     }
 
-    const merged = Array.from(map.values()).slice(0, 500);
+    const merged = Array.from(map.values()).slice(0, MAX_TEAM_GROUPS);
     await redis.set(REDIS_KEY, merged);
 
     return NextResponse.json(
