@@ -443,8 +443,10 @@ ${rawText}
       const clean = stripLeadingDecor(line);
       if (!clean) continue;
 
+      const isNearbyDistanceLine = /\d+(?:\.\d+)?\s*(?:กม\.?|km\b|เมตร|นาที|mins?\b)/i.test(clean);
       const isPackageHeader =
-        /(?:แพ็กเกจ|แพคเกจ|package|option|tier|plan|แบบที่|ทางเลือก(?:ที่)?|ตัวเลือก(?:ที่)?)\s*(?:ค่าเช่า|มาตรฐาน|\d+|[A-C]\b)/i.test(
+        !isNearbyDistanceLine &&
+        /(?:แพ็กเกจ|แพคเกจ|\bpackage\b|\boption\b|\btier\b|\bplan\b|แบบที่|ทางเลือก(?:ที่)?|ตัวเลือก(?:ที่)?)\s*(?:ค่าเช่า|มาตรฐาน|\d+|[A-C]\b)/i.test(
           clean,
         );
       if (isPackageHeader) {
@@ -457,7 +459,7 @@ ${rawText}
           if (!nextLine || isContactOrSpamLine(nextLine)) break;
           const nextClean = stripLeadingDecor(nextLine);
           if (
-            /(?:แพ็กเกจ|แพคเกจ|package|option|tier|plan|แบบที่|ทางเลือก(?:ที่)?|ตัวเลือก(?:ที่)?)\s*(?:\d+|[A-C]\b)/i.test(
+            /(?:แพ็กเกจ|แพคเกจ|\bpackage\b|\boption\b|\btier\b|\bplan\b|แบบที่|ทางเลือก(?:ที่)?|ตัวเลือก(?:ที่)?)\s*(?:\d+|[A-C]\b)/i.test(
               nextClean,
             )
           ) {
