@@ -118,7 +118,8 @@ export async function POST(req: NextRequest) {
         .toLowerCase()
         .replace(/^@/, "");
       const social = (row.social_links as Record<string, unknown> | null) || {};
-      const existingFb = typeof social.facebook_url === "string" ? social.facebook_url.trim() : "";
+      const rawExistingFb = typeof social.facebook_url === "string" ? social.facebook_url.trim() : "";
+      const existingFb = rawExistingFb ? (decrypt(rawExistingFb) || rawExistingFb) : "";
 
       if (
         (normalizedPhone && normalizedPhone.length >= 9 && decPhone === normalizedPhone) ||
@@ -157,7 +158,9 @@ export async function POST(req: NextRequest) {
 
       const nextSocialLinks = {
         ...prevSocial,
-        facebook_url: (prevSocial.facebook_url as string | undefined) || facebookUrl || null,
+        facebook_url:
+          (prevSocial.facebook_url as string | undefined) ||
+          (facebookUrl ? encrypt(facebookUrl) || facebookUrl : null),
         other_contact: nextOtherEncrypted,
         quick_listings: nextList,
         notes: nextNotes,
@@ -201,7 +204,7 @@ export async function POST(req: NextRequest) {
 
     // Create new OWNER record in identities_v3
     const newSocialLinks: any = {
-      facebook_url: facebookUrl || null,
+      facebook_url: facebookUrl ? encrypt(facebookUrl) || facebookUrl : null,
       other_contact: encrypt(summaryLine) || summaryLine,
       owner_type: "INDIVIDUAL",
       source: `extension_${channel}`,
