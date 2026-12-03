@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { getThumbnailUrl, getPublicImageUrl } from "./image-utils";
+import {
+  getThumbnailUrl,
+  getPublicImageUrl,
+  getPublicAvatarUrl,
+  getCoverImageUrl,
+  rewriteSupabaseStorageUrls,
+} from "./image-utils";
 
 describe("image-utils - getThumbnailUrl", () => {
   it("should return empty string for empty, null, or undefined input", () => {
@@ -41,5 +47,40 @@ describe("image-utils - getThumbnailUrl", () => {
 
   it("should return empty string for whitespace strings", () => {
     expect(getThumbnailUrl("   ")).toBe("");
+  });
+
+  it("should NOT append -thumb.webp for vcc-import, blog, or avatar paths (prevents 400/404 storms)", () => {
+    const vccImport = "https://qaihjhvdwfafawezxivb.supabase.co/storage/v1/object/public/property-images/vcc-import/abc/01.webp";
+    expect(getThumbnailUrl(vccImport)).toBe(
+      "https://cdn.vccasset.com/storage/v1/object/public/property-images/vcc-import/abc/01.webp"
+    );
+
+    const blogImg = "https://qaihjhvdwfafawezxivb.supabase.co/storage/v1/object/public/blog-images/blog/2026/06/test.webp";
+    expect(getThumbnailUrl(blogImg)).toBe(
+      "https://cdn.vccasset.com/storage/v1/object/public/blog-images/blog/2026/06/test.webp"
+    );
+  });
+});
+
+describe("image-utils - CDN enforcement helpers", () => {
+  it("should rewrite Supabase Storage URLs in getPublicAvatarUrl", () => {
+    const raw = "https://qaihjhvdwfafawezxivb.supabase.co/storage/v1/object/public/user-assets/user-profiles/u1/a.png";
+    expect(getPublicAvatarUrl(raw)).toBe(
+      "https://cdn.vccasset.com/storage/v1/object/public/user-assets/user-profiles/u1/a.png"
+    );
+  });
+
+  it("should rewrite Supabase Storage URLs in getCoverImageUrl", () => {
+    const raw = "https://qaihjhvdwfafawezxivb.supabase.co/storage/v1/object/public/property-images/abc.webp";
+    expect(getCoverImageUrl([{ image_url: raw, is_cover: true, sort_order: 0 }])).toBe(
+      "https://cdn.vccasset.com/storage/v1/object/public/property-images/abc.webp"
+    );
+  });
+
+  it("should rewrite all inline Supabase Storage URLs in HTML via rewriteSupabaseStorageUrls", () => {
+    const html = `<p><img src="https://qaihjhvdwfafawezxivb.supabase.co/storage/v1/object/public/blog-images/blog/1.webp" /></p>`;
+    expect(rewriteSupabaseStorageUrls(html)).toBe(
+      `<p><img src="https://cdn.vccasset.com/storage/v1/object/public/blog-images/blog/1.webp" /></p>`
+    );
   });
 });

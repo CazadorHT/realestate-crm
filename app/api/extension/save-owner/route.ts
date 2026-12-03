@@ -1,6 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encrypt, decrypt } from "@/lib/crypto";
+import { redis } from "@/lib/redis";
+
+const OWNER_LOOKUP_CACHE_KEY = "vcc_ext_owner_lookup_v1";
+const OWNER_DEDUPE_CACHE_KEY = "vcc_ext_dedupe_index_v1";
+const OWNER_LOOKUP_TTL_SEC = 3600; // 1 hour (invalidated on owner CRUD in extension + CRM Web UI)
+
+interface OwnerLookupEntry {
+  id: string;
+  p?: string; // sha256 prefix of normalized phone
+  l?: string; // sha256 prefix of normalized line_id
+  f?: string; // sha256 prefix of normalized facebook_url
+}
+
+function hashIdentifier(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 16);
+}
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -97,13 +114,24 @@ export async function POST(req: NextRequest) {
       .join(" ");
 
     // Deduplicate against existing OWNER identities (category=2, role=OWNER)
-    const { data: existingOwners } = await supabase
-      .from("identities_v3")
-      .select("id, display_name, phone, line_id, social_links")
-      .eq("category", 2)
-      .eq("role", "OWNER")
-      .limit(1000);
+    // Use Redis hash lookup index to avoid scanning & decrypting 1,000 Supabase rows on every save
+    const phoneHash = normalizedPhone && normalizedPhone.length >= 9 ? hashIdentifier(normalizedPhone) : "";
+    const lineHash = normalizedLine && normalizedLine.length >= 3 ? hashIdentifier(normalizedLine) : "";
+    const fbHash = facebookUrl ? hashIdentifier(facebookUrl) : "";
 
+    let lookupIndex: OwnerLookupEntry[] | null = null;
+    if (redis) {
+      try {
+        const cached = await redis.get<OwnerLookupEntry[]>(OWNER_LOOKUP_CACHE_KEY);
+        if (Array.isArray(cached)) {
+          lookupIndex = cached;
+        }
+      } catch {
+        // Fallback to Supabase if Redis read fails
+      }
+    }
+
+    let matchedOwnerId: string | null = null;
     let matchedOwner: {
       id: string;
       phone: string | null;
@@ -111,28 +139,84 @@ export async function POST(req: NextRequest) {
       social_links: Record<string, unknown> | null;
     } | null = null;
 
-    for (const row of existingOwners || []) {
-      const decPhone = (decrypt(row.phone) || row.phone || "").replace(/[^\d+]/g, "");
-      const decLine = (decrypt(row.line_id) || row.line_id || "")
-        .trim()
-        .toLowerCase()
-        .replace(/^@/, "");
-      const social = (row.social_links as Record<string, unknown> | null) || {};
-      const rawExistingFb = typeof social.facebook_url === "string" ? social.facebook_url.trim() : "";
-      const existingFb = rawExistingFb ? (decrypt(rawExistingFb) || rawExistingFb) : "";
+    if (lookupIndex) {
+      for (const entry of lookupIndex) {
+        if (
+          (phoneHash && entry.p === phoneHash) ||
+          (lineHash && entry.l === lineHash) ||
+          (fbHash && entry.f === fbHash)
+        ) {
+          matchedOwnerId = entry.id;
+          break;
+        }
+      }
 
-      if (
-        (normalizedPhone && normalizedPhone.length >= 9 && decPhone === normalizedPhone) ||
-        (normalizedLine && normalizedLine.length >= 3 && decLine === normalizedLine) ||
-        (facebookUrl && existingFb && existingFb === facebookUrl)
-      ) {
-        matchedOwner = {
+      if (matchedOwnerId) {
+        const { data: singleRow } = await supabase
+          .from("identities_v3")
+          .select("id, phone, line_id, social_links")
+          .eq("id", matchedOwnerId)
+          .maybeSingle();
+
+        if (singleRow) {
+          matchedOwner = {
+            id: String(singleRow.id),
+            phone: singleRow.phone,
+            line_id: singleRow.line_id,
+            social_links: (singleRow.social_links as Record<string, unknown> | null) || null,
+          };
+        }
+      }
+    } else {
+      const { data: existingOwners } = await supabase
+        .from("identities_v3")
+        .select("id, phone, line_id, social_links")
+        .eq("category", 2)
+        .eq("role", "OWNER")
+        .limit(1000);
+
+      const builtIndex: OwnerLookupEntry[] = [];
+      for (const row of existingOwners || []) {
+        const decPhone = (decrypt(row.phone) || row.phone || "").replace(/[^\d+]/g, "");
+        const decLine = (decrypt(row.line_id) || row.line_id || "")
+          .trim()
+          .toLowerCase()
+          .replace(/^@/, "");
+        const social = (row.social_links as Record<string, unknown> | null) || {};
+        const rawExistingFb = typeof social.facebook_url === "string" ? social.facebook_url.trim() : "";
+        const existingFb = rawExistingFb ? (decrypt(rawExistingFb) || rawExistingFb) : "";
+
+        const pHash = decPhone.length >= 9 ? hashIdentifier(decPhone) : undefined;
+        const lHash = decLine.length >= 3 ? hashIdentifier(decLine) : undefined;
+        const fHash = existingFb ? hashIdentifier(existingFb) : undefined;
+        builtIndex.push({
           id: String(row.id),
-          phone: row.phone,
-          line_id: row.line_id,
-          social_links: social,
-        };
-        break;
+          ...(pHash ? { p: pHash } : {}),
+          ...(lHash ? { l: lHash } : {}),
+          ...(fHash ? { f: fHash } : {}),
+        });
+
+        if (
+          !matchedOwner &&
+          ((normalizedPhone && normalizedPhone.length >= 9 && decPhone === normalizedPhone) ||
+            (normalizedLine && normalizedLine.length >= 3 && decLine === normalizedLine) ||
+            (facebookUrl && existingFb && existingFb === facebookUrl))
+        ) {
+          matchedOwner = {
+            id: String(row.id),
+            phone: row.phone,
+            line_id: row.line_id,
+            social_links: social,
+          };
+        }
+      }
+
+      if (redis) {
+        try {
+          await redis.set(OWNER_LOOKUP_CACHE_KEY, builtIndex, { ex: OWNER_LOOKUP_TTL_SEC });
+        } catch {
+          // Ignore Redis write failure
+        }
       }
     }
 
@@ -190,6 +274,10 @@ export async function POST(req: NextRequest) {
         throw new Error(updateErr.message);
       }
 
+      if (redis) {
+        redis.del(OWNER_LOOKUP_CACHE_KEY, OWNER_DEDUPE_CACHE_KEY).catch(() => {});
+      }
+
       return NextResponse.json(
         {
           ok: true,
@@ -229,6 +317,10 @@ export async function POST(req: NextRequest) {
 
     if (createErr || !created) {
       throw new Error(createErr?.message || "Failed to create owner record");
+    }
+
+    if (redis) {
+      redis.del(OWNER_LOOKUP_CACHE_KEY, OWNER_DEDUPE_CACHE_KEY).catch(() => {});
     }
 
     return NextResponse.json(

@@ -633,7 +633,10 @@ export async function uploadServiceImageAction(formData: FormData) {
 
     const { error: uploadError } = await ctx.supabase.storage
       .from("service-images")
-      .upload(filePath, file);
+      .upload(filePath, file, {
+        cacheControl: "31536000",
+        upsert: true,
+      });
 
     if (uploadError) throw uploadError;
 

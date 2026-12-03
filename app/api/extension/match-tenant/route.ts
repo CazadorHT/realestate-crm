@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateText } from "@/lib/ai/gemini";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { redis } from "@/lib/redis";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
 import {
   getListingTypeFromDb,
@@ -9,6 +10,9 @@ import {
 } from "@/features/properties/labels";
 
 export const maxDuration = 45;
+
+const MATCH_PROPS_CACHE_KEY = "vcc_ext_match_props_v1";
+const MATCH_PROPS_CACHE_TTL_SEC = 1800; // 30 minutes (invalidated on property CRUD)
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -123,41 +127,65 @@ export async function POST(req: NextRequest) {
     }
 
     const needs = await parseTenantNeeds(text);
-    const supabase = createAdminClient();
-    const { data, error } = await supabase
-      .from("properties_core")
-      .select(
-        `
-        id,
-        slug,
-        status,
-        listing_type,
-        property_type,
-        sale_price,
-        rent_price,
-        bedrooms,
-        bathrooms,
-        floor_area,
-        properties_details (
-          title,
-          description,
-          address_info,
-          meta_data
-        ),
-        property_images (
-          image_url,
-          storage_path,
-          is_cover,
-          sort_order
-        )
-      `,
-      )
-      .eq("status", PROPERTY_STATUS_DB_VALUE.ACTIVE)
-      .is("deleted_at", null)
-      .order("updated_at", { ascending: false })
-      .limit(120);
 
-    if (error) throw error;
+    let data: Array<Record<string, unknown>> | null = null;
+    if (redis) {
+      try {
+        const cached = await redis.get<Array<Record<string, unknown>>>(MATCH_PROPS_CACHE_KEY);
+        if (Array.isArray(cached)) {
+          data = cached;
+        }
+      } catch {
+        // Fallback to Supabase if Redis read fails
+      }
+    }
+
+    if (!data) {
+      const supabase = createAdminClient();
+      const { data: rows, error } = await supabase
+        .from("properties_core")
+        .select(
+          `
+          id,
+          slug,
+          status,
+          listing_type,
+          property_type,
+          sale_price,
+          rent_price,
+          bedrooms,
+          bathrooms,
+          floor_area,
+          properties_details (
+            title,
+            description,
+            address_info,
+            meta_data
+          ),
+          property_images (
+            image_url,
+            storage_path,
+            is_cover,
+            sort_order
+          )
+        `,
+        )
+        .eq("status", PROPERTY_STATUS_DB_VALUE.ACTIVE)
+        .is("deleted_at", null)
+        .order("updated_at", { ascending: false })
+        .limit(120);
+
+      if (error) throw error;
+      data = (rows || []) as Array<Record<string, unknown>>;
+
+      if (redis) {
+        try {
+          await redis.set(MATCH_PROPS_CACHE_KEY, data, { ex: MATCH_PROPS_CACHE_TTL_SEC });
+        } catch {
+          // Ignore Redis write failure
+        }
+      }
+    }
 
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://vccasset.com").replace(/\/+$/, "");
 
@@ -264,12 +292,8 @@ export async function POST(req: NextRequest) {
         const cover =
           rawImages.find((i) => i.is_cover) ||
           [...rawImages].sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999))[0];
-        const coverImage =
-          cover?.image_url && /^https?:\/\//i.test(cover.image_url)
-            ? cover.image_url
-            : cover?.storage_path
-              ? getPublicImageUrl(cover.storage_path)
-              : null;
+        const rawCover = cover?.image_url || cover?.storage_path;
+        const coverImage = rawCover ? getPublicImageUrl(rawCover) || null : null;
 
         const slug = String(row.slug || details.meta_data?.slug || row.id);
 

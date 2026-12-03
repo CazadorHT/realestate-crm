@@ -14,6 +14,10 @@ import {
   findSimilarProjects,
   type SimilarProjectMatch,
 } from "@/lib/project-similarity";
+import { redis } from "@/lib/redis";
+
+const PROJECTS_LOOKUP_CACHE_KEY = "vcc_crm_projects_lookup_v1";
+const PROJECTS_LOOKUP_TTL_SEC = 1800; // 30 minutes (invalidated on project upsert/delete)
 
 export interface ProjectAdminItem {
   id?: string;
@@ -238,6 +242,9 @@ export async function upsertProjectAction(input: ProjectAdminItem) {
         : `สร้างโครงการใหม่: ${input.name.th} [Slug: ${input.slug}]`
     });
 
+    if (redis) {
+      redis.del(PROJECTS_LOOKUP_CACHE_KEY).catch(() => {});
+    }
     await refreshProjectStatsView(ctx.supabase, input.slug);
     const { revalidatePropertyPublicCache } = await import("./revalidate-property-cache");
     await revalidatePropertyPublicCache({ 
@@ -302,6 +309,9 @@ export async function deleteProjectAction(id: string) {
       revalidatePath(`/projects/${targetProject.slug}`);
     }
 
+    if (redis) {
+      redis.del(PROJECTS_LOOKUP_CACHE_KEY).catch(() => {});
+    }
     await refreshProjectStatsView(ctx.supabase);
     const { revalidatePropertyPublicCache } = await import("./revalidate-property-cache");
     await revalidatePropertyPublicCache({ projectSlug: targetProject?.slug });
@@ -499,6 +509,9 @@ export async function reorderProjectsAction(ids: string[], offset: number = 0) {
     revalidatePath("/projects");
     revalidatePath("/");
 
+    if (redis) {
+      redis.del(PROJECTS_LOOKUP_CACHE_KEY).catch(() => {});
+    }
     await refreshProjectStatsView(ctx.supabase);
     const { revalidatePropertyPublicCache } = await import("./revalidate-property-cache");
     await revalidatePropertyPublicCache();
@@ -694,31 +707,66 @@ export async function findSimilarProjectsAction(input: {
       return { success: true, matches: [] };
     }
 
-    const { data, error } = await ctx.supabase
-      .from("projects")
-      .select(
-        "id, name, slug, developer, province, district, subdistrict, google_maps_url, facilities",
-      )
-      .order("created_at", { ascending: false })
-      .limit(2000);
+    type CachedProjectCandidate = {
+      id: string;
+      nameTh: string;
+      nameEn: string;
+      slug: string | null;
+      developer: string | null;
+      province: string | null;
+      district: string | null;
+      subdistrict: string | null;
+      googleMapsUrl: string | null;
+      facilities: string[];
+    };
 
-    if (error) throw error;
+    let candidates: CachedProjectCandidate[] | null = null;
+    if (redis) {
+      try {
+        const cached = await redis.get<CachedProjectCandidate[]>(PROJECTS_LOOKUP_CACHE_KEY);
+        if (Array.isArray(cached)) {
+          candidates = cached;
+        }
+      } catch {
+        // Fallback to Supabase if Redis read fails
+      }
+    }
 
-    const candidates = (data || []).map((row: any) => {
-      const n = (row.name || {}) as { th?: string; en?: string };
-      return {
-        id: row.id as string,
-        nameTh: n.th || "",
-        nameEn: n.en || "",
-        slug: row.slug || null,
-        developer: row.developer || null,
-        province: row.province || null,
-        district: row.district || null,
-        subdistrict: row.subdistrict || null,
-        googleMapsUrl: row.google_maps_url || null,
-        facilities: Array.isArray(row.facilities) ? row.facilities : [],
-      };
-    });
+    if (!candidates) {
+      const { data, error } = await ctx.supabase
+        .from("projects")
+        .select(
+          "id, name, slug, developer, province, district, subdistrict, google_maps_url, facilities",
+        )
+        .order("created_at", { ascending: false })
+        .limit(2000);
+
+      if (error) throw error;
+
+      candidates = (data || []).map((row: any) => {
+        const n = (row.name || {}) as { th?: string; en?: string };
+        return {
+          id: row.id as string,
+          nameTh: n.th || "",
+          nameEn: n.en || "",
+          slug: row.slug || null,
+          developer: row.developer || null,
+          province: row.province || null,
+          district: row.district || null,
+          subdistrict: row.subdistrict || null,
+          googleMapsUrl: row.google_maps_url || null,
+          facilities: Array.isArray(row.facilities) ? row.facilities : [],
+        };
+      });
+
+      if (redis) {
+        try {
+          await redis.set(PROJECTS_LOOKUP_CACHE_KEY, candidates, { ex: PROJECTS_LOOKUP_TTL_SEC });
+        } catch {
+          // Ignore Redis write failure
+        }
+      }
+    }
 
     const matches = findSimilarProjects(
       { nameTh, nameEn },

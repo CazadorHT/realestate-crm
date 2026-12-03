@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { rateLimit } from "@/lib/rate-limit";
+import { getPublicImageUrl } from "@/features/properties/image-utils";
 
 const proxyLimiter = rateLimit({
   interval: 60 * 1000,
@@ -47,20 +48,19 @@ async function handleImageProxy(req: NextRequest) {
     return new NextResponse("Unauthorized URL domain", { status: 403 });
   }
 
-  const userAgent = req.headers.get("user-agent") || "unknown";
-  console.log(`[Image Proxy Request] URL: ${imageUrl}, User-Agent: ${userAgent}`);
+  const resolvedImageUrl = imageUrl.includes(".supabase.co/storage/v1/object/public/")
+    ? getPublicImageUrl(imageUrl) || imageUrl
+    : imageUrl;
 
   try {
     // If the source is already a compatible format (not webp), redirect to it
-    const isWebP = /\.webp(\?|$)/i.test(imageUrl);
+    const isWebP = /\.webp(\?|$)/i.test(resolvedImageUrl);
     if (!isWebP) {
-      console.log(`[Image Proxy] Redirecting to origin for ${imageUrl}`);
-      return NextResponse.redirect(imageUrl);
+      return NextResponse.redirect(resolvedImageUrl);
     }
 
-    // 1. Fetch the original image
-    console.log(`[Image Proxy State] Fetching source: ${imageUrl}`);
-    const response = await fetch(imageUrl);
+    // 1. Fetch the original image (always routed via Cloudflare CDN for Supabase Storage URLs)
+    const response = await fetch(resolvedImageUrl);
     if (!response.ok) {
       console.error(`[Image Proxy Error] Source fetch failed: ${response.status} ${response.statusText}`);
       return new NextResponse(`Failed to fetch source image: ${response.status}`, { status: response.status });

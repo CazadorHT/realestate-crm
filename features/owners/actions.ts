@@ -16,6 +16,12 @@ import { mapDbError } from "@/lib/db-error";
 import { getSystemConfig } from "@/lib/actions/system-config";
 import { z } from "zod";
 import { encrypt, decrypt, generateBlindIndex } from "@/lib/crypto";
+import { redis } from "@/lib/redis";
+
+function invalidateExtensionOwnerCaches() {
+  if (!redis) return;
+  redis.del("vcc_ext_owner_lookup_v1", "vcc_ext_dedupe_index_v1").catch(() => {});
+}
 
 const ownerSchema = z.object({
   full_name: z.string().min(1, "กรุณากรอกชื่อเจ้าของ"),
@@ -350,6 +356,7 @@ export async function createOwnerAction(input: CreateOwnerInput) {
       metadata: {},
     });
 
+    invalidateExtensionOwnerCaches();
     revalidatePath("/protected/owners");
     return {
       success: true,
@@ -462,6 +469,7 @@ export async function updateOwnerAction(id: string, input: CreateOwnerInput) {
       metadata: {},
     });
 
+    invalidateExtensionOwnerCaches();
     revalidatePath("/protected/owners");
     revalidatePath("/protected/properties");
     return { success: true, message: isEn ? "Owner updated successfully" : "บันทึกข้อมูลสำเร็จ" };
@@ -579,6 +587,7 @@ export async function deleteOwnerAction(id: string) {
       metadata: {},
     });
 
+    invalidateExtensionOwnerCaches();
     revalidatePath("/protected/owners");
     revalidatePath("/protected/properties");
     return { success: true, message: isEn ? "Owner deleted successfully" : "ลบเจ้าของสำเร็จ" };

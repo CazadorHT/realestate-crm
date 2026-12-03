@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redis } from "@/lib/redis";
-import { getPublicImageUrl } from "@/features/properties/image-utils";
+import { getPublicImageUrl, getThumbnailUrl } from "@/features/properties/image-utils";
 import {
   getListingTypeFromDb,
   getPropertyTypeFromDb,
@@ -15,11 +15,14 @@ const CORS_HEADERS = {
   "Access-Control-Expose-Headers": "ETag, X-VCC-Cache",
 };
 
+const ACTIVE_PROPS_CACHE_KEY = "vcc_ext_active_props_v6:all";
+const ACTIVE_PROPS_CACHE_TTL_SEC = 3600; // 1 hour (invalidated on property CRUD via revalidatePropertyPublicCache)
+
 function computePropertiesEtag(properties: Array<{ id?: string; updatedAt?: string }>, closedIds: string[]): string {
   const latest = properties[0]?.updatedAt || "0";
   const firstId = properties[0]?.id || "none";
   const closedHead = closedIds[0] || "none";
-  return `"v5-${properties.length}-${closedIds.length}-${firstId.slice(0, 8)}-${closedHead.slice(0, 8)}-${latest.replace(/[^0-9]/g, "").slice(0, 14)}"`;
+  return `"v6-${properties.length}-${closedIds.length}-${firstId.slice(0, 8)}-${closedHead.slice(0, 8)}-${latest.replace(/[^0-9]/g, "").slice(0, 14)}"`;
 }
 
 function toSafeString(val: unknown): string {
@@ -67,11 +70,10 @@ export async function GET(req: NextRequest) {
   try {
     const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
     const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
-    const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") || 500), 1000);
-    const cacheKey = `vcc_ext_active_props_v5:${limit}`;
+    const limit = Math.min(Math.max(Number(req.nextUrl.searchParams.get("limit") || 500), 1), 1000);
     const ifNoneMatch = (req.headers.get("if-none-match") || "").trim();
 
-    // Serve from Upstash Redis cache (5-min TTL) to slash Supabase egress by >95%
+    // Serve from single canonical Upstash Redis cache (1-hour TTL, invalidated on property CRUD)
     if (!q && !forceRefresh && redis) {
       try {
         const cached = await redis.get<{
@@ -79,9 +81,11 @@ export async function GET(req: NextRequest) {
           properties: Array<{ id?: string; updatedAt?: string }>;
           closedPropertyIds: string[];
           etag?: string;
-        }>(cacheKey);
+        }>(ACTIVE_PROPS_CACHE_KEY);
         if (cached && Array.isArray(cached.properties)) {
-          const etag = cached.etag || computePropertiesEtag(cached.properties, cached.closedPropertyIds || []);
+          const slicedProperties = cached.properties.slice(0, limit);
+          const closedPropertyIds = cached.closedPropertyIds || [];
+          const etag = computePropertiesEtag(slicedProperties, closedPropertyIds);
           if (ifNoneMatch && ifNoneMatch === etag) {
             return new NextResponse(null, {
               status: 304,
@@ -93,14 +97,17 @@ export async function GET(req: NextRequest) {
               },
             });
           }
-          return NextResponse.json(cached, {
-            headers: {
-              ...CORS_HEADERS,
-              ETag: etag,
-              "Cache-Control": "private, max-age=120",
-              "X-VCC-Cache": "HIT",
+          return NextResponse.json(
+            { ok: true as const, properties: slicedProperties, closedPropertyIds, etag },
+            {
+              headers: {
+                ...CORS_HEADERS,
+                ETag: etag,
+                "Cache-Control": "private, max-age=120",
+                "X-VCC-Cache": "HIT",
+              },
             },
-          });
+          );
         }
       } catch {
         // Fallback to Supabase if Redis read fails
@@ -147,7 +154,7 @@ export async function GET(req: NextRequest) {
       .eq("status", PROPERTY_STATUS_DB_VALUE.ACTIVE)
       .is("deleted_at", null)
       .order("updated_at", { ascending: false })
-      .limit(limit);
+      .limit(1000);
 
     if (error) {
       throw error;
@@ -330,13 +337,12 @@ export async function GET(req: NextRequest) {
 
         const images = sortedImages
           .map((img) => {
-            if (img.image_url && /^https?:\/\//i.test(img.image_url)) return img.image_url;
-            if (img.storage_path) {
-              return getPublicImageUrl(img.storage_path);
-            }
-            return null;
+            const raw = img.image_url || img.storage_path;
+            return raw ? getPublicImageUrl(raw) : null;
           })
           .filter((u): u is string => Boolean(u));
+
+        const thumbnailUrl = images[0] ? getThumbnailUrl(images[0]) || images[0] : undefined;
 
         const salePrice = row.sale_price ? Number(row.sale_price) : null;
         const rentPrice = row.rent_price ? Number(row.rent_price) : null;
@@ -469,6 +475,7 @@ export async function GET(req: NextRequest) {
           transitHighlights: transitHighlights.length > 0 ? transitHighlights : undefined,
           nearbyPlaces: nearbyPlaces.length > 0 ? nearbyPlaces : undefined,
           images,
+          thumbnailUrl,
           publicUrl: `${siteUrl}/properties/${slug}`,
           updatedAt: String(row.updated_at || ""),
         };
@@ -499,16 +506,22 @@ export async function GET(req: NextRequest) {
 
     const closedPropertyIds = (closedRows || []).map((r: { id: string }) => String(r.id));
 
-    const etag = computePropertiesEtag(properties, closedPropertyIds);
-    const payload = { ok: true as const, properties, closedPropertyIds, etag };
-
     if (!q && redis) {
       try {
-        await redis.set(cacheKey, payload, { ex: 300 });
+        const fullEtag = computePropertiesEtag(properties, closedPropertyIds);
+        await redis.set(
+          ACTIVE_PROPS_CACHE_KEY,
+          { ok: true as const, properties, closedPropertyIds, etag: fullEtag },
+          { ex: ACTIVE_PROPS_CACHE_TTL_SEC },
+        );
       } catch {
         // Ignore Redis write failure
       }
     }
+
+    const slicedProperties = properties.slice(0, limit);
+    const etag = computePropertiesEtag(slicedProperties, closedPropertyIds);
+    const payload = { ok: true as const, properties: slicedProperties, closedPropertyIds, etag };
 
     if (!q && ifNoneMatch && ifNoneMatch === etag) {
       return new NextResponse(null, {

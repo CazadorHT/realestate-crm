@@ -1,5 +1,6 @@
 import { revalidateTag, revalidatePath } from "next/cache";
 import { purgeCloudflareCache } from "@/lib/cloudflare";
+import { redis } from "@/lib/redis";
 import { invalidateMapPinsMemoryCache } from "@/lib/services/map-pins-memory";
 import { invalidateDashboardStatsCache } from "@/features/properties/queries/stats";
 import { invalidateFilterMetadataCache } from "./filter-metadata";
@@ -66,19 +67,15 @@ export const PROPERTY_PUBLIC_PATHS = [
   "/en/properties/office-for-rent",
   "/zh/properties/office-for-rent",
   "/ru/properties/office-for-rent",
-  // Public APIs and Syndication Feeds
-  "/sitemap.xml",
+  // Public APIs (exclude heavy crawler feeds like /sitemap.xml & /api/syndication/feed/*
+  // from per-edit purge so bots don't trigger 300-property DB rebuilds on every single save)
   "/api/public/properties",
   "/api/public/properties?limit=12",
   "/api/public/properties?limit=24",
   "/api/public/properties?limit=36",
   "/api/public/properties?limit=48",
   "/api/public/map-pins",
-  "/api/public/popular-areas",
   "/api/public/search-suggestions",
-  "/api/public/floating-agents",
-  "/api/syndication/feed/meta",
-  "/api/syndication/feed/facebook",
 ];
 
 export const PROPERTY_CACHE_TAGS = [
@@ -86,10 +83,6 @@ export const PROPERTY_CACHE_TAGS = [
   "public-data",
   "public-properties",
   "property-facets",
-  "meta-catalog-feed",
-  "popular-areas",
-  "projects",
-  "project-slugs",
   "dashboard-stats",
   "dashboard-charts",
   "dashboard-performance",
@@ -125,12 +118,34 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   invalidateFilterMetadataCache();
   invalidateDashboardMetricsCache();
   invalidateExecutiveAISummaryCache();
-  const paths = [...PROPERTY_PUBLIC_PATHS];
-
+  if (redis) {
+    redis
+      .del("vcc_ext_active_props_v6:all", "vcc_ext_match_props_v1")
+      .catch((err) => console.warn("[Redis] Extension cache invalidation failed:", err));
+  }
   const slug = cleanPathSegment(options?.slug);
   const oldSlug = cleanPathSegment(options?.oldSlug);
   const projectSlug = cleanPathSegment(options?.projectSlug);
   const oldProjectSlug = cleanPathSegment(options?.oldProjectSlug);
+
+  // In production, coalesce rapid bursts of hub-path purges (e.g. bulk imports/edits) within 30s
+  // while ALWAYS immediately purging the specific property/project slug paths below.
+  let includeSharedHubPaths = true;
+  if (process.env.NODE_ENV === "production" && !options?.purgeAll && redis) {
+    try {
+      const lockAcquired = await redis.set("vcc_bulk_hub_revalidate_lock_v1", "1", {
+        nx: true,
+        ex: 30,
+      });
+      if (!lockAcquired) {
+        includeSharedHubPaths = false;
+      }
+    } catch {
+      // Fail-open: purge hubs if Redis is unavailable
+    }
+  }
+
+  const paths: string[] = includeSharedHubPaths ? [...PROPERTY_PUBLIC_PATHS] : [];
 
   if (slug) {
     paths.push(
@@ -189,6 +204,8 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
 
   if (projectSlug) {
     try {
+      revalidateTag("projects", "max");
+      revalidateTag("project-slugs", "max");
       revalidateTag(`project-${projectSlug}`, "max");
     } catch {
       // Silent catch
@@ -207,7 +224,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   try {
     if (options?.purgeAll) {
       await purgeCloudflareCache();
-    } else {
+    } else if (paths.length > 0) {
       await purgeCloudflareCache(paths);
     }
   } catch (error) {

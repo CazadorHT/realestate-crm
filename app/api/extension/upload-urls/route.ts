@@ -59,6 +59,7 @@ export async function POST(req: NextRequest) {
               .from("property-images")
               .upload(storagePath, webpBuf, {
                 contentType: "image/webp",
+                cacheControl: "31536000",
                 upsert: true,
               });
 

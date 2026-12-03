@@ -70,6 +70,7 @@ async function uploadImagesToStorage(
             .from("property-images")
             .upload(storagePath, webpBuf, {
               contentType: "image/webp",
+              cacheControl: "31536000",
               upsert: true,
             });
 

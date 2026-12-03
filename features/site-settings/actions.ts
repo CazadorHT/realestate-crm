@@ -438,7 +438,9 @@ export async function updateSiteSetting(
     invalidateSiteSettingsCache("global");
 
     const { purgeCloudflareCache } = await import("@/lib/cloudflare");
-    purgeCloudflareCache().catch((e) =>
+    const { PROPERTY_PUBLIC_PATHS } = await import("@/features/properties/actions/revalidate-property-cache");
+    // Targeted URL purge ONLY — never call purge_everything: true or it wipes cdn.vccasset.com image cache
+    purgeCloudflareCache([...PROPERTY_PUBLIC_PATHS, "/about", "/contact", "/services", "/blog"]).catch((e) =>
       console.error("[Cloudflare] Site settings purge failed:", e)
     );
 
@@ -598,7 +600,9 @@ export async function updateSiteSettings(
     invalidateSiteSettingsCache("global");
 
     const { purgeCloudflareCache } = await import("@/lib/cloudflare");
-    purgeCloudflareCache().catch((e) =>
+    const { PROPERTY_PUBLIC_PATHS } = await import("@/features/properties/actions/revalidate-property-cache");
+    // Targeted URL purge ONLY — never call purge_everything: true or it wipes cdn.vccasset.com image cache
+    purgeCloudflareCache([...PROPERTY_PUBLIC_PATHS, "/about", "/contact", "/services", "/blog"]).catch((e) =>
       console.error("[Cloudflare] Site settings purge failed:", e)
     );
 

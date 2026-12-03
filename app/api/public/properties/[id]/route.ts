@@ -7,15 +7,8 @@ function pickCoverImage(images: any[] | null | undefined) {
   const cover = images.find((img) => img.is_cover) || images[0];
   if (!cover) return null;
 
-  if (cover.image_url && cover.image_url.startsWith("http")) {
-    return cover.image_url;
-  }
-
-  if (cover.storage_path) {
-    return getPublicImageUrl(cover.storage_path);
-  }
-
-  return cover.image_url ?? null;
+  const raw = cover.image_url || cover.storage_path;
+  return raw ? getPublicImageUrl(raw) || null : null;
 }
 
 export async function GET(
@@ -67,10 +60,18 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  const normalizedImages = Array.isArray((data as any).property_images)
+    ? (data as any).property_images.map((img: any) => ({
+        ...img,
+        image_url: getPublicImageUrl(img.image_url || img.storage_path) || null,
+      }))
+    : [];
+
   return NextResponse.json(
     {
       ...data,
-      cover_image_url: pickCoverImage((data as any).property_images),
+      property_images: normalizedImages,
+      cover_image_url: pickCoverImage(normalizedImages),
     },
     {
       headers: {

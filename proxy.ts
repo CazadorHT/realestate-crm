@@ -307,6 +307,8 @@ export default proxy;
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    // Skip Next.js internals, static assets (fonts/js/css/images/xml/json), and self-authenticated/cached APIs
+    // at the routing layer so Vercel doesn't invoke Node.js proxy Function + Observability Events on them.
+    "/((?!_next/static|_next/image|favicon\\.ico|fonts/|monitoring|robots\\.txt|sitemap\\.xml|rss\\.xml|feed\\.xml|blog/rss\\.xml|blog/feed\\.xml|api/extension/|api/public/|api/webhook/|api/webhooks/|api/line-webhook|api/cron/|api/proxy/|api/og|api/syndication/|api/thai-address/|api/inngest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|js|mjs|css|woff|woff2|ttf|eot|json|xml|txt|mp4|pdf|csv|map|webmanifest)$).*)",
   ],
 };

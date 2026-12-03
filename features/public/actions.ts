@@ -117,10 +117,7 @@ export async function uploadDepositPreviewAction(formData: FormData) {
       return { success: false, message: "อัปโหลดรูปภาพไม่สำเร็จ" };
     }
 
-    const { data: publicUrlData } = supabase.storage
-      .from("property-images")
-      .getPublicUrl(fileName);
-    const publicUrl = publicUrlData?.publicUrl || getPublicImageUrl(fileName, "property-images");
+    const publicUrl = getPublicImageUrl(fileName, "property-images");
     return { success: true, url: publicUrl };
   } catch (err: any) {
     console.error("[Deposit Preview Upload Exception]:", err);

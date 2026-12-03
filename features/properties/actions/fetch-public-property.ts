@@ -546,13 +546,16 @@ export async function getPublicFloatingAgentsAction() {
           .from("profiles")
           .select("id, full_name, nickname, phone, avatar_url, line_id, facebook_url, whatsapp_id, wechat_id")
           .limit(5);
-        return data || [];
+        return (data || []).map((agent) => ({
+          ...agent,
+          avatar_url: agent.avatar_url ? getPublicImageUrl(agent.avatar_url, "avatars") : null,
+        }));
       } catch (err) {
         console.error("Error in getPublicFloatingAgentsAction:", err);
         return [];
       }
     },
-    ["public-floating-agents-v1"],
+    ["public-floating-agents-v2"],
     { revalidate: 31536000, tags: ["profiles", "public-data"] }
   )();
 }

@@ -17,6 +17,11 @@ import { v4 as uuidv4 } from "uuid";
 import { createBackgroundTaskAction } from "@/lib/background-tasks/actions";
 import { inngest } from "@/lib/inngest/client";
 import { requireAuthContext } from "@/lib/authz";
+import {
+  getPublicAvatarUrl,
+  getPublicImageUrl,
+  rewriteSupabaseStorageUrls,
+} from "@/features/properties/image-utils";
 
 /**
  * Standardized Action Response Interface
@@ -395,11 +400,14 @@ export async function getDeletedBlogPostsAction(): Promise<ActionResponse<BlogPo
 
           const map: Record<string, { full_name: string | null; avatar_url: string | null }> = {};
           (profs || []).forEach((p: any) => {
-            map[p.id] = { full_name: p.full_name, avatar_url: p.avatar_url };
+            map[p.id] = {
+              full_name: p.full_name,
+              avatar_url: getPublicAvatarUrl(p.avatar_url),
+            };
           });
           return map;
         },
-        [`deleted-blog-authors-${sortedIds.join("-")}`],
+        [`deleted-blog-authors-v2-${sortedIds.join("-")}`],
         { revalidate: 31536000, tags: ["profiles", "blog"] }
       )();
     }
@@ -416,16 +424,16 @@ export async function getDeletedBlogPostsAction(): Promise<ActionResponse<BlogPo
         title_en: titleObj.en || null,
         title_cn: titleObj.cn || null,
         title_ru: titleObj.ru || null,
-        content: contentObj.th || "",
-        content_en: contentObj.en || null,
-        content_cn: contentObj.cn || null,
-        content_ru: contentObj.ru || null,
+        content: rewriteSupabaseStorageUrls(contentObj.th || ""),
+        content_en: contentObj.en ? rewriteSupabaseStorageUrls(contentObj.en) : null,
+        content_cn: contentObj.cn ? rewriteSupabaseStorageUrls(contentObj.cn) : null,
+        content_ru: contentObj.ru ? rewriteSupabaseStorageUrls(contentObj.ru) : null,
         excerpt: metaObj.excerpt || "",
         excerpt_en: metaObj.excerpt_en || null,
         excerpt_cn: metaObj.excerpt_cn || null,
         excerpt_ru: metaObj.excerpt_ru || null,
         category: metaObj.category || null,
-        cover_image: row.cover_image || null,
+        cover_image: row.cover_image ? getPublicImageUrl(row.cover_image, "blog-images") : null,
         is_published: row.status === "PUBLISHED",
         published_at: row.published_at || null,
         tags: metaObj.tags || [],

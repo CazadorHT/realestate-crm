@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthContext } from "@/lib/authz";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getPublicImageUrl } from "@/features/properties/image-utils";
 import { randomUUID } from "crypto";
 
 // Allowed buckets for direct upload
@@ -68,17 +69,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Get the final public URL for when upload completes
-    const { data: publicUrlData } = adminSupabase.storage
-      .from(bucket)
-      .getPublicUrl(filePath);
+    // Get the final CDN public URL for when upload completes (documents bucket stays direct or signed as needed)
+    const publicUrl =
+      bucket === "documents"
+        ? adminSupabase.storage.from(bucket).getPublicUrl(filePath).data.publicUrl
+        : getPublicImageUrl(filePath, bucket);
 
     return NextResponse.json({
       success: true,
       signedUrl: data.signedUrl,
       token: data.token,
       path: data.path,
-      publicUrl: publicUrlData.publicUrl,
+      publicUrl,
     });
   } catch (error: any) {
     console.error("[DirectUpload Exception]:", error);

@@ -96,6 +96,8 @@ export async function ensureUniqueSlug(
   return slug;
 }
 
+import { getPublicImageUrl } from "@/features/properties/image-utils";
+
 /**
  * Generates automated JSON-LD for a blog post.
  */
@@ -112,7 +114,7 @@ export function generateBlogJsonLd(post: {
     "@type": "BlogPosting",
     "headline": post.title,
     "description": post.excerpt || "",
-    "image": post.cover_image || "",
+    "image": post.cover_image ? getPublicImageUrl(post.cover_image, "blog-images") : "",
     "datePublished": post.published_at || new Date().toISOString(),
     "author": {
       "@type": "Person",

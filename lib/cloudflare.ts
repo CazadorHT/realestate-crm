@@ -19,7 +19,10 @@ export async function purgeCloudflareCache(pathsOrUrls?: string[]) {
       baseUrl = "https://vccasset.com";
     }
     
-    if (pathsOrUrls && pathsOrUrls.length > 0) {
+    if (Array.isArray(pathsOrUrls)) {
+      if (pathsOrUrls.length === 0) {
+        return { success: true, message: "No URLs to purge" };
+      }
       // Normalize relative paths into full absolute URLs (Cloudflare requires full URLs on the registered domain)
       const fullUrls = Array.from(new Set(pathsOrUrls.map((p) => {
         if (p.startsWith("http://localhost") || p.startsWith("https://localhost")) {
@@ -28,7 +31,9 @@ export async function purgeCloudflareCache(pathsOrUrls?: string[]) {
         if (p.startsWith("http://") || p.startsWith("https://")) return p;
         return `${baseUrl}${p.startsWith("/") ? "" : "/"}${p}`;
       })));
-      console.log(`[Cloudflare] Initiating targeted cache purge for ${fullUrls.length} URLs:`, fullUrls);
+      if (process.env.NODE_ENV !== "production") {
+        console.log(`[Cloudflare] Initiating targeted cache purge for ${fullUrls.length} URLs:`, fullUrls);
+      }
 
       // Cloudflare allows up to 30 URLs per batch on all plans for free.
       // Batch into chunks of 30 to guarantee NO URLs are silently truncated.
@@ -61,7 +66,9 @@ export async function purgeCloudflareCache(pathsOrUrls?: string[]) {
       if (!allSuccess) {
         return { success: false, message: "Some purge batches failed" };
       }
-      console.log(`[Cloudflare] Edge cache purged successfully for all ${fullUrls.length} URLs.`);
+      if (process.env.NODE_ENV !== "production") {
+        console.log(`[Cloudflare] Edge cache purged successfully for all ${fullUrls.length} URLs.`);
+      }
       return { success: true };
     } else {
       console.log(`[Cloudflare] Initiating full cache purge for Zone: ${zoneId}`);

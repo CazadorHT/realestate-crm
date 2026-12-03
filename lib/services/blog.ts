@@ -1,6 +1,10 @@
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import { unstable_cache } from "next/cache";
-import { getPublicImageUrl } from "@/features/properties/image-utils";
+import {
+  getPublicAvatarUrl,
+  getPublicImageUrl,
+  rewriteSupabaseStorageUrls,
+} from "@/features/properties/image-utils";
 import type { BlogPost } from "@/features/blog/types";
 export type { BlogPost } from "@/features/blog/types";  // ✅
 
@@ -31,11 +35,14 @@ async function mapCmsRowsToBlogPosts(
 
         const map: Record<string, { full_name: string | null; avatar_url: string | null }> = {};
         (profs || []).forEach((p: any) => {
-          map[p.id] = { full_name: p.full_name, avatar_url: p.avatar_url };
+          map[p.id] = {
+            full_name: p.full_name,
+            avatar_url: getPublicAvatarUrl(p.avatar_url),
+          };
         });
         return map;
       },
-      [`blog-author-profiles-${sortedIds.join("-")}`],
+      [`blog-author-profiles-v2-${sortedIds.join("-")}`],
       { revalidate: 31536000, tags: ["profiles", "blog", "public-data"] }
     )();
   }
@@ -60,10 +67,10 @@ async function mapCmsRowsToBlogPosts(
       title_en: titleObj.en || null,
       title_cn: titleObj.cn || null,
       title_ru: titleObj.ru || null,
-      content: contentObj.th || "",
-      content_en: contentObj.en || null,
-      content_cn: contentObj.cn || null,
-      content_ru: contentObj.ru || null,
+      content: rewriteSupabaseStorageUrls(contentObj.th || ""),
+      content_en: contentObj.en ? rewriteSupabaseStorageUrls(contentObj.en) : null,
+      content_cn: contentObj.cn ? rewriteSupabaseStorageUrls(contentObj.cn) : null,
+      content_ru: contentObj.ru ? rewriteSupabaseStorageUrls(contentObj.ru) : null,
       excerpt: metaObj.excerpt || "",
       excerpt_en: metaObj.excerpt_en || null,
       excerpt_cn: metaObj.excerpt_cn || null,
@@ -125,7 +132,7 @@ export async function getBlogPosts(
 
       return await mapCmsRowsToBlogPosts(data, supabase);
     },
-    [`public-blog-posts-${category || "all"}-${limit}-${offset}`],
+    [`public-blog-posts-v2-${category || "all"}-${limit}-${offset}`],
     { revalidate: 86400, tags: ["cms", "blog"] }
   )();
 }
@@ -196,7 +203,7 @@ export async function getBlogPostBySlug(
       const posts = await mapCmsRowsToBlogPosts([data], supabase);
       return posts[0] || null;
     },
-    ["public-blog-by-slug", slug],
+    ["public-blog-by-slug-v2", slug],
     { revalidate: 86400, tags: ["cms", "blog"] }
   )();
 }
@@ -232,7 +239,7 @@ export async function getRelatedPosts(
 
       return await mapCmsRowsToBlogPosts(data || [], supabase);
     },
-    [`public-related-posts-${currentSlug}-${category}-${limit}`],
+    [`public-related-posts-v2-${currentSlug}-${category}-${limit}`],
     { revalidate: 86400, tags: ["cms", "blog"] }
   )();
 }
@@ -263,14 +270,14 @@ export const getAllBlogSlugs = unstable_cache(
       return {
         slug: item.slug,
         updated_at: item.updated_at || new Date().toISOString(),
-        cover_image: item.cover_image || undefined,
+        cover_image: item.cover_image ? getPublicImageUrl(item.cover_image, "blog-images") : undefined,
         has_en: Boolean(titleObj.en || contentObj.en),
         has_zh: Boolean(titleObj.cn || titleObj.zh || contentObj.cn || contentObj.zh),
         has_ru: Boolean(titleObj.ru || contentObj.ru),
       };
     });
   },
-  ["all-blog-slugs-v3"],
+  ["all-blog-slugs-v4"],
   { revalidate: 31536000, tags: ["cms", "blog", "public-data"] }
 );
 

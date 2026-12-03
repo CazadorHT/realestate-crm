@@ -207,7 +207,8 @@ export async function postPropertyToTikTokAction(
           .from("property-images")
           .upload(tempPath, jpegBuf, {
             contentType: "image/jpeg",
-            upsert: true
+            cacheControl: "31536000",
+            upsert: true,
           });
 
         if (!uploadError) {

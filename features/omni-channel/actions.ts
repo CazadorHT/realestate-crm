@@ -9,6 +9,7 @@ import { Database } from "@/lib/database.types";
 import { Json } from "@/lib/database.types.generated";
 import { decrypt } from "@/lib/crypto";
 import { translateLocation } from "@/lib/utils/provinces";
+import { getPublicImageUrl } from "@/features/properties/image-utils";
 import { z } from "zod";
 
 export type ActionResponse<T = unknown> = {
@@ -493,11 +494,12 @@ export async function uploadChatAttachmentAction(
 
     const adminSupabase = (await import("@/lib/supabase/admin")).createAdminClient();
     
-    // Upload to properties or public storage bucket
+    // Upload to properties or public storage bucket with 1-year CDN cache control
     const { error: uploadError } = await adminSupabase.storage
       .from("properties")
       .upload(fileName, buffer, {
         contentType: file.type || "image/jpeg",
+        cacheControl: "31536000",
         upsert: true,
       });
 
@@ -506,14 +508,12 @@ export async function uploadChatAttachmentAction(
       throw uploadError;
     }
 
-    const { data: publicUrlData } = adminSupabase.storage
-      .from("properties")
-      .getPublicUrl(fileName);
+    const publicUrl = getPublicImageUrl(fileName, "properties");
 
     return {
       success: true,
       data: {
-        url: publicUrlData.publicUrl,
+        url: publicUrl,
         fileName: file.name,
       },
     };

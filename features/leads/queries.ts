@@ -92,7 +92,7 @@ export async function getLeadsQuery(args: ListArgs = {}) {
     .select(
       needsDeepScan
         ? "id, identity_id, stage, source, budget_min, budget_max, created_at, updated_at, tenant_id, assigned_to, ai_summary, utm_data, identity:identities_v3!crm_leads_v3_identity_id_fkey!inner(id, display_name, email, phone)"
-        : "id, identity_id, stage, source, budget_min, budget_max, created_at, updated_at, tenant_id, assigned_to, ai_summary, identity:identities_v3!crm_leads_v3_identity_id_fkey!inner(id, display_name, email, phone)"
+        : "id, identity_id, stage, source, budget_min, budget_max, created_at, updated_at, tenant_id, assigned_to, identity:identities_v3!crm_leads_v3_identity_id_fkey!inner(id, display_name, email, phone)"
     );
 
   if (isMultiTenant && tenantId && tenantId !== "ALL") {
@@ -126,8 +126,9 @@ export async function getLeadsQuery(args: ListArgs = {}) {
     }
   }
 
-  // Fetch leads to group by unique customer before pagination (safe bound of 5000)
-  const { data, error } = await query.limit(5000);
+  // Fetch leads to group by unique customer before pagination (bounded for low Supabase DB egress)
+  const phase1Limit = needsDeepScan ? 1500 : 800;
+  const { data, error } = await query.limit(phase1Limit);
 
   if (error) throw new Error(mapDbError(error));
 
@@ -233,16 +234,18 @@ export async function getLeadsQuery(args: ListArgs = {}) {
     .map((l) => l.identity_id)
     .filter(Boolean);
 
-  // 🛡️ Task 1.4: Late Materialization of utm_data for the target page only
+  // 🛡️ Task 1.4: Late Materialization of utm_data & ai_summary for the target page only
   let pageUtmDataMap: Record<string, any> = {};
+  let pageAiSummaryMap: Record<string, string | null> = {};
   if (!needsDeepScan && pageLeadIds.length > 0) {
-    const { data: pageUtmData } = await supabase
+    const { data: pageDetails } = await supabase
       .from("crm_leads_v3")
-      .select("id, utm_data")
+      .select("id, utm_data, ai_summary")
       .in("id", pageLeadIds);
 
-    (pageUtmData || []).forEach((row: any) => {
+    (pageDetails || []).forEach((row: any) => {
       pageUtmDataMap[row.id] = row.utm_data;
+      pageAiSummaryMap[row.id] = row.ai_summary ?? null;
     });
   }
 
@@ -278,6 +281,7 @@ export async function getLeadsQuery(args: ListArgs = {}) {
   const leads = pagedUniqueLeads.map((l) => {
     const key = getLeadKey(l);
     const utmData = (needsDeepScan ? l.utm_data : pageUtmDataMap[l.id]) as Record<string, any> || {};
+    const aiSummary = needsDeepScan ? l.ai_summary : (pageAiSummaryMap[l.id] ?? l.ai_summary ?? null);
     const relatedIds = customerLeadIdsMap[key] || [l.id];
 
     const isOwner = Boolean(
@@ -287,8 +291,9 @@ export async function getLeadsQuery(args: ListArgs = {}) {
 
     return {
       ...l,
+      ai_summary: aiSummary,
       utm_data: utmData,
-      note: extractLeadNote({ ...l, utm_data: utmData }),
+      note: extractLeadNote({ ...l, ai_summary: aiSummary, utm_data: utmData }),
       utm_source: utmData.utm_source || null,
       is_owner: isOwner,
       interaction_count: interactionCounts[key] || 1,

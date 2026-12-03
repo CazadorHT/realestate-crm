@@ -79,20 +79,49 @@ export function getPublicImageUrl(
   return `${originUrl}/storage/v1/object/public/${activeBucket}/${encodedPath}`;
 }
 
-/**
- * Generate public URL specifically for an avatar
- * @param storagePath - path in 'avatars' bucket
- * @returns public URL
- */
-export function getPublicAvatarUrl(storagePath: string): string | null {
-  if (!storagePath) return null;
-  // If already absolute URL, return as is
-  if (storagePath.trim().startsWith("http")) return storagePath.trim();
-  return getPublicImageUrl(storagePath, "avatars");
+function getCdnBaseUrl(): string {
+  const explicitCdn = process.env.NEXT_PUBLIC_CDN_URL?.trim();
+  const cdnUrl =
+    explicitCdn && explicitCdn !== "none"
+      ? explicitCdn
+      : explicitCdn === "none"
+        ? ""
+        : "https://cdn.vccasset.com";
+  let targetCdn = cdnUrl ? cdnUrl.replace(/\/+$/, "") : "";
+  if (targetCdn && !targetCdn.startsWith("http")) targetCdn = `https://${targetCdn}`;
+  return targetCdn;
 }
 
 /**
- * Extract cover image from property images array
+ * Rewrite all Supabase public Storage URLs inside a text or HTML blob
+ * (e.g., blog post body HTML) to the Cloudflare CDN domain so zero image
+ * requests bypass the CDN.
+ */
+export function rewriteSupabaseStorageUrls(input?: string | null): string {
+  if (!input || typeof input !== "string") return "";
+  const targetCdn = getCdnBaseUrl();
+  if (!targetCdn || !input.includes(".supabase.co/storage/v1/object/public/")) {
+    return input;
+  }
+  return input.replace(
+    /https:\/\/[^/"'\s)]+\.supabase\.co(\/storage\/v1\/object\/public\/)/gi,
+    `${targetCdn}$1`,
+  );
+}
+
+/**
+ * Generate public URL specifically for an avatar (always routed via CDN when on Supabase Storage)
+ * @param storagePath - path in 'avatars' bucket or full URL
+ * @returns public URL
+ */
+export function getPublicAvatarUrl(storagePath?: string | null): string | null {
+  if (!storagePath || !storagePath.trim()) return null;
+  const resolved = getPublicImageUrl(storagePath, "avatars");
+  return resolved || null;
+}
+
+/**
+ * Extract cover image from property images array (always routed via CDN)
  * @param images - array of property images
  * @returns cover image URL or null
  */
@@ -103,17 +132,31 @@ export function getCoverImageUrl(
 
   // Try to find is_cover = true
   const coverImage = images.find((img) => img.is_cover);
-  if (coverImage) return coverImage.image_url;
+  if (coverImage?.image_url) return getPublicImageUrl(coverImage.image_url) || null;
 
   // Fallback to first image (lowest sort_order)
   const sortedImages = [...images].sort((a, b) => a.sort_order - b.sort_order);
-  return sortedImages[0]?.image_url || null;
+  const firstUrl = sortedImages[0]?.image_url;
+  return firstUrl ? getPublicImageUrl(firstUrl) || null : null;
 }
+
+const NON_THUMBNAIL_PATH_PATTERNS = [
+  "/vcc-import/",
+  "/social-covers/",
+  "/deposit-previews/",
+  "/blog-images/",
+  "/blog/",
+  "/user-assets/",
+  "/user-profiles/",
+  "/avatars/",
+  "/service-images/",
+  "/chat-attachments/",
+];
 
 /**
  * Generate thumbnail URL (600px) from a property image URL or storage path.
- * For WebP images, returns the '-thumb.webp' variant.
- * If not WebP or already a thumbnail, returns the standard public URL.
+ * For WebP property images with generated thumbs, returns the '-thumb.webp' variant.
+ * Skips paths without generated thumbnails (e.g. vcc-import, blog, avatars) to prevent 400/404 storms.
  */
 export function getThumbnailUrl(
   pathOrUrl?: string | null,
@@ -134,6 +177,12 @@ export function getThumbnailUrl(
     !publicUrl.startsWith("http");
 
   if (!isInternalStorage) {
+    return publicUrl;
+  }
+
+  // Skip storage paths that do not have a generated -thumb.webp variant (prevents 400/404 origin misses)
+  const lowerUrl = publicUrl.toLowerCase();
+  if (NON_THUMBNAIL_PATH_PATTERNS.some((pattern) => lowerUrl.includes(pattern))) {
     return publicUrl;
   }
 

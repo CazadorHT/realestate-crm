@@ -4,11 +4,15 @@ import { SECURITY_HEADERS } from "./lib/constants/security-headers";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  logging: {
-    fetches: {
-      fullUrl: true,
-    },
-  },
+  ...(process.env.NODE_ENV === "development"
+    ? {
+        logging: {
+          fetches: {
+            fullUrl: true,
+          },
+        },
+      }
+    : {}),
   /* Add your Next.js config here */
 
   images: {
@@ -220,16 +224,16 @@ export default withAnalyzer(
   // Disabled tunnelRoute to prevent routing telemetry/replays through Vercel Serverless Bandwidth
   // tunnelRoute: "/monitoring",
 
-  // For modern Sentry SDK options
+  // For modern Sentry SDK options — delete sourcemaps after upload to keep Function/Deployment storage slim
   sourcemaps: {
     disable: false,
+    deleteSourcemapsAfterUpload: true,
   },
 
-  // Note: Some of these options might not work with Turbopack yet, 
-  // but we keep them for standard Webpack builds/Production.
+  // Disable reactComponentAnnotation AST pass to cut Vercel Build CPU minutes significantly
   webpack: {
-    reactComponentAnnotation: { enabled: true },
-    automaticVercelMonitors: true,
+    reactComponentAnnotation: { enabled: false },
+    automaticVercelMonitors: false,
     treeshake: {
       removeDebugLogging: true,
     },

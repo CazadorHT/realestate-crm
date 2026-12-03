@@ -1,4 +1,5 @@
 {
+  "ignoreCommand": "git diff --quiet \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" HEAD -- app components features hooks i18n lib patches public types scripts/sync-maplibre-worker.mjs scripts/audit-rsc-boundaries.ts proxy.ts next.config.ts package.json pnpm-lock.yaml tailwind.config.ts postcss.config.mjs instrumentation.ts instrumentation-client.ts sentry.client.config.ts sentry.server.config.ts sentry.edge.config.ts vercel.json",
   "crons": [
     { "path": "/api/cron/unified", "schedule": "0 2 * * *" }
   ]
