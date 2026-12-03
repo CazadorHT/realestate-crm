@@ -128,24 +128,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   const projectSlug = cleanPathSegment(options?.projectSlug);
   const oldProjectSlug = cleanPathSegment(options?.oldProjectSlug);
 
-  // In production, coalesce rapid bursts of hub-path purges (e.g. bulk imports/edits) within 30s
-  // while ALWAYS immediately purging the specific property/project slug paths below.
-  let includeSharedHubPaths = true;
-  if (process.env.NODE_ENV === "production" && !options?.purgeAll && redis) {
-    try {
-      const lockAcquired = await redis.set("vcc_bulk_hub_revalidate_lock_v1", "1", {
-        nx: true,
-        ex: 30,
-      });
-      if (!lockAcquired) {
-        includeSharedHubPaths = false;
-      }
-    } catch {
-      // Fail-open: purge hubs if Redis is unavailable
-    }
-  }
-
-  const paths: string[] = includeSharedHubPaths ? [...PROPERTY_PUBLIC_PATHS] : [];
+  const paths: string[] = [...PROPERTY_PUBLIC_PATHS];
 
   if (slug) {
     paths.push(
