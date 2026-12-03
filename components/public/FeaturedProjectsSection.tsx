@@ -233,10 +233,10 @@ export function FeaturedProjectsSection({
               const { cleanTh, cleanEn } = parseBilingualProjectName(rawTh, rawEn);
 
               const nameText = language === "th"
-                ? (cleanTh || cleanEn)
+                ? (cleanEn || cleanTh)
                 : (proj.name[language as keyof typeof proj.name] || cleanEn || cleanTh);
 
-              const hasEnglishLine = language === "th" && cleanEn && cleanEn.trim() !== (cleanTh || "").trim();
+              const hasThaiLine = language === "th" && cleanTh && cleanTh.trim() !== (cleanEn || "").trim();
 
               const hasSale = proj.priceMin != null;
               const hasRent = proj.rentalMin != null;
@@ -325,9 +325,9 @@ export function FeaturedProjectsSection({
                         <h3 className="font-extrabold text-slate-800 text-base group-hover:text-blue-600 transition-colors line-clamp-1 leading-snug">
                           {nameText}
                         </h3>
-                        {hasEnglishLine && (
+                        {hasThaiLine && (
                           <p className="text-xs text-slate-600 font-medium line-clamp-1 mt-0.5">
-                            {cleanEn}
+                            {cleanTh}
                           </p>
                         )}
                         {proj.developer && (

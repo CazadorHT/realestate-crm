@@ -1103,11 +1103,12 @@ export function ProjectsHubClient({
           >
             <AnimatePresence mode="popLayout">
               {filteredAndSortedProjects.map((project) => {
-                const { cleanTh, cleanEn, hasEnglishLine } = parseBilingualProjectName(
+                const { cleanTh, cleanEn } = parseBilingualProjectName(
                   project.name?.th,
                   project.name?.en
                 );
-                const nameText = language === "th" ? (cleanTh || cleanEn) : (cleanEn || cleanTh);
+                const nameText = cleanEn || cleanTh;
+                const hasThaiLine = language === "th" && cleanTh && cleanTh.trim() !== (cleanEn || "").trim();
                 const hasSale = project.priceMin != null;
                 const hasRent = project.rentalMin != null;
                 
@@ -1185,9 +1186,9 @@ export function ProjectsHubClient({
                           <h3 className="text-base font-bold text-slate-900 line-clamp-1 group-hover:text-blue-600 transition-colors">
                             {nameText}
                           </h3>
-                          {language === "th" && hasEnglishLine && cleanEn && (
+                          {hasThaiLine && (
                             <p className="text-xs text-slate-600 font-medium line-clamp-1 mt-0.5">
-                              {cleanEn}
+                              {cleanTh}
                             </p>
                           )}
                         </div>

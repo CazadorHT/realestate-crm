@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
   try {
     const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
     const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
-    const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") || 250), 300);
+    const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") || 500), 1000);
     const cacheKey = `vcc_ext_active_props_v5:${limit}`;
     const ifNoneMatch = (req.headers.get("if-none-match") || "").trim();
 

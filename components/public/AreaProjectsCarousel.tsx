@@ -254,12 +254,10 @@ export function AreaProjectsCarousel({
           const rawEn = typeof proj.name === "object" ? proj.name.en : undefined;
           const { cleanTh, cleanEn } = parseBilingualProjectName(rawTh, rawEn);
 
-          // กฎ: แต่ชื่อโครงการ หากนอกเหนือจาก th ให้ใช้ eng กับภาษาอื่นหมด
-          const displayProjectName = language === "th"
-            ? (cleanTh || cleanEn)
-            : (cleanEn || cleanTh);
+          // แสดงชื่อภาษาอังกฤษเป็นตัวเด่น และภาษาไทยเป็นบรรทัดรองเมื่อดูภาษาไทย
+          const displayProjectName = cleanEn || cleanTh;
 
-          const hasEnglishLine = language === "th" && cleanEn && cleanEn.trim() !== (cleanTh || "").trim();
+          const hasThaiLine = language === "th" && cleanTh && cleanTh.trim() !== (cleanEn || "").trim();
 
           return (
             <Link
@@ -290,15 +288,15 @@ export function AreaProjectsCarousel({
               {/* Project Details */}
               <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between text-left space-y-2">
                 <div>
-                  {/* Line 1: Primary Project Name (สำหรับภาษาอื่นใช้ eng ทั้งหมด) */}
+                  {/* Line 1: Primary Project Name (EN ตัวเด่น) */}
                   <h3 className="font-extrabold text-slate-800 text-sm group-hover:text-indigo-600 transition-colors line-clamp-1 leading-snug">
                     {displayProjectName}
                   </h3>
 
-                  {/* Line 2 (เฉพาะภาษาไทยเท่านั้น ที่มี ภาษา eng อยู่อีกบรรทัดด้วย) */}
-                  {hasEnglishLine && (
+                  {/* Line 2 (เฉพาะภาษาไทย แสดงชื่อภาษาไทยเป็นบรรทัดรอง) */}
+                  {hasThaiLine && (
                     <p className="text-xs text-slate-600 font-medium line-clamp-1 mt-0.5">
-                      {cleanEn}
+                      {cleanTh}
                     </p>
                   )}
 
