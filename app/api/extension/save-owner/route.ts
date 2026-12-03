@@ -148,15 +148,17 @@ export async function POST(req: NextRequest) {
         ? prevNotes
         : [summaryLine, prevNotes].filter(Boolean).join("\n");
 
-      const prevOther = typeof prevSocial.other_contact === "string" ? prevSocial.other_contact.trim() : "";
-      const nextOther = prevOther.includes(`[${refCode}]`)
-        ? prevOther
-        : [summaryLine, prevOther].filter(Boolean).join(" | ").slice(0, 600);
+      const rawPrevOther = typeof prevSocial.other_contact === "string" ? prevSocial.other_contact.trim() : "";
+      const prevOtherDecrypted = rawPrevOther ? (decrypt(rawPrevOther) || rawPrevOther) : "";
+      const nextOtherPlain = prevOtherDecrypted.includes(`[${refCode}]`)
+        ? prevOtherDecrypted
+        : [summaryLine, prevOtherDecrypted].filter(Boolean).join(" | ").slice(0, 600);
+      const nextOtherEncrypted = nextOtherPlain ? (encrypt(nextOtherPlain) || nextOtherPlain) : null;
 
       const nextSocialLinks = {
         ...prevSocial,
         facebook_url: (prevSocial.facebook_url as string | undefined) || facebookUrl || null,
-        other_contact: nextOther,
+        other_contact: nextOtherEncrypted,
         quick_listings: nextList,
         notes: nextNotes,
         last_wa_ref: refCode,
@@ -200,7 +202,7 @@ export async function POST(req: NextRequest) {
     // Create new OWNER record in identities_v3
     const newSocialLinks: any = {
       facebook_url: facebookUrl || null,
-      other_contact: summaryLine,
+      other_contact: encrypt(summaryLine) || summaryLine,
       owner_type: "INDIVIDUAL",
       source: `extension_${channel}`,
       quick_listings: [newEntry],
