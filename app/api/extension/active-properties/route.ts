@@ -19,7 +19,7 @@ function computePropertiesEtag(properties: Array<{ id?: string; updatedAt?: stri
   const latest = properties[0]?.updatedAt || "0";
   const firstId = properties[0]?.id || "none";
   const closedHead = closedIds[0] || "none";
-  return `"v4-${properties.length}-${closedIds.length}-${firstId.slice(0, 8)}-${closedHead.slice(0, 8)}-${latest.replace(/[^0-9]/g, "").slice(0, 14)}"`;
+  return `"v5-${properties.length}-${closedIds.length}-${firstId.slice(0, 8)}-${closedHead.slice(0, 8)}-${latest.replace(/[^0-9]/g, "").slice(0, 14)}"`;
 }
 
 function toSafeString(val: unknown): string {
@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
     const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
     const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
     const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") || 250), 300);
-    const cacheKey = `vcc_ext_active_props_v4:${limit}`;
+    const cacheKey = `vcc_ext_active_props_v5:${limit}`;
     const ifNoneMatch = (req.headers.get("if-none-match") || "").trim();
 
     // Serve from Upstash Redis cache (5-min TTL) to slash Supabase egress by >95%
@@ -432,7 +432,7 @@ export async function GET(req: NextRequest) {
           titleEn,
           titleCn: titleCn || undefined,
           projectName,
-          description: stripHtml(descRaw).slice(0, 500),
+          description: stripHtml(descRaw).slice(0, 3000),
           descriptionCn: descCn || undefined,
           listingType,
           propertyType,

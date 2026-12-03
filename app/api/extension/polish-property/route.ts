@@ -224,14 +224,22 @@ export async function POST(req: NextRequest) {
      สูตร: [Аренда/Продажа] [кондо/виллы/таунхауса] [Project Name] Бангкок, [BTS/ย่าน], [X сп. / X кв.м]
      ตัวอย่าง: "Аренда кондо Ideo Q Sukhumvit 36 Бангкок, BTS Thong Lo, 1 сп."
 3) เกลาโพสต์ประกาศตามโครงสร้างมาตรฐานของ VCC Asset (ตัดเบอร์โทรและ LINE ของเจ้าของออกทั้งหมด เพื่อนำไปลงเว็บและโซเชียลของเอเจนซี่):
+   - **กฎเหล็กห้ามตัดเงื่อนไขละเอียดอ่อน (โดยเฉพาะ ออฟฟิศ / สำนักงาน / โกดัง / พื้นที่เชิงพาณิชย์ / ทรัพย์ที่มีหลายเรทราคา):**
+     • ห้ามสรุปรวบจนรายละเอียดทางการเงินและเงื่อนไขสำคัญหายเด็ดขาด! ถ้าต้นฉบับมีข้อมูลต่อไปนี้ **ต้องคงไว้ให้ครบทุกข้อในส่วนที่ 3 (เงื่อนไขราคาและสัญญา)** ทั้งใน \`description_html\` และ \`social_post\`:
+       1. **โปรโมชั่น / ราคาพิเศษ** (เช่น โปรโมชั่น Early Bird, เรทเริ่มต้น xxx บาท/ตร.ม./เดือน, ฟรีค่าเช่า/ฟรีตกแต่ง) พร้อมเงื่อนไขที่ผูกกับโปรนั้นๆ (เช่น เงินประกัน 3 เดือน ล่วงหน้า 6 เดือน)
+       2. **ตัวอย่างการคำนวณพื้นที่และค่าเช่า** ถ้าต้นฉบับระบุไว้ (เช่น ตัวอย่างพื้นที่ 150 ตร.ม. ค่าเช่า 99,900 บาท/เดือน)
+       3. **แพ็กเกจค่าเช่า / ตารางราคาหลายระดับครบทุกแพ็กเกจ** (เช่น แพ็กเกจ 1 / 2 / 3 พร้อมเรทบาท/ตร.ม. และเงื่อนไขมัดจำ+ล่วงหน้าของแต่ละแพ็กเกจ แยกเป็น \`<ul><li>\` ชัดเจน ห้ามตัดทิ้งหรือรวมเป็นบรรทัดเดียว)
+       4. **สิ่งที่รวมในค่าเช่า / ไม่รวมในค่าเช่า** (เช่น ค่าตกแต่งสำนักงาน ค่าส่วนกลาง อินเทอร์เน็ต ค่าน้ำประปา ค่าไฟ ค่าที่จอดรถ ภาษีหัก ณ ที่จ่าย/VAT)
+       5. **เงื่อนไขเฉพาะและข้อจำกัดการใช้งาน** (เช่น ระยะเวลาสัญญา 1–3 ปี, ระบบแอร์ 24 ชม. เหมาะสำหรับทำงานล่วงเวลา/วันหยุด/Live Streaming, ปรับ Layout/กั้นห้องได้, จดทะเบียนบริษัทได้/ไม่ได้, รับต่างชาติ/สัตว์เลี้ยง/ห้ามสูบบุหรี่)
+     • **อิโมจิต้องตรงบริบทจริง** (เช่น แอร์ 24 ชม. ใช้ ❄️, อินเทอร์เน็ต/Wi-Fi ใช้ 🌐, ค่าเช่ารวม/แพ็กเกจ ใช้ 💵 หรือ 📋 — ห้ามใส่อิโมจิ 🏊 สระว่ายน้ำ กับแอร์หรือออฟฟิศเด็ดขาด)
    - ส่วนที่ 2: พาดหัวหลักและสรุปจุดเด่นทำเล **ต้องแยกบรรทัดชัดเจนห้ามต่อท้ายในบรรทัดเดียวกันเด็ดขาด**:
      • บรรทัดที่ 1 (ใน <h2>): เฉพาะประเภทธุรกรรม + ชื่อโครงการ (ใส่ทั้งชื่ออังกฤษและชื่อไทยเพื่อเก็บ SEO คีย์เวิร์ดครบ 2 ภาษา) เช่น <h2>FOR RENT | ให้เช่า คอนโด Metro Sky Wutthakat (เมโทร สกาย วุฒากาศ)</h2> (หรือ FOR SALE | ขาย ... / FOR SALE & RENT | ขายและให้เช่า ...)
      • บรรทัดที่ 2 (ขึ้นบรรทัดใหม่ใน <p> แยกต่างหาก): <p><strong>✅ Prime [ย่าน] Location</strong></p>
      • บรรทัดที่ 3 (ใน <p>): ประโยคสรุปจุดเด่นทำเลและห้อง 1-2 บรรทัด
-   - ส่วนที่ 3: เงื่อนไขราคาและสัญญา (🏷️ ราคาขาย, 💵 ค่าเช่า, 🔒 มัดจำ+ล่วงหน้า, ✨ สถานะห้อง)
-   - ส่วนที่ 4: ข้อมูลพื้นฐานของทรัพย์ (📏 ขนาด ตร.ม./ตร.ว., อาคาร, ชั้น, ทิศ/วิว, 🛋️ รูปแบบห้อง)
-   - ส่วนที่ 5: จุดเด่นการตกแต่ง เครื่องใช้ไฟฟ้า และเฟอร์นิเจอร์ในห้อง (✨ 📺 🛏️)
-   - ส่วนที่ 6: ส่วนกลางโครงการ ความปลอดภัย และสถานที่ใกล้เคียง (🏊 🛡️ 📍)
+   - ส่วนที่ 3: เงื่อนไขราคาและสัญญา (🏷️ ราคาขาย, 💵 ค่าเช่า/เรทต่อ ตร.ม., 🔥 โปรโมชั่นพิเศษ, 📦 แพ็กเกจค่าเช่าทั้งหมดถ้ามี, 🔒 มัดจำ+ล่วงหน้าของแต่ละเงื่อนไข, 📄 ระยะเวลาสัญญา, ✅ สิ่งที่รวมในค่าเช่า, ✨ สถานะห้อง)
+   - ส่วนที่ 4: ข้อมูลพื้นฐานของทรัพย์ (📏 ขนาด ตร.ม./ตร.ว. หรือช่วงขนาด เช่น 63–900 ตร.ม., 🏢 อาคาร, ชั้น, ทิศ/วิว, 🛋️ รูปแบบห้อง/สภาพส่งมอบ)
+   - ส่วนที่ 5: จุดเด่นการตกแต่ง เครื่องใช้ไฟฟ้า ระบบอาคาร (เช่น ❄️ แอร์ 24 ชม.) และเฟอร์นิเจอร์/สิทธิประโยชน์ในพื้นที่ (✨ 📺 🛋️)
+   - ส่วนที่ 6: ส่วนกลางโครงการ ความปลอดภัย และสถานที่ใกล้เคียง (เลือกอิโมจิให้ตรงประเภททรัพย์ เช่น 🏢 ❄️ 🌐 🛡️ 📍 หรือ 🏊 สำหรับคอนโด/บ้านที่มีสระว่ายน้ำ)
    - ส่วนที่ 7: Call to Action & แฮชแท็ก (#ชื่อโครงการ #ทำเล #ประเภททรัพย์) โดยเว้นช่องติดต่อเป็น [ติดต่อ VCC Asset] (ห้ามใส่เบอร์/LINE เจ้าของ)
 
 ข้อความประกาศต้นฉบับจากเจ้าของ:
@@ -392,17 +400,188 @@ ${rawText}
 
     const rawDescHtml = typeof parsed.description_html === "string" ? parsed.description_html : "";
     // Defensive HTML formatting: never allow "✅ Prime ..." to be merged on the same line inside <h2>
-    const formattedDescHtml = rawDescHtml.replace(
-      /(<h[1-3][^>]*>)([\s\S]*?)\s*((?:✅|📍|✨)\s*Prime[\s\S]*?)(<\/h[1-3]>)/gi,
-      (_, openTag: string, headline: string, primePart: string, closeTag: string) =>
-        `${openTag}${headline.trim()}${closeTag}\n<p><strong>${primePart.trim()}</strong></p>`,
-    );
+    // and fix context-wrong emojis (e.g. swimming pool emoji before air-conditioning)
+    let formattedDescHtml = rawDescHtml
+      .replace(
+        /(<h[1-3][^>]*>)([\s\S]*?)\s*((?:✅|📍|✨)\s*Prime[\s\S]*?)(<\/h[1-3]>)/gi,
+        (_, openTag: string, headline: string, primePart: string, closeTag: string) =>
+          `${openTag}${headline.trim()}${closeTag}\n<p><strong>${primePart.trim()}</strong></p>`,
+      )
+      .replace(/🏊\s*(แอร์|ระบบปรับอากาศ)/g, "❄️ $1");
 
     const rawSocialPost = typeof parsed.social_post === "string" ? parsed.social_post : "";
-    const formattedSocialPost = rawSocialPost.replace(
-      /(FOR\s+(?:RENT|SALE(?:\s*&\s*RENT)?)\s*\|[^\n]+?)\s+((?:✅|📍|✨)\s*Prime)/gi,
-      "$1\n$2",
-    );
+    let formattedSocialPost = rawSocialPost
+      .replace(
+        /(FOR\s+(?:RENT|SALE(?:\s*&\s*RENT)?)\s*\|[^\n]+?)\s+((?:✅|📍|✨)\s*Prime)/gi,
+        "$1\n$2",
+      )
+      .replace(/🏊\s*(แอร์|ระบบปรับอากาศ)/g, "❄️ $1");
+
+    // Deterministic safety net: if rawText contains sensitive commercial/office pricing terms
+    // (Early Bird / price per sqm / multi-tier packages / what's included in rent / advance payment)
+    // and the AI omitted any of them, preserve them automatically without duplicating.
+    const rawLines = rawText
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const isContactOrSpamLine = (line: string) =>
+      /(?:โทร|tel\.?|call|line\s*id|@[\w.-]+|whatsapp|wechat|inbox|ทักแชท|ติดต่อ|0\d{1,2}[-\s]?\d{3}[-\s]?\d{3,4}|https?:\/\/)/i.test(
+        line,
+      );
+    const stripLeadingDecor = (line: string) =>
+      line.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D•\-*▪︎▶►]+\s*/u, "").trim();
+
+    const sensitiveBlocks: Array<{ text: string; mustMatchTokens: string[] }> = [];
+    let inPackageBlock = false;
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i] ?? "";
+      if (!line || isContactOrSpamLine(line)) {
+        inPackageBlock = false;
+        continue;
+      }
+      const clean = stripLeadingDecor(line);
+      if (!clean) continue;
+
+      const isPackageHeader =
+        /(?:แพ็กเกจ|แพคเกจ|package|option|tier|plan|แบบที่|ทางเลือก(?:ที่)?|ตัวเลือก(?:ที่)?)\s*(?:ค่าเช่า|มาตรฐาน|\d+|[A-C]\b)/i.test(
+          clean,
+        );
+      if (isPackageHeader) {
+        inPackageBlock = true;
+        const pkgLines = [clean];
+        // Collect indented/bullet sub-lines belonging to this package (rate + deposit/advance)
+        let j = i + 1;
+        while (j < rawLines.length) {
+          const nextLine = rawLines[j] ?? "";
+          if (!nextLine || isContactOrSpamLine(nextLine)) break;
+          const nextClean = stripLeadingDecor(nextLine);
+          if (
+            /(?:แพ็กเกจ|แพคเกจ|package|option|tier|plan|แบบที่|ทางเลือก(?:ที่)?|ตัวเลือก(?:ที่)?)\s*(?:\d+|[A-C]\b)/i.test(
+              nextClean,
+            )
+          ) {
+            break;
+          }
+          if (
+            /(?:บาท\s*\/\s*ตร\.?\s*ม\.?|บาท\s*\/\s*เดือน|เงินประกัน|ประกัน|มัดจำ|ล่วงหน้า|สัญญา|THB|deposit|advance|month)/i.test(
+              nextClean,
+            ) &&
+            nextClean.length <= 110
+          ) {
+            pkgLines.push(nextClean);
+            j++;
+          } else {
+            break;
+          }
+        }
+        i = j - 1;
+        const combined = pkgLines.join(" — ");
+        const nums = combined.match(/\d{3,}/g) ?? [];
+        sensitiveBlocks.push({
+          text: combined,
+          mustMatchTokens: nums.length > 0 ? nums : [clean.slice(0, 14)],
+        });
+        continue;
+      }
+
+      if (inPackageBlock && !/(?:บาท\s*\/\s*ตร\.?\s*ม\.?|เงินประกัน|ประกัน|มัดจำ|ล่วงหน้า)/i.test(clean)) {
+        inPackageBlock = false;
+      }
+
+      // Collect multi-line "รายการที่รวมในค่าเช่า" or "ที่จอดรถ" blocks with their sub-bullets
+      const isIncludedHeader = /^(?:รายการที่รวมในค่าเช่า|สิ่งที่รวมในค่าเช่า|ค่าเช่ารวม(?:อะไรบ้าง)?)\s*:?$/i.test(
+        clean,
+      );
+      if (isIncludedHeader) {
+        const incItems: string[] = [];
+        let j = i + 1;
+        while (j < rawLines.length && incItems.length < 8) {
+          const nextLine = rawLines[j] ?? "";
+          if (!nextLine || isContactOrSpamLine(nextLine)) break;
+          if (/^[✓✔•\-*▪︎✅]/.test(nextLine)) {
+            incItems.push(stripLeadingDecor(nextLine));
+            j++;
+          } else {
+            break;
+          }
+        }
+        if (incItems.length > 0) {
+          i = j - 1;
+          sensitiveBlocks.push({
+            text: `รวมในค่าเช่า: ${incItems.join(", ")}`,
+            mustMatchTokens: [incItems[0]!.slice(0, 10)],
+          });
+          continue;
+        }
+      }
+
+      const isPromoOrRate =
+        /(?:โปรโมชั่น|โปรฯ|โปรพิเศษ|Early\s*Bird|ราคาพิเศษ|บาท\s*\/\s*ตร\.?\s*ม\.?|THB\s*\/\s*sq\.?\s*m\.?|ตัวอย่างพื้นที่|ค่าเช่ารวม|ราคารวม|รวมค่าส่วนกลาง|ฟรีค่าส่วนกลาง|ไม่รวมค่าไฟ|ไม่รวมค่าน้ำ|ค่าไฟ(?:ฟ้า)?\s*:?\s*\d|ค่าน้ำ(?:ประปา)?\s*:?\s*\d|รถยนต์\s*:?\s*[\d,]+\s*บาท|รถจักรยานยนต์\s*:?\s*[\d,]+\s*บาท|Visitor\s*Parking|ไม่รวม\s*VAT|รวม\s*VAT|ภาษีมูลค่าเพิ่ม|หัก\s*ณ\s*ที่จ่าย)/i.test(
+          clean,
+        );
+      const isDepositAdvance =
+        /(?:เงินประกัน|ประกัน|มัดจำ).*(?:ล่วงหน้า)|(?:ล่วงหน้า).*(?:เงินประกัน|ประกัน|มัดจำ)|(?:deposit).*(?:advance)/i.test(
+          clean,
+        );
+      const isSensitiveRestriction =
+        /(?:จดทะเบียนบริษัท|จดบริษัท|รับต่างชาติ|ไม่รับต่างชาติ|ไม่รับสัตว์เลี้ยง|ห้ามเลี้ยงสัตว์|ห้ามสูบบุหรี่|แอร์\s*24\s*ช|ปรับอากาศ.*24|ไลฟ์สด|live\s*stream)/i.test(
+          clean,
+        );
+
+      if ((isPromoOrRate || isDepositAdvance || isSensitiveRestriction) && clean.length <= 160) {
+        const nums = clean.match(/\d[\d,.]*/g) ?? [];
+        const keyToken = clean.match(
+          /(?:Early\s*Bird|ค่าเช่ารวม|ราคารวม|รวมค่า|ไม่รวมค่า|ค่าไฟ|ค่าน้ำ|รถยนต์|รถจักรยานยนต์|Visitor|ไม่รวม\s*VAT|VAT|ภาษีมูลค่าเพิ่ม|ตัวอย่างพื้นที่|โปรโมชั่น|จดทะเบียนบริษัท|จดบริษัท|แอร์\s*24|ไลฟ์สด|ห้ามสูบบุหรี่|ไม่รับสัตว์เลี้ยง|ห้ามเลี้ยงสัตว์)/i,
+        )?.[0];
+        const tokens = [...nums.slice(0, 2), ...(keyToken ? [keyToken] : [])];
+        if (tokens.length > 0) {
+          sensitiveBlocks.push({ text: clean, mustMatchTokens: tokens });
+        }
+      }
+    }
+
+    if (sensitiveBlocks.length > 0) {
+      const descPlain = formattedDescHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      const missingForHtml = sensitiveBlocks.filter(
+        (b) => !b.mustMatchTokens.every((tok) => descPlain.toLowerCase().includes(tok.toLowerCase())),
+      );
+      if (missingForHtml.length > 0) {
+        const escapeHtml = (s: string) =>
+          s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const extraHtmlBlock = `\n<p><strong>📌 รายละเอียดราคา แพ็กเกจ และเงื่อนไขเพิ่มเติม</strong></p>\n<ul>\n${missingForHtml
+          .map((b) => `<li>${escapeHtml(b.text)}</li>`)
+          .join("\n")}\n</ul>`;
+        // Insert right after the pricing/terms </ul> if found, otherwise append at end
+        const termsAnchor = formattedDescHtml.match(/(เงื่อนไขราคาและสัญญา[\s\S]*?<\/ul>)/i);
+        if (termsAnchor?.[0]) {
+          formattedDescHtml = formattedDescHtml.replace(
+            termsAnchor[0],
+            `${termsAnchor[0]}${extraHtmlBlock}`,
+          );
+        } else {
+          formattedDescHtml = `${formattedDescHtml}${extraHtmlBlock}`;
+        }
+      }
+
+      const missingForSocial = sensitiveBlocks.filter(
+        (b) =>
+          !b.mustMatchTokens.every((tok) =>
+            formattedSocialPost.toLowerCase().includes(tok.toLowerCase()),
+          ),
+      );
+      if (missingForSocial.length > 0) {
+        const extraSocialBlock = `\n\n📌 รายละเอียดราคา แพ็กเกจ และเงื่อนไขเพิ่มเติม\n${missingForSocial
+          .map((b) => `• ${b.text}`)
+          .join("\n")}`;
+        const ctaIdx = formattedSocialPost.search(/\n(?:#|\[ติดต่อ|📞|📲|สนใจติดต่อ)/);
+        if (ctaIdx > 0) {
+          formattedSocialPost = `${formattedSocialPost.slice(0, ctaIdx)}${extraSocialBlock}${formattedSocialPost.slice(ctaIdx)}`;
+        } else {
+          formattedSocialPost = `${formattedSocialPost}${extraSocialBlock}`;
+        }
+      }
+    }
 
     const draftId = randomUUID();
     const uploadedImagePaths = await uploadImagesToStorage(body.images ?? [], draftId);
