@@ -67,6 +67,20 @@ describe("Public Data - Popular Areas (เทสโหดๆ แบบไม่�
       expect(areas).toEqual(["Asoke", "Thonglor"]);
     });
 
+    it("should deduplicate area names (trim + case-insensitive) in admin mode", async () => {
+      mockSupabase.mockTableResult("popular_areas_v3", [
+        { name: { th: "แบริ่ง" }, province: "กรุงเทพมหานคร" },
+        { name: { th: " แบริ่ง " }, province: "สมุทรปราการ" },
+        { name: { th: "แบริ่ง" }, province: "สมุทรปราการ" },
+        { name: "Asoke", province: "กรุงเทพมหานคร" },
+        { name: "asoke ", province: "กรุงเทพมหานคร" },
+        { name: { th: "   " }, province: "กรุงเทพมหานคร" },
+      ]);
+
+      const areas = await getPopularAreasAction({ onlyActive: false, province: "กรุงเทพมหานคร" });
+      expect(areas).toEqual(["แบริ่ง", "Asoke"]);
+    });
+
     it("should aggregate popular areas with cover images in public mode", async () => {
       mockSupabase
         .mockTableResult("properties_core", [

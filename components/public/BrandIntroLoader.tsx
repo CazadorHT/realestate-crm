@@ -4,7 +4,14 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { m, AnimatePresence } from "framer-motion";
 
 const STORAGE_KEY = "vcc_brand_intro_seen";
+const PENDING_CLASS = "vcc-intro-pending";
 const INTRO_DURATION_MS = 1750; // Total duration before curtain begins opening
+
+function clearIntroPendingClass() {
+  if (typeof document !== "undefined") {
+    document.documentElement.classList.remove(PENDING_CLASS);
+  }
+}
 
 function isBotOrCrawler(): boolean {
   if (typeof window === "undefined" || !navigator) return false;
@@ -25,12 +32,14 @@ export function BrandIntroLoader() {
     } catch {
       // Ignore sessionStorage errors in private mode
     }
+    clearIntroPendingClass();
     setIsVisible(false);
   }, []);
 
   useEffect(() => {
     // 🛡️ S-Tier Bot & Crawler Bypass: Zero delay for Googlebot, Lighthouse, and Web Vitals
     if (isBotOrCrawler()) {
+      clearIntroPendingClass();
       return;
     }
 
@@ -46,6 +55,7 @@ export function BrandIntroLoader() {
     }
 
     if (hasSeen && !forceIntro) {
+      clearIntroPendingClass();
       return;
     }
 
@@ -69,6 +79,16 @@ export function BrandIntroLoader() {
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [handleDismiss]);
+
+  // Once the React curtain (z-index: 999999) is mounted and painted on top,
+  // remove the pre-hydration CSS cover (z-index: 999998) seamlessly with zero gap.
+  useEffect(() => {
+    if (!isVisible) return;
+    const rafId = window.requestAnimationFrame(() => {
+      clearIntroPendingClass();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isVisible]);
 
   return (
     <AnimatePresence>

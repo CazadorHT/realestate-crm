@@ -102,10 +102,19 @@ export function QuickInfoSection({
 
   const sortedFilteredAreas = React.useMemo(() => {
     const query = areaSearchQuery.trim().toLowerCase();
-    const list = !query
-      ? popularAreas || []
-      : (popularAreas || []).filter((a) => a.toLowerCase().includes(query));
-    return [...list].sort((a, b) => a.localeCompare(b, "th"));
+    const seen = new Set<string>();
+    const uniqueAreas: string[] = [];
+    for (const raw of popularAreas || []) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!query || key.includes(query)) {
+        uniqueAreas.push(trimmed);
+      }
+    }
+    return uniqueAreas.sort((a, b) => a.localeCompare(b, "th"));
   }, [popularAreas, areaSearchQuery]);
 
   React.useEffect(() => {
@@ -391,8 +400,8 @@ export function QuickInfoSection({
           />
         </div>
 
-        {/* province */}
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-6 md:col-span-2 lg:col-span-4">
+        {/* province & popular_area */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:col-span-2 lg:col-span-4">
           <FormField
             control={form.control}
             name="province"

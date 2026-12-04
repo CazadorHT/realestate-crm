@@ -49,6 +49,16 @@
     scrollbar-gutter: stable;
   }
 
+  /* Prevent first-paint flash on homepage before BrandIntroLoader hydrates */
+  html.vcc-intro-pending body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 999998;
+    background-color: #faf9f6;
+    pointer-events: all;
+  }
+
   body {
     @apply bg-background text-foreground overflow-x-hidden;
     scrollbar-gutter: stable;

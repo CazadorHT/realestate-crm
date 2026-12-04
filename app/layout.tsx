@@ -248,6 +248,13 @@ export default async function RootLayout({
   return (
     <html lang={lang} suppressHydrationWarning>
       <head>
+        {/* Prevent first-paint flash before BrandIntroLoader hydrates on homepage */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{if(!/^\\/(?:(?:en|zh|ru)\\/?)?$/i.test(location.pathname))return;var ua=navigator.userAgent||"";if(navigator.webdriver||/googlebot|bingbot|yandex|baiduspider|facebookexternalhit|twitterbot|rogerbot|linkedinbot|embedly|quora|showyoubot|outbrain|pinterest|slackbot|vkShare|W3C_Validator|whatsapp|lighthouse|chrome-lighthouse|screaming frog|headless|inspect|phantomjs|petalbot|bot|crawler|spider/i.test(ua))return;var q=new URLSearchParams(location.search);var force=q.get("intro")==="1"||q.get("preview_intro")==="1";var seen=false;try{seen=sessionStorage.getItem("vcc_brand_intro_seen")==="true";}catch(e){}if(!seen||force){document.documentElement.classList.add("vcc-intro-pending");setTimeout(function(){document.documentElement.classList.remove("vcc-intro-pending");},2500);}}catch(e){}})();`,
+          }}
+        />
+
         {/* Favicon & Touch Icon (Direct link tags to prevent Next.js IconMark RSC bundler bug) */}
         <link rel="icon" href={settings.favicon || "/favicon.png"} />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

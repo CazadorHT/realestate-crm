@@ -92,10 +92,27 @@ export const getPopularAreasAction = unstable_cache(
           }
         }
         const { data } = await query;
-        return (data || []).map((item: any) => {
-          if (typeof item.name === "string") return item.name;
-          return item.name?.th || item.name?.en || item.name?.default || "";
-        }).filter(Boolean);
+        const seen = new Set<string>();
+        const uniqueAreas: string[] = [];
+        for (const item of (data || []) as { name: unknown }[]) {
+          let rawName = "";
+          if (typeof item.name === "string") {
+            rawName = item.name;
+          } else if (item.name && typeof item.name === "object" && !Array.isArray(item.name)) {
+            const nameObj = item.name as Record<string, unknown>;
+            const candidate = nameObj.th ?? nameObj.en ?? nameObj.default;
+            if (typeof candidate === "string") {
+              rawName = candidate;
+            }
+          }
+          const trimmed = rawName.trim();
+          if (!trimmed) continue;
+          const key = trimmed.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          uniqueAreas.push(trimmed);
+        }
+        return uniqueAreas;
       }
 
       // 🚀 Public Mode: Full optimization for landing page via Views & Region Mapping
@@ -313,7 +330,7 @@ export const getPopularAreasAction = unstable_cache(
       return [];
     }
   },
-  ["popular-areas-cache-v15"],
+  ["popular-areas-cache-v16"],
   { revalidate: 31536000, tags: ["popular-areas", "public-data"] }
 );
 

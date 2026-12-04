@@ -248,7 +248,7 @@ export function Step1ProvinceSelector({
         disabled && "opacity-50 cursor-not-allowed"
       )}
     >
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-3 min-w-0 flex-1">
         <Flag className="h-5 w-5 text-slate-400 group-hover:text-slate-600 transition-colors shrink-0" />
         <span
           className={cn(
@@ -259,7 +259,7 @@ export function Step1ProvinceSelector({
           {currentDisplayName || (isEn ? "Select Province" : "เลือกจังหวัด")}
         </span>
         {value && selectedCount > 0 && (
-          <span className="hidden sm:inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+          <span className="hidden sm:inline-flex items-center shrink-0 whitespace-nowrap text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
             {selectedCount} {isEn ? "listings" : "ทรัพย์"}
           </span>
         )}
