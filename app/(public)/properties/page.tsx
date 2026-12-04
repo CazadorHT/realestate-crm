@@ -21,6 +21,7 @@ import { slimPropertyForCard } from "@/lib/utils/slim-property-card";
 
 
 export const revalidate = 31536000; // 1 year long-term cache (ISR with on-demand purge)
+const INITIAL_PROPERTIES_LIMIT = 24;
 
 function parseSearchParamsToOptions(searchParams: any): GetPropertiesOptions {
   const rawParams: Record<string, any> = {};
@@ -82,8 +83,12 @@ function parseSearchParamsToOptions(searchParams: any): GetPropertiesOptions {
     }
   });
 
+  if (rawParams["limit"] === undefined) {
+    rawParams["limit"] = INITIAL_PROPERTIES_LIMIT;
+  }
+
   const parsed = publicPropertyFilterSchema.safeParse(rawParams);
-  return parsed.success ? (parsed.data as GetPropertiesOptions) : { limit: 12 };
+  return parsed.success ? (parsed.data as GetPropertiesOptions) : { limit: INITIAL_PROPERTIES_LIMIT };
 }
 
 const STATION_SEO_MAP: Record<string, Record<string, string>> = {
@@ -161,7 +166,7 @@ export async function generateMetadata(props: {
   const searchParams = await props.searchParams;
   const options = parseSearchParamsToOptions(searchParams);
   
-  const initialData = await getPublicProperties({ limit: 12, ...options, includeFacets: true });
+  const initialData = await getPublicProperties({ ...options, limit: options.limit ?? INITIAL_PROPERTIES_LIMIT, includeFacets: true });
   const hasNoResults = initialData.properties.length === 0;
 
   let title = t("metadata.search_title");
@@ -279,7 +284,7 @@ export default async function PublicPropertiesPage(props: { searchParams: Promis
   const options = parseSearchParamsToOptions(searchParams);
   
   // ⚡ Prefetch initial data on the server
-  const initialData = await getPublicProperties({ limit: 12, ...options, includeFacets: true });
+  const initialData = await getPublicProperties({ ...options, limit: options.limit ?? INITIAL_PROPERTIES_LIMIT, includeFacets: true });
   
   const totalCount = initialData.facets?.availableListingTypes?.ALL || 0;
 
@@ -349,7 +354,11 @@ export default async function PublicPropertiesPage(props: { searchParams: Promis
         <ExploreMapBanner language={language} />
 
         <div id="properties-list-section" >
-          <PropertySearchPage initialProperties={initialData.properties.map(slimPropertyForCard)} initialFacets={initialData.facets} />
+          <PropertySearchPage
+            initialProperties={initialData.properties.map(slimPropertyForCard)}
+            initialFacets={initialData.facets}
+            initialDisplayCount={INITIAL_PROPERTIES_LIMIT}
+          />
         </div>
       </div>
     </>

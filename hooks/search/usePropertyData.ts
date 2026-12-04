@@ -18,7 +18,8 @@ export function usePropertyData(
   initialProperties?: ApiProperty[],
   initialFacets?: PropertyFacets | null,
   activeQueryString?: string,
-  skipRefetch: boolean = false
+  skipRefetch: boolean = false,
+  initialLimit: number = 12
 ) {
   const { t } = useLanguage();
   const searchParams = useSearchParams();
@@ -26,7 +27,7 @@ export function usePropertyData(
   const [facets, setFacets] = useState<PropertyFacets | null>(initialFacets || null);
   const [isLoading, setIsLoading] = useState(properties.length === 0);
   const [isRefetching, setIsRefetching] = useState(false);
-  const [limit, setLimit] = useState<number>(12);
+  const [limit, setLimit] = useState<number>(initialLimit);
   const [isFetchingMore, setIsFetchingMore] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -39,14 +40,14 @@ export function usePropertyData(
   useEffect(() => {
     if (prevQueryRef.current !== effectiveQuery) {
       prevQueryRef.current = effectiveQuery;
-      if (limit !== 12) {
-        // Reset limit first and let the next render fetch cleanly with limit=12 (prevents double fetch)
-        setLimit(12);
+      if (limit !== initialLimit) {
+        // Reset limit first and let the next render fetch cleanly with initialLimit (prevents double fetch)
+        setLimit(initialLimit);
         return;
       }
     }
 
-    if (isFirstLoadRef.current && initialProperties && initialProperties.length > 0 && limit === 12) {
+    if (isFirstLoadRef.current && initialProperties && initialProperties.length > 0 && limit === initialLimit) {
       isFirstLoadRef.current = false;
       return;
     }
@@ -76,7 +77,7 @@ export function usePropertyData(
       try {
         if (isFirstLoadRef.current && properties.length === 0) {
           setIsLoading(true);
-        } else if (limit > 12 && properties.length > 0) {
+        } else if (limit > initialLimit && properties.length > 0) {
           setIsFetchingMore(true);
         } else {
           setIsRefetching(true);

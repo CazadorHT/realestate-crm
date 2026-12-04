@@ -38,6 +38,7 @@ interface PropertySearchPageProps {
   initialTransitStation?: string;
   basePath?: string;
   defaultFilters?: DefaultPropertyFilters;
+  initialDisplayCount?: number;
 }
 
 /**
@@ -67,6 +68,7 @@ function PropertySearchPageInner({
   initialTransitStation = "",
   basePath,
   defaultFilters,
+  initialDisplayCount,
 }: PropertySearchPageProps) {
   const { t, language, langPrefix } = useLanguage();
   const router = useRouter();
@@ -147,12 +149,17 @@ function PropertySearchPageInner({
     isLoading: isMapPinsLoading,
   } = useMapPins(true, null, freshPropertyIds);
 
+  // 3. Dynamic Cumulative Loading Logic (Diamond Tier)
+  const ITEMS_PER_PAGE = 12;
+  const INITIAL_DISPLAY_COUNT = initialDisplayCount ?? ITEMS_PER_PAGE;
+
   // 1b. Data Access Layer for Standard Paginated Cards (fallback only before mapPins loads in RAM)
   const { properties, facets: serverFacets, isLoading, isRefetching, isFetchingMore, loadMoreProperties } = usePropertyData(
     initialProperties,
     initialFacets,
     filters.queryString,
-    mapPins.length > 0
+    mapPins.length > 0,
+    INITIAL_DISPLAY_COUNT
   );
 
   // Full inventory for filtering & facets: prefer full inventory from mapPins if loaded, fallback to properties
@@ -188,10 +195,9 @@ function PropertySearchPageInner({
   const [searchAsMove, setSearchAsMove] = useState<boolean>(true);
   const [boundsPins, setBoundsPins] = useState<SlimMapPin[]>([]);
 
-  // 3. Dynamic Cumulative Loading Logic (Diamond Tier)
-  const ITEMS_PER_PAGE = 12;
-  const [displayCount, setDisplayCount] = useState(ITEMS_PER_PAGE);
-  const [splitDisplayCount, setSplitDisplayCount] = useState(ITEMS_PER_PAGE);
+  // 3. Dynamic Cumulative Loading State
+  const [displayCount, setDisplayCount] = useState(INITIAL_DISPLAY_COUNT);
+  const [splitDisplayCount, setSplitDisplayCount] = useState(INITIAL_DISPLAY_COUNT);
 
   // 🛡️ Industry-Standard Entity Store: Persistent lookup of rich property records (Separation of Index vs Entity)
   const propertyEntitiesRef = useRef<Map<string, ApiProperty>>(new Map());
@@ -554,7 +560,7 @@ function PropertySearchPageInner({
       prevFilterFingerprintRef.current = filterFingerprint;
       try {
         const saved = Number(sessionStorage.getItem(storageKey) || "0");
-        if (saved > ITEMS_PER_PAGE && Number.isFinite(saved)) {
+        if (saved > INITIAL_DISPLAY_COUNT && Number.isFinite(saved)) {
           const clamped = Math.min(saved, 120);
           setDisplayCount(clamped);
           setSplitDisplayCount(clamped);
@@ -570,19 +576,19 @@ function PropertySearchPageInner({
 
     if (prevFilterFingerprintRef.current !== filterFingerprint) {
       prevFilterFingerprintRef.current = filterFingerprint;
-      setDisplayCount(ITEMS_PER_PAGE);
-      setSplitDisplayCount(ITEMS_PER_PAGE);
+      setDisplayCount(INITIAL_DISPLAY_COUNT);
+      setSplitDisplayCount(INITIAL_DISPLAY_COUNT);
       try {
         sessionStorage.removeItem(storageKey);
       } catch {
         // Ignore
       }
     }
-  }, [filterFingerprint, storageKey]);
+  }, [filterFingerprint, storageKey, INITIAL_DISPLAY_COUNT]);
 
   // Persist displayCount whenever user clicks "Load More" so refresh / back keeps loaded cards
   useEffect(() => {
-    if (displayCount > ITEMS_PER_PAGE) {
+    if (displayCount > INITIAL_DISPLAY_COUNT) {
       try {
         sessionStorage.setItem(storageKey, String(displayCount));
       } catch {
