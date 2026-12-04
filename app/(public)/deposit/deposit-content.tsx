@@ -80,7 +80,7 @@ const faqData: Record<string, { q: string; a: string }[]> = {
 
 export async function DepositPageContent({ locale }: { locale: string }) {
   const { language } = await getServerTranslations(normalizeLocale(locale));
-  const settings = await getSiteSettings();
+  const settings = await getSiteSettings({ publicOnly: true });
 
   const siteName = settings.site_name || siteConfig.name;
   const companyName = settings.company_name || siteConfig.company;

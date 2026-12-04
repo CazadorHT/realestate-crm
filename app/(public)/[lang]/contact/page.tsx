@@ -33,7 +33,7 @@ export default async function MultilingualContactPage(props: {
 }) {
   const { lang } = await props.params;
   if (!VALID_FOREIGN_LANGS.includes(lang?.toLowerCase())) notFound();
-  const settings = await getSiteSettings();
+  const settings = await getSiteSettings({ publicOnly: true });
   const googleMapsUrl = settings.google_maps_url || siteConfig.googleMapsUrl;
   return <ContactPageClient googleMapsUrl={googleMapsUrl} />;
 }

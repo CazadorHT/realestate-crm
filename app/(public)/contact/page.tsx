@@ -19,7 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ContactPage() {
-  const settings = await getSiteSettings();
+  const settings = await getSiteSettings({ publicOnly: true });
   const googleMapsUrl = settings.google_maps_url || siteConfig.googleMapsUrl;
   return <ContactPageClient googleMapsUrl={googleMapsUrl} />;
 }

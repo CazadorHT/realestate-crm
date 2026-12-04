@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback, useRef } from "react";
+import { Suspense, useEffect, useState, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Map as MapIcon } from "lucide-react";
@@ -47,7 +47,21 @@ interface PropertySearchPageProps {
  * - Integrated Analytics Layer
  * - Zero-Egress Interactive Price Map (Grid | Split 50:50 | Full Map)
  */
-export function PropertySearchPage({
+export function PropertySearchPage(props: PropertySearchPageProps) {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-screen-2xl mx-auto px-5 md:px-6 lg:px-8 py-8">
+          <PropertyGridSkeleton />
+        </div>
+      }
+    >
+      <PropertySearchPageInner {...props} />
+    </Suspense>
+  );
+}
+
+function PropertySearchPageInner({
   initialProperties,
   initialFacets,
   initialTransitStation = "",

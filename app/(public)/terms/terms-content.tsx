@@ -17,7 +17,7 @@ export const revalidate = 31536000; // 1 year long-term cache (ISR with on-deman
 export async function buildTermsMetadata(explicitLocale: string): Promise<Metadata> {
   const { t, language } = await getServerTranslations(normalizeLocale(explicitLocale));
   const langPrefix = getLangPrefix(language);
-  const settings = await getSiteSettings();
+  const settings = await getSiteSettings({ publicOnly: true });
   // ✅ FORCE: Match Google Cloud Console App Name exactly
   const siteName = "VC Connect Asset Co., Ltd.";
 
@@ -35,7 +35,7 @@ export async function buildTermsMetadata(explicitLocale: string): Promise<Metada
 export async function TermsContent({ locale }: { locale: string }) {
   const { t, language } = await getServerTranslations(normalizeLocale(locale));
   const langPrefix = getLangPrefix(language);
-  const settings = await getSiteSettings();
+  const settings = await getSiteSettings({ publicOnly: true });
   
   // ✅ FORCE: Match Google Cloud Console App Name exactly
   const company_name = "VC Connect Asset Co., Ltd.";

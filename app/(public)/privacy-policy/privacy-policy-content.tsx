@@ -19,7 +19,7 @@ const PRODUCTION_URL = process.env.NEXT_PUBLIC_APP_URL || "https://vccasset.com"
 export async function buildPrivacyPolicyMetadata(explicitLocale: string): Promise<Metadata> {
   const { t, language } = await getServerTranslations(normalizeLocale(explicitLocale));
   const langPrefix = getLangPrefix(language);
-  const settings = await getSiteSettings();
+  const settings = await getSiteSettings({ publicOnly: true });
   // ✅ FORCE: Match Google Cloud Console App Name exactly
   const siteName = "VC Connect Asset Co., Ltd."; 
 
@@ -37,7 +37,7 @@ export async function buildPrivacyPolicyMetadata(explicitLocale: string): Promis
 export async function PrivacyPolicyContent({ locale }: { locale: string }) {
   const { t, language } = await getServerTranslations(normalizeLocale(locale));
   const langPrefix = getLangPrefix(language);
-  const settings = await getSiteSettings();
+  const settings = await getSiteSettings({ publicOnly: true });
 
   // ✅ FORCE: Match Google Cloud Console App Name exactly
   const company_name = "VC Connect Asset Co., Ltd.";

@@ -123,7 +123,7 @@ const getActiveLocations = unstable_cache(
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t, language } = await getServerTranslations("th");
-  const settings = await getSiteSettings();
+  const settings = await getSiteSettings({ publicOnly: true });
   const siteName = settings.site_name || siteConfig.name;
   const siteDesc = settings.site_description || t("metadata.default_description");
   const canonicalUrl = `${siteConfig.url}/`;
@@ -242,7 +242,7 @@ export default async function RootLayout({
 }>) {
   // Pure Static RootLayout (0 Dynamic Cookies) for 100% Cloudflare Edge Caching & Zero Fast Origin Egress
   const lang = "th";
-  const settings = await getSiteSettings();
+  const settings = await getSiteSettings({ publicOnly: true });
   const gtmId = settings.google_tag_manager_enabled ? settings.google_tag_manager_id : null;
 
   return (

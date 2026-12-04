@@ -329,22 +329,24 @@ const getCachedSiteSettingsInternal = (tenantId: string) =>
     }
   )();
 
-export async function getSiteSettings(options?: { bypassCache?: boolean }) {
+export async function getSiteSettings(options?: { bypassCache?: boolean; publicOnly?: boolean }) {
   let tenantId = "global";
-  try {
-    const { cookies } = await import("next/headers");
-    const cookieStore = await cookies();
-    const hasAuthCookie = cookieStore.getAll().some((c) => c.name.includes("-auth-token"));
-    
-    if (hasAuthCookie) {
-      const supabase = await createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user?.app_metadata?.tenant_id) {
-        tenantId = user.app_metadata.tenant_id;
+  if (!options?.publicOnly) {
+    try {
+      const { cookies } = await import("next/headers");
+      const cookieStore = await cookies();
+      const hasAuthCookie = cookieStore.getAll().some((c) => c.name.includes("-auth-token"));
+      
+      if (hasAuthCookie) {
+        const supabase = await createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user?.app_metadata?.tenant_id) {
+          tenantId = user.app_metadata.tenant_id;
+        }
       }
+    } catch (e) {
+      // Ignore error for public/anonymous access
     }
-  } catch (e) {
-    // Ignore error for public/anonymous access
   }
 
   if (options?.bypassCache) {
