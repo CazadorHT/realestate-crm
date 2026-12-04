@@ -1,0 +1,29 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import {
+  buildBlogPostMetadata,
+  BlogPostContent,
+} from "../../../blog/[slug]/blog-detail-content";
+
+export const revalidate = 31536000; // 1 year 100% On-Demand Static ISR
+export const dynamicParams = true;
+
+const VALID_FOREIGN_LANGS = ["en", "zh", "ru"];
+
+export async function generateMetadata(props: {
+  params: Promise<{ lang: string; slug: string }>;
+}): Promise<Metadata> {
+  const { lang, slug } = await props.params;
+  const normalizedLang = lang?.toLowerCase();
+  if (!VALID_FOREIGN_LANGS.includes(normalizedLang)) return {};
+  return buildBlogPostMetadata(slug, normalizedLang);
+}
+
+export default async function MultilingualBlogPostPage(props: {
+  params: Promise<{ lang: string; slug: string }>;
+}) {
+  const { lang, slug } = await props.params;
+  const normalizedLang = lang?.toLowerCase();
+  if (!VALID_FOREIGN_LANGS.includes(normalizedLang)) notFound();
+  return <BlogPostContent slug={slug} explicitLocale={normalizedLang} />;
+}
