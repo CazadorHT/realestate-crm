@@ -285,34 +285,39 @@ export function PropertyPricingSection({
 
           return (
             <div className="w-full mt-2 pt-2.5 border-t border-slate-200/80 space-y-2 text-left">
-              {showMoveIn && (
-                <div className="rounded-lg bg-teal-50/70 border border-teal-200/70 px-3 py-2 text-[11px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-teal-800 flex items-center gap-1">
-                      <Calculator className="w-3.5 h-3.5 shrink-0" />
+              {showMoveIn && (() => {
+                const minMo = Number((property as any).min_contract_months || 0);
+                const depositMonths = minMo > 0 && minMo <= 3 ? 1 : 2;
+                const totalMultiplier = depositMonths + 1;
+                return (
+                  <div className="rounded-lg bg-teal-50/70 border border-teal-200/70 px-3 py-2 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-teal-800 flex items-center gap-1">
+                        <Calculator className="w-3.5 h-3.5 shrink-0" />
+                        {isEn
+                          ? "Est. Move-in Cost"
+                          : isCn
+                            ? "预计入住费用"
+                            : isRu
+                              ? "При заселении"
+                              : "เตรียมเงินวันเข้าอยู่"}
+                      </span>
+                      <span className="font-extrabold text-teal-900">
+                        {formatPrice(rentVal * totalMultiplier)}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-teal-700/80 mt-0.5">
                       {isEn
-                        ? "Est. Move-in Cost"
+                        ? `1 mo advance + ${depositMonths} mo deposit`
                         : isCn
-                          ? "预计入住费用"
+                          ? `付一押${depositMonths === 1 ? "一" : "二"}（1个月预付 + ${depositMonths}个月押金）`
                           : isRu
-                            ? "При заселении"
-                            : "เตรียมเงินวันเข้าอยู่"}
-                    </span>
-                    <span className="font-extrabold text-teal-900">
-                      {formatPrice(rentVal * 3)}
-                    </span>
+                            ? `1 мес. аренды + ${depositMonths} мес. депозит`
+                            : `ล่วงหน้า 1 ด. + ประกัน ${depositMonths} ด.`}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-teal-700/80 mt-0.5">
-                    {isEn
-                      ? "1 mo advance + 2 mo deposit"
-                      : isCn
-                        ? "付一押二（1个月预付 + 2个月押金）"
-                        : isRu
-                          ? "1 мес. аренды + 2 мес. депозит"
-                          : "ล่วงหน้า 1 ด. + ประกัน 2 ด."}
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {showSaleCalc && (
                 <div className="rounded-lg bg-blue-50/70 border border-blue-200/70 px-3 py-2 text-[11px] space-y-1">
@@ -364,14 +369,17 @@ export function PropertyPricingSection({
           const isRu = language === "ru";
           const titleText =
             (isEn ? property.title_en : isCn ? property.title_cn : isRu ? property.title_ru : property.title) ||
+            (isEn || isCn || isRu ? property.title_en : null) ||
             property.title ||
             "Property";
+          const monthSuffix = isEn ? "/mo" : isCn ? "/月" : isRu ? "/мес" : "/ด.";
           const priceStr = property.rental_price
-            ? `${formatPrice(property.rental_price)}${isEn ? "/mo" : "/ด."}`
+            ? `${formatPrice(property.rental_price)}${monthSuffix}`
             : property.price
               ? formatPrice(property.price)
               : "";
-          const propUrl = `${siteConfig.url}/properties/${property.slug || property.id}`;
+          const localePrefix = isEn ? "/en" : isCn ? "/zh" : isRu ? "/ru" : "";
+          const propUrl = `${siteConfig.url}${localePrefix}/properties/${property.slug || property.id}`;
           const prefillMsg = isEn
             ? `Hi, I'm interested in "${titleText}" (${priceStr}). Is it still available? ${propUrl}`
             : isCn

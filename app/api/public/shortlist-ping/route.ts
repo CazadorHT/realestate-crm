@@ -11,8 +11,28 @@ const pingSchema = z.object({
 
 const BOT_UA_RE = /bot|crawler|spider|preview|facebookexternalhit|line-poker|whatsapp|telegrambot|slackbot/i;
 
+import { siteConfig } from "@/lib/site-config";
+
 function escapeHtml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function sanitizeInternalUrl(raw?: string): string {
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    const allowedOrigin = new URL(siteConfig.url).origin;
+    if (parsed.origin !== allowedOrigin && parsed.hostname !== "localhost") {
+      return "";
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -36,12 +56,12 @@ export async function POST(req: NextRequest) {
 
     if (redis) {
       try {
-        // Per-IP rate limit: max 5 shortlist pings / 10 min (prevents TG spam with random UUIDs)
-        if (ip !== "anon") {
-          const rlKey = `vcc_rl_shortlist_ping:${ip}`;
-          const hits = await redis.incr(rlKey);
-          if (hits === 1) await redis.expire(rlKey, 600);
-          if (hits > 5) return NextResponse.json({ ok: true, rateLimited: true });
+        // Per-IP rate limit (including "anon" bucket): max 5 shortlist pings / 10 min
+        const rlKey = `vcc_rl_shortlist_ping:${ip}`;
+        const hits = await redis.incr(rlKey);
+        if (hits === 1) await redis.expire(rlKey, 600);
+        if (hits > (ip === "anon" ? 3 : 5)) {
+          return NextResponse.json({ ok: true, rateLimited: true });
         }
 
         // Dedupe: max 1 TG alert per shortlist+visitor every 30 minutes
@@ -54,7 +74,7 @@ export async function POST(req: NextRequest) {
     }
 
     const safeTitle = title?.trim() || "Curated Shortlist";
-    const safeUrl = url && /^https?:\/\//i.test(url) ? url : "";
+    const safeUrl = sanitizeInternalUrl(url);
 
     await sendAdminNotification(
       `👀 <b>ลูกค้ากำลังเปิดดูลิงก์ Shortlist!</b>\n\n` +

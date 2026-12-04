@@ -238,6 +238,8 @@ export function SearchFilterBar({
       (bedrooms && bedrooms !== "ALL") ||
       (unitLayout && unitLayout !== "ALL") ||
       (maxContract && maxContract !== "ALL") ||
+      (maxTransitDist && maxTransitDist !== "ALL") ||
+      (minFloor && minFloor !== "ALL") ||
       keyword ||
       transitStation ||
       nearTrain ||
@@ -349,6 +351,8 @@ export function SearchFilterBar({
       (bedrooms && bedrooms !== "ALL") ||
       (unitLayout && unitLayout !== "ALL") ||
       (maxContract && maxContract !== "ALL") ||
+      (maxTransitDist && maxTransitDist !== "ALL") ||
+      (minFloor && minFloor !== "ALL") ||
       keyword ||
       transitStation ||
       nearTrain ||

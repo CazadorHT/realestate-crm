@@ -429,18 +429,29 @@ export function getNeighboringAreas(areaInput: string): string[] {
  * Check whether two area strings are an EXACT zone match or a NEARBY zone match.
  */
 export function compareAreas(areaA: string, areaB: string): "EXACT" | "NEARBY" | null {
-  const a = normalizeAreaCanonical(areaA).toLowerCase();
-  const b = normalizeAreaCanonical(areaB).toLowerCase();
-  if (!a || !b) return null;
-  if (a === b || a.includes(b) || b.includes(a)) return "EXACT";
+  const tokensA = areaA
+    .split(",")
+    .map((t) => normalizeAreaCanonical(t).toLowerCase())
+    .filter(Boolean);
+  const tokensB = areaB
+    .split(",")
+    .map((t) => normalizeAreaCanonical(t).toLowerCase())
+    .filter(Boolean);
+  if (tokensA.length === 0 || tokensB.length === 0) return null;
+
+  for (const a of tokensA) {
+    for (const b of tokensB) {
+      if (a === b || a.includes(b) || b.includes(a)) return "EXACT";
+    }
+  }
 
   const neighborsA = getNeighboringAreas(areaA).map((n) => n.toLowerCase());
-  if (neighborsA.some((n) => n === b || n.includes(b) || b.includes(n))) {
+  if (tokensB.some((b) => neighborsA.some((n) => n === b || n.includes(b) || b.includes(n)))) {
     return "NEARBY";
   }
 
   const neighborsB = getNeighboringAreas(areaB).map((n) => n.toLowerCase());
-  if (neighborsB.some((n) => n === a || n.includes(a) || a.includes(n))) {
+  if (tokensA.some((a) => neighborsB.some((n) => n === a || n.includes(a) || a.includes(n)))) {
     return "NEARBY";
   }
 

@@ -121,11 +121,16 @@ ${text.slice(0, 1000)}
         parsed.requestedLeaseMonths <= 36
           ? parsed.requestedLeaseMonths
           : null;
+      const noShortTerm =
+        /(?:ไม่รับ|ไม่เอา|ไม่เช่า|ห้าม|งด)[^\n]{0,12}(?:เช่าระยะสั้น|ระยะสั้น|สัญญาสั้น)|\bno\s*short[\s-]?term\b/i.test(
+          text,
+        );
       const requestedLeaseMonths = regexLease.requestedLeaseMonths ?? aiLeaseMonths;
       const wantShortTerm =
-        regexLease.wantShortTerm ||
-        Boolean(parsed.wantShortTerm) ||
-        (requestedLeaseMonths !== null && requestedLeaseMonths < 12);
+        !noShortTerm &&
+        (regexLease.wantShortTerm ||
+          Boolean(parsed.wantShortTerm) ||
+          (requestedLeaseMonths !== null && requestedLeaseMonths < 12));
       return {
         listingType: parsed.listingType === "SALE" ? "SALE" : "RENT",
         maxBudget: typeof parsed.maxBudget === "number" ? parsed.maxBudget : null,
@@ -391,7 +396,8 @@ export async function POST(req: NextRequest) {
             /(?:รับระยะสั้น|เช่าระยะสั้นได้|รับเช่าระยะสั้น|สัญญาระยะสั้น|short[\s-]?term\s*(?:ok|allowed|welcome|available|accepted)|flexible\s*lease|รายเดือน)/i.test(
               searchable,
             );
-          const propForbidsShortTerm = /(?:ไม่รับระยะสั้น|no\s*short[\s-]?term)/i.test(searchable);
+          const propForbidsShortTerm =
+            /(?:ไม่รับ(?:เช่า)?ระยะสั้น|ไม่รับสัญญาสั้น|ห้ามเช่าระยะสั้น|no\s*short[\s-]?term)/i.test(searchable);
 
           if (propForbidsShortTerm || !propAllowsShortTerm) {
             return null;

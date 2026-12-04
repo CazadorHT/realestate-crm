@@ -980,7 +980,8 @@ export function DesktopFilters({
 
         {/* Combined 1-slot Bedrooms + Unit Layout Trigger -> ResponsiveDialog with live counts */}
         {(() => {
-          const langKey = language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
+          const isCnLang = language === "cn" || language === "zh";
+          const langKey = isCnLang ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
           const hasBed = bedrooms !== "ALL";
           const hasLayout = Boolean(unitLayout && unitLayout !== "ALL");
           const hasDist = Boolean(maxTransitDist && maxTransitDist !== "ALL");
@@ -989,26 +990,50 @@ export function DesktopFilters({
           const summaryParts: string[] = [];
           if (hasBed) {
             summaryParts.push(
-              language === "en" ? `${bedrooms} Bed` : language === "zh" ? `${bedrooms}卧` : `${bedrooms} นอน`,
+              language === "en"
+                ? `${bedrooms} Bed`
+                : isCnLang
+                  ? `${bedrooms}卧`
+                  : language === "ru"
+                    ? `${bedrooms} сп.`
+                    : `${bedrooms} นอน`,
             );
           }
           if (hasLayout) {
             summaryParts.push(unitLayoutLabel(unitLayout, langKey));
           }
           if (hasDist) {
-            summaryParts.push(language === "en" ? `≤${maxTransitDist}m` : `≤${maxTransitDist}ม.`);
+            summaryParts.push(
+              language === "en"
+                ? `≤${maxTransitDist}m`
+                : isCnLang
+                  ? `≤${maxTransitDist}米`
+                  : language === "ru"
+                    ? `≤${maxTransitDist}м`
+                    : `≤${maxTransitDist}ม.`,
+            );
           }
           if (hasFloor) {
-            summaryParts.push(language === "en" ? `Fl.${minFloor}+` : `ชั้น ${minFloor}+`);
+            summaryParts.push(
+              language === "en"
+                ? `Fl.${minFloor}+`
+                : isCnLang
+                  ? `${minFloor}层+`
+                  : language === "ru"
+                    ? `Эт.${minFloor}+`
+                    : `ชั้น ${minFloor}+`,
+            );
           }
           const triggerLabel =
             summaryParts.length > 0
               ? summaryParts.join(" • ")
               : language === "en"
                 ? "Rooms / Layout"
-                : language === "zh"
+                : isCnLang
                   ? "卧室 / 户型"
-                  : "ห้องนอน / รูปแบบ";
+                  : language === "ru"
+                    ? "Комнаты / Тип"
+                    : "ห้องนอน / รูปแบบ";
 
           return (
             <ResponsiveDialog

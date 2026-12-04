@@ -51,7 +51,11 @@ export function PropertyCardFooter({
     const areaLabel =
       language === "en"
         ? property.popular_area_en || property.popular_area || "this area"
-        : property.popular_area || "ย่านนี้";
+        : language === "cn"
+          ? (property as any).popular_area_cn || property.popular_area_en || "该区域"
+          : language === "ru"
+            ? (property as any).popular_area_ru || property.popular_area_en || "этого района"
+            : property.popular_area || "ย่านนี้";
     const scopeLabel = ins
       ? ins.scope === "project"
         ? language === "en"

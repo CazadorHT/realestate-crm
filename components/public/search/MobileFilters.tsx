@@ -1722,7 +1722,11 @@ export function MobileFilters({
                                         : "bg-white text-slate-700 border-slate-200",
                                   )}
                                 >
-                                  <span>{dist === "ALL" ? t("common.all") : `≤ ${dist}${language === "en" ? "m" : " ม."}`}</span>
+                                  <span>
+                                    {dist === "ALL"
+                                      ? t("common.all")
+                                      : `≤ ${dist}${language === "en" ? "m" : language === "cn" || language === "zh" ? "米" : language === "ru" ? "м" : " ม."}`}
+                                  </span>
                                   {dist !== "ALL" && (
                                     <span className={cn("text-[10px] font-bold px-1.5 py-0.5 rounded-full", isSelected ? "bg-white/20 text-white" : "bg-sky-50 text-sky-700")}>
                                       {count}
@@ -1766,7 +1770,17 @@ export function MobileFilters({
                                         : "bg-white text-slate-700 border-slate-200",
                                   )}
                                 >
-                                  <span>{fl === "ALL" ? t("common.all") : language === "en" ? `Fl.${fl}+` : `ชั้น ${fl}+`}</span>
+                                  <span>
+                                    {fl === "ALL"
+                                      ? t("common.all")
+                                      : language === "en"
+                                        ? `Fl.${fl}+`
+                                        : language === "cn" || language === "zh"
+                                          ? `${fl}层+`
+                                          : language === "ru"
+                                            ? `Эт.${fl}+`
+                                            : `ชั้น ${fl}+`}
+                                  </span>
                                   {fl !== "ALL" && (
                                     <span className={cn("text-[10px] font-bold px-1.5 py-0.5 rounded-full", isSelected ? "bg-white/20 text-white" : "bg-amber-50 text-amber-700")}>
                                       {count}
@@ -1921,14 +1935,30 @@ export function MobileFilters({
           )}
           {maxTransitDist && maxTransitDist !== "ALL" && setMaxTransitDist && (
             <MobileBadge
-              label={language === "en" ? `≤ ${maxTransitDist}m BTS/MRT` : `รถไฟฟ้า ≤ ${maxTransitDist} ม.`}
+              label={
+                language === "en"
+                  ? `≤ ${maxTransitDist}m BTS/MRT`
+                  : language === "cn" || language === "zh"
+                    ? `BTS/MRT ≤ ${maxTransitDist}米`
+                    : language === "ru"
+                      ? `BTS/MRT ≤ ${maxTransitDist}м`
+                      : `รถไฟฟ้า ≤ ${maxTransitDist} ม.`
+              }
               onClear={() => setMaxTransitDist("ALL")}
               variant="blue"
             />
           )}
           {minFloor && minFloor !== "ALL" && setMinFloor && (
             <MobileBadge
-              label={language === "en" ? `Floor ${minFloor}+` : `ชั้น ${minFloor}+`}
+              label={
+                language === "en"
+                  ? `Floor ${minFloor}+`
+                  : language === "cn" || language === "zh"
+                    ? `${minFloor}层+`
+                    : language === "ru"
+                      ? `Этаж ${minFloor}+`
+                      : `ชั้น ${minFloor}+`
+              }
               onClear={() => setMinFloor("ALL")}
               variant="slate"
             />

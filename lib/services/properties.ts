@@ -511,6 +511,7 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
           !options.isForeigner &&
           !options.companyRegistered &&
           !options.allowAirbnb &&
+          !options.maxContract &&
           !(options.unitLayout && options.unitLayout !== "ALL") &&
           !options.transitStation &&
           !options.q;

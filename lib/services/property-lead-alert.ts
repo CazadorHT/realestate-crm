@@ -116,18 +116,34 @@ function extractLeadCriteria(lead: Record<string, any>): ExtractedLeadCriteria {
   }
 
   // 2) Property Type
+  const VALID_PROP_TYPES = [
+    "CONDO",
+    "HOUSE",
+    "TOWNHOME",
+    "LAND",
+    "COMMERCIAL_BUILDING",
+    "WAREHOUSE",
+    "OFFICE_BUILDING",
+    "VILLA",
+    "POOL_VILLA",
+    "HOME_OFFICE",
+  ];
   let propertyType: PropertyType | null = null;
-  const utmPropType = String(utm.preferred_property_type || utm.target_property_type || "").toUpperCase();
-  if (
-    ["CONDO", "HOUSE", "TOWNHOME", "LAND", "COMMERCIAL_BUILDING", "WAREHOUSE", "OFFICE_BUILDING", "VILLA", "POOL_VILLA", "HOME_OFFICE"].includes(
-      utmPropType,
-    )
-  ) {
+  const firstPrefType =
+    Array.isArray(prefs.property_types) && prefs.property_types.length > 0
+      ? String(prefs.property_types[0] || "").toUpperCase()
+      : "";
+  const utmPropType = String(
+    utm.preferred_property_type || utm.target_property_type || firstPrefType || "",
+  ).toUpperCase();
+  if (VALID_PROP_TYPES.includes(utmPropType)) {
     propertyType = utmPropType as PropertyType;
   } else if (/พูลวิลล่า|pool\s*villa/i.test(rawText)) propertyType = "POOL_VILLA";
   else if (/โฮมออฟฟิศ|home\s*office/i.test(rawText)) propertyType = "HOME_OFFICE";
   else if (/ออฟฟิศ|สำนักงาน|\boffice\b/i.test(rawText)) propertyType = "OFFICE_BUILDING";
+  else if (/อาคารพาณิชย์|ตึกแถว|\bshophouse\b|\bcommercial\b/i.test(rawText)) propertyType = "COMMERCIAL_BUILDING";
   else if (/โกดัง|คลังสินค้า|\bwarehouse\b/i.test(rawText)) propertyType = "WAREHOUSE";
+  else if (/ที่ดิน|\bland\b/i.test(rawText)) propertyType = "LAND";
   else if (/ทาวน์โฮม|ทาวน์เฮาส์|\btownhome\b|\btownhouse\b/i.test(rawText)) propertyType = "TOWNHOME";
   else if (/บ้านเดี่ยว|บ้านเช่า|หาบ้าน|\bhouse\b/i.test(rawText)) propertyType = "HOUSE";
   else if (/วิลล่า|\bvilla\b/i.test(rawText)) propertyType = "VILLA";
@@ -182,9 +198,14 @@ function extractLeadCriteria(lead: Record<string, any>): ExtractedLeadCriteria {
       if (m >= 1 && m <= 36) requestedLeaseMonths = m;
     }
   }
+  const noShortTerm =
+    /(?:ไม่รับ|ไม่เอา|ไม่เช่า|ห้าม|งด)[^\n]{0,12}(?:เช่าระยะสั้น|ระยะสั้น|สัญญาสั้น)|\bno\s*short[\s-]?term\b/i.test(
+      sanitizedLease,
+    );
   const wantShortTerm =
-    (requestedLeaseMonths !== null && requestedLeaseMonths < 12) ||
-    /(?:เช่าระยะสั้น|ระยะสั้น|สัญญาสั้น|เช่ารายเดือน|short[\s-]?term|短租)/i.test(sanitizedLease);
+    !noShortTerm &&
+    ((requestedLeaseMonths !== null && requestedLeaseMonths < 12) ||
+      /(?:เช่าระยะสั้น|ระยะสั้น|สัญญาสั้น|เช่ารายเดือน|short[\s-]?term|短租)/i.test(sanitizedLease));
 
   // 6) Preferred Locations & Project Names
   const locations = new Set<string>();
@@ -465,6 +486,7 @@ export async function notifyMatchingLeadsForNewProperty(params: {
     leadRows = fetchedRows as Array<Record<string, any>>;
 
     // Preload referenced property project coordinates ONCE per cache miss (covers both utm.property_id & utm.preferences.property_id)
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const refPropIds = new Set<string>();
     for (const l of leadRows) {
       const utm = (l.utm_data && typeof l.utm_data === "object" ? l.utm_data : {}) as Record<string, any>;
@@ -473,7 +495,7 @@ export async function notifyMatchingLeadsForNewProperty(params: {
         (typeof utm.property_id === "string" && utm.property_id.trim()) ||
         (typeof prefs.property_id === "string" && prefs.property_id.trim()) ||
         "";
-      if (pid) refPropIds.add(pid);
+      if (pid && UUID_RE.test(pid)) refPropIds.add(pid);
     }
 
     if (refPropIds.size > 0) {
@@ -749,31 +771,34 @@ export async function notifyMatchingLeadsForNewProperty(params: {
     propPetFriendly ? "🐾 Pet-Friendly" : "",
   ].filter(Boolean);
 
-  const leadsBlock = topHits
-    .map((h, i) => {
-      const budgetTxt = h.budgetMax ? ` | งบ ≤ ฿${h.budgetMax.toLocaleString()}` : "";
-      const phoneTxt = h.phone ? ` (${escapeHtml(h.phone)})` : "";
-      const reasonsTxt = h.reasons.length > 0 ? `\n   ✅ ${escapeHtml(h.reasons.join(" • "))}` : "";
-      const crmLeadUrl = `${siteUrl}/protected/leads?q=${encodeURIComponent(h.phone || h.customerName)}`;
-      return (
-        `<b>${i + 1}. ${escapeHtml(h.customerName)}</b>${phoneTxt}${budgetTxt}\n` +
-        `   ${escapeHtml(h.locationMatchLabel)}${reasonsTxt}\n` +
-        `   🔗 <a href="${crmLeadUrl}">เปิดดู Lead ใน CRM</a>`
-      );
-    })
-    .join("\n\n");
+  const buildLeadsMessage = (hits: typeof topHits) => {
+    const leadsBlock = hits
+      .map((h, i) => {
+        const budgetTxt = h.budgetMax ? ` | งบ ≤ ฿${h.budgetMax.toLocaleString()}` : "";
+        const phoneTxt = h.phone ? ` (${escapeHtml(h.phone)})` : "";
+        const reasonsTxt = h.reasons.length > 0 ? `\n   ✅ ${escapeHtml(h.reasons.join(" • "))}` : "";
+        const crmLeadUrl = `${siteUrl}/protected/leads?q=${encodeURIComponent(h.phone || h.customerName)}`;
+        return (
+          `<b>${i + 1}. ${escapeHtml(h.customerName)}</b>${phoneTxt}${budgetTxt}\n` +
+          `   ${escapeHtml(h.locationMatchLabel)}${reasonsTxt}\n` +
+          `   🔗 <a href="${crmLeadUrl}">เปิดดู Lead ใน CRM</a>`
+        );
+      })
+      .join("\n\n");
 
-  const message =
-    `🎯 <b>ทรัพย์ใหม่ตรงสเปกลูกค้า Lead! (${topHits.length} ราย)</b>\n\n` +
-    `🏠 <b>${escapeHtml(propTitle)}</b>\n` +
-    `💰 ${escapeHtml(priceParts.join(" / ") || "สอบถามราคา")}` +
-    `${specParts.length > 0 ? ` | 📐 ${escapeHtml(specParts.join(" • "))}` : ""}\n` +
-    `${propArea ? `📍 ย่าน: ${escapeHtml(propArea)}\n` : ""}` +
-    `🔗 <a href="${propUrl}">เปิดดูหน้าทรัพย์</a>\n\n` +
-    `👥 <b>ลูกค้าที่เงื่อนไขตรงกัน:</b>\n${leadsBlock}`;
+    return (
+      `🎯 <b>ทรัพย์ใหม่ตรงสเปกลูกค้า Lead! (${hits.length} ราย)</b>\n\n` +
+      `🏠 <b>${escapeHtml(propTitle)}</b>\n` +
+      `💰 ${escapeHtml(priceParts.join(" / ") || "สอบถามราคา")}` +
+      `${specParts.length > 0 ? ` | 📐 ${escapeHtml(specParts.join(" • "))}` : ""}\n` +
+      `${propArea ? `📍 ย่าน: ${escapeHtml(propArea)}\n` : ""}` +
+      `🔗 <a href="${propUrl}">เปิดดูหน้าทรัพย์</a>\n\n` +
+      `👥 <b>ลูกค้าที่เงื่อนไขตรงกัน:</b>\n${leadsBlock}`
+    );
+  };
 
-  // Send to Admin Group
-  await sendAdminNotification(message, { parseMode: "HTML" });
+  // Send full summary to Admin Group
+  await sendAdminNotification(buildLeadsMessage(topHits), { parseMode: "HTML" });
 
   // Mark dedupe key for 24h so repeated edits/toggles don't spam Telegram
   if (redis) {
@@ -784,7 +809,7 @@ export async function notifyMatchingLeadsForNewProperty(params: {
     }
   }
 
-  // Also notify individual assigned agents if they have personal telegram_id
+  // Notify each assigned agent ONLY with their own leads (prevents cross-agent PII leak)
   const assignedIds = Array.from(
     new Set(topHits.map((h) => h.assignedTo).filter((id): id is string => Boolean(id))),
   );
@@ -798,7 +823,9 @@ export async function notifyMatchingLeadsForNewProperty(params: {
     const adminGroupId = process.env.TELEGRAM_ADMIN_GROUP_ID;
     for (const prof of profiles || []) {
       if (prof.telegram_id && prof.telegram_id !== adminGroupId) {
-        await sendAdminNotification(message, {
+        const ownHits = topHits.filter((h) => h.assignedTo === prof.id);
+        if (ownHits.length === 0) continue;
+        await sendAdminNotification(buildLeadsMessage(ownHits), {
           chatId: prof.telegram_id,
           parseMode: "HTML",
         });
@@ -868,8 +895,11 @@ export async function notifyMatchingPropertiesForNewLead(params: {
     criteria.wantShortTerm;
   if (!hasAnyCriteria) return { matchedCount: 0, notified: false };
 
-  // Load active properties snapshot (Redis-cached 5 min)
-  const propsCacheKey = "vcc_active_props_lead_match_v1";
+  // Load active properties snapshot scoped by tenantId (Redis-cached 5 min)
+  const effectiveTenantId = params.tenantId || (lead as any)?.tenant_id || null;
+  const propsCacheKey = effectiveTenantId
+    ? `vcc_active_props_lead_match_v2:${effectiveTenantId}`
+    : "vcc_active_props_lead_match_v2:all";
   let propRows: Array<Record<string, any>> | null = null;
   if (redis) {
     try {
@@ -881,7 +911,7 @@ export async function notifyMatchingPropertiesForNewLead(params: {
   }
 
   if (!propRows) {
-    const { data: rows, error: propErr } = await supabase
+    let propQuery = supabase
       .from("properties_core")
       .select(
         `
@@ -900,7 +930,6 @@ export async function notifyMatchingPropertiesForNewLead(params: {
           address_info,
           pricing_details,
           amenities,
-          nearby_transits,
           meta_data
         ),
         projects (
@@ -912,6 +941,12 @@ export async function notifyMatchingPropertiesForNewLead(params: {
       .is("deleted_at", null)
       .order("updated_at", { ascending: false })
       .limit(200);
+
+    if (effectiveTenantId) {
+      propQuery = propQuery.eq("tenant_id", effectiveTenantId);
+    }
+
+    const { data: rows, error: propErr } = await propQuery;
 
     if (propErr || !rows || rows.length === 0) return { matchedCount: 0, notified: false };
     propRows = rows as Array<Record<string, any>>;
@@ -1021,7 +1056,8 @@ export async function notifyMatchingPropertiesForNewLead(params: {
       let locScore = 0;
       let locTag = "";
 
-      if (criteria.locations.length > 0 && propArea) {
+      if (criteria.locations.length > 0) {
+        if (!propArea) return null;
         for (const loc of criteria.locations) {
           const cmp = compareAreas(loc, propArea);
           if (cmp === "EXACT") {

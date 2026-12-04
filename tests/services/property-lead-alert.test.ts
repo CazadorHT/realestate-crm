@@ -151,7 +151,7 @@ describe("notifyMatchingLeadsForNewProperty — Telegram Lead-Match Alerts", () 
   it("matches nearby project within 1.5 km via coordinates", async () => {
     mockRefPropRows = [
       {
-        id: "ref-prop-99",
+        id: "11111111-1111-4111-8111-111111111199",
         project_id: "proj-other",
         properties_details: [{ address_info: { popular_area: "พระโขนง" } }],
         projects: [
@@ -172,7 +172,7 @@ describe("notifyMatchingLeadsForNewProperty — Telegram Lead-Match Alerts", () 
         min_bedrooms: 1,
         preferred_locations: [],
         ai_summary: "สนใจเช่าคอนโด 1 นอน",
-        utm_data: { property_id: "ref-prop-99", listing_type: "RENT" },
+        utm_data: { property_id: "11111111-1111-4111-8111-111111111199", listing_type: "RENT" },
         assigned_to: null,
         identity: { display_name: "คุณมิน", phone: "0891112222" },
       },

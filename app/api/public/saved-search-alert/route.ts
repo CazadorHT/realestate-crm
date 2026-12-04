@@ -16,19 +16,19 @@ const savedSearchAlertSchema = z.object({
   lineId: z.string().trim().max(80).optional().nullable(),
   website_hp: z.string().optional().nullable(), // Honeypot
   filters: z.object({
-    listingType: z.string().optional(),
-    propertyType: z.string().optional(),
-    area: z.string().optional(),
-    maxPrice: z.string().optional(),
-    minPrice: z.string().optional(),
-    bedrooms: z.string().optional(),
-    maxContract: z.string().optional(),
+    listingType: z.string().max(32).optional(),
+    propertyType: z.string().max(120).optional(),
+    area: z.string().max(200).optional(),
+    maxPrice: z.string().max(32).optional(),
+    minPrice: z.string().max(32).optional(),
+    bedrooms: z.string().max(16).optional(),
+    maxContract: z.string().max(16).optional(),
     petFriendly: z.boolean().optional(),
     nearTrain: z.boolean().optional(),
-    transitStation: z.string().optional(),
-    maxTransitDist: z.string().optional(),
-    minFloor: z.string().optional(),
-    keyword: z.string().optional(),
+    transitStation: z.string().max(120).optional(),
+    maxTransitDist: z.string().max(16).optional(),
+    minFloor: z.string().max(16).optional(),
+    keyword: z.string().max(160).optional(),
   }),
 });
 
@@ -54,14 +54,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "กรุณาระบุเบอร์โทรศัพท์หรือ LINE ID" }, { status: 400 });
     }
 
-    // Rate limit: max 5 alerts per 10 minutes per IP
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-    if (redis && ip !== "unknown") {
+    // Rate limit: max 5 alerts per 10 minutes per IP (stricter 3/10m for unknown IP bucket)
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
+    if (redis) {
       try {
         const rlKey = `vcc_rl_saved_alert:${ip}`;
         const count = await redis.incr(rlKey);
         if (count === 1) await redis.expire(rlKey, 600);
-        if (count > 5) {
+        if (count > (ip === "anon" ? 3 : 5)) {
           return NextResponse.json(
             { ok: false, error: "คุณส่งคำขอบ่อยเกินไป กรุณารอสักครู่" },
             { status: 429 },
@@ -86,10 +86,14 @@ export async function POST(req: NextRequest) {
     const tenantId = defaultTenant?.id || null;
 
     // Create identity record with encrypted PII (matching createLeadAction schema)
+    const encryptedName = encrypt(data.fullName);
+    if (!encryptedName) {
+      throw new Error("Encryption unavailable");
+    }
     const { data: identity, error: idErr } = await supabase
       .from("identities_v3")
       .insert({
-        display_name: encrypt(data.fullName) || data.fullName,
+        display_name: encryptedName,
         phone: data.phone ? encrypt(data.phone) : null,
         line_id: data.lineId ? encrypt(data.lineId) : null,
         role: "LEAD",
@@ -105,9 +109,13 @@ export async function POST(req: NextRequest) {
 
     const budgetMax = f.maxPrice && Number(f.maxPrice) > 0 ? Number(f.maxPrice) : null;
     const budgetMin = f.minPrice && Number(f.minPrice) > 0 ? Number(f.minPrice) : null;
-    const minBedrooms =
+    const parsedBed =
       f.bedrooms && f.bedrooms !== "ALL"
         ? parseInt(f.bedrooms.replace("+", ""), 10)
+        : null;
+    const minBedrooms =
+      parsedBed !== null && Number.isFinite(parsedBed) && parsedBed >= 0 && parsedBed <= 20
+        ? parsedBed
         : null;
     const leaseMonths =
       f.maxContract && f.maxContract !== "ALL" && Number(f.maxContract) > 0
@@ -178,28 +186,32 @@ export async function POST(req: NextRequest) {
     await invalidateActiveLeadsMatchCache(tenantId);
 
     // Post-response TG notification + instant property matching (0ms UI latency)
-    after(async () => {
-      const contactStr = [
-        data.phone ? `📞 ${escapeHtml(data.phone)}` : "",
-        data.lineId ? `💬 LINE: ${escapeHtml(data.lineId)}` : "",
-      ]
-        .filter(Boolean)
-        .join(" | ");
+    try {
+      after(async () => {
+        const contactStr = [
+          data.phone ? `📞 ${escapeHtml(data.phone)}` : "",
+          data.lineId ? `💬 LINE: ${escapeHtml(data.lineId)}` : "",
+        ]
+          .filter(Boolean)
+          .join(" | ");
 
-      await sendAdminNotification(
-        `🔔 <b>ลูกค้าตั้งแจ้งเตือนหาห้องใหม่! (Saved Search Alert)</b>\n\n` +
-          `👤 <b>${escapeHtml(data.fullName)}</b>\n` +
-          `${contactStr}\n` +
-          `🎯 เงื่อนไข: ${escapeHtml(summaryParts.join(" • ") || "ไม่ระบุ")}\n\n` +
-          `✅ บันทึกเป็น Lead ใน CRM อัตโนมัติแล้ว (เมื่อมีห้องใหม่เข้าตรงสเปก ระบบจะแจ้งเตือนทันที)`,
-        { parseMode: "HTML" },
-      ).catch(() => {});
+        await sendAdminNotification(
+          `🔔 <b>ลูกค้าตั้งแจ้งเตือนหาห้องใหม่! (Saved Search Alert)</b>\n\n` +
+            `👤 <b>${escapeHtml(data.fullName)}</b>\n` +
+            `${contactStr}\n` +
+            `🎯 เงื่อนไข: ${escapeHtml(summaryParts.join(" • ") || "ไม่ระบุ")}\n\n` +
+            `✅ บันทึกเป็น Lead ใน CRM อัตโนมัติแล้ว (เมื่อมีห้องใหม่เข้าตรงสเปก ระบบจะแจ้งเตือนทันที)`,
+          { parseMode: "HTML" },
+        ).catch(() => {});
 
-      await notifyMatchingPropertiesForNewLead({
-        leadId: lead.id,
-        tenantId,
-      }).catch(() => {});
-    });
+        await notifyMatchingPropertiesForNewLead({
+          leadId: lead.id,
+          tenantId,
+        }).catch(() => {});
+      });
+    } catch {
+      // Safely ignored outside Next.js request scope
+    }
 
     return NextResponse.json({ ok: true, leadId: lead.id });
   } catch (err) {

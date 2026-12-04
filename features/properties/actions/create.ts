@@ -594,7 +594,7 @@ export async function createPropertyAction(
         .maybeSingle();
       projectSlug = proj?.slug || null;
     }
-    await revalidatePropertyPublicCache({ slug: seoData.slug, projectSlug });
+    await revalidatePropertyPublicCache({ slug: seoData.slug, projectSlug, tenantId });
 
     // 🚀 Step 6: Background Job (Non-blocking)
     await (inngest.send({
@@ -608,12 +608,16 @@ export async function createPropertyAction(
 
     // 🔔 Step 7: Instant Telegram Lead-Match Alert post-response via Next.js after() (0ms UI latency)
     if (safeValues.status === "ACTIVE") {
-      after(async () => {
-        await notifyMatchingLeadsForNewProperty({
-          propertyId: core.id,
-          tenantId,
-        }).catch((e) => console.warn("Lead-Match TG alert skip:", e?.message || e));
-      });
+      try {
+        after(async () => {
+          await notifyMatchingLeadsForNewProperty({
+            propertyId: core.id,
+            tenantId,
+          }).catch((e) => console.warn("Lead-Match TG alert skip:", e?.message || e));
+        });
+      } catch {
+        // Safely ignored when invoked outside a Next.js HTTP request scope (e.g. unit tests / scripts)
+      }
     }
 
 

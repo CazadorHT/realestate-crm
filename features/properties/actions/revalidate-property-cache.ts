@@ -98,6 +98,7 @@ export interface PropertyCacheRevalidateOptions {
   oldSlug?: string | null;
   projectSlug?: string | null;
   oldProjectSlug?: string | null;
+  tenantId?: string | null;
   purgeAll?: boolean;
 }
 
@@ -124,8 +125,18 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   invalidateDashboardMetricsCache();
   invalidateExecutiveAISummaryCache();
   if (redis) {
+    const keysToDelete = [
+      "vcc_ext_active_props_v6:all",
+      "vcc_ext_match_props_v1",
+      "vcc_ext_match_props_v2",
+      "vcc_active_props_lead_match_v1",
+      "vcc_active_props_lead_match_v2:all",
+    ];
+    if (options?.tenantId) {
+      keysToDelete.push(`vcc_active_props_lead_match_v2:${options.tenantId}`);
+    }
     redis
-      .del("vcc_ext_active_props_v6:all", "vcc_ext_match_props_v1", "vcc_ext_match_props_v2", "vcc_active_props_lead_match_v1")
+      .del(...keysToDelete)
       .catch((err) => console.warn("[Redis] Extension cache invalidation failed:", err));
   }
   const slug = cleanPathSegment(options?.slug);

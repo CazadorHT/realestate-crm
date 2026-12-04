@@ -110,7 +110,7 @@ export function computeSmartRelaxations({
       roundNiceBudget(currentMaxPrice * 1.5),
     ].filter((v, idx, arr) => v > currentMaxPrice && arr.indexOf(v) === idx);
 
-    const minP = Number(filters.minPrice || 0);
+    const minP = Number(filters.minPrice) || 0;
     const effectiveIntent = filters.priceType || filters.listingType;
 
     let foundExpanded = false;
@@ -264,10 +264,11 @@ export function computeSmartRelaxations({
       }
 
       if (totalNearby > 0) {
-        const topNeighbors = Array.from(neighborCounts.entries())
+        const topNeighborEntries = Array.from(neighborCounts.entries())
           .sort((a, b) => b[1] - a[1])
-          .slice(0, 3)
-          .map(([name]) => name);
+          .slice(0, 3);
+        const topNeighbors = topNeighborEntries.map(([name]) => name);
+        const topNeighborsCount = topNeighborEntries.reduce((sum, [, c]) => sum + c, 0);
         const existingTokens = filters.area
           .split(",")
           .map((s) => s.trim())
@@ -287,7 +288,7 @@ export function computeSmartRelaxations({
           id: "nearby-areas",
           kind: "nearby_area",
           priority: 92,
-          count: totalNearby,
+          count: topNeighborsCount,
           label: isEn
             ? `Include nearby areas (${neighborText})`
             : isCn

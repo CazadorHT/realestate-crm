@@ -152,6 +152,14 @@ export async function generateMetadata(props: {
       url: canonicalUrl,
       siteName: siteConfig.name,
       type: "website",
+      images: [
+        {
+          url: `${siteConfig.url}/og-image.jpg`,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
       locale:
         language === "en"
           ? "en_US"
@@ -178,14 +186,13 @@ export default async function ShortTermRentPage(props: { locale?: string }) {
   const initialData = await getPublicProperties({
     listingType: "RENT",
     maxContract: 6,
-    limit: 12,
+    limit: 50,
     includeFacets: true,
   }).catch(() => ({ properties: [], facets: null }));
 
-  const totalCount =
-    initialData.facets?.availableListingTypes?.RENT ||
-    initialData.facets?.availableListingTypes?.ALL ||
-    initialData.properties.length;
+  // Compute exact count & popular areas from the filtered short-term properties
+  // (facets RPC returns all-rental counts without maxContract filtering)
+  const totalCount = initialData.properties.length;
 
   const areaCounts: Record<
     string,
@@ -204,30 +211,18 @@ export default async function ShortTermRentPage(props: { locale?: string }) {
     areaCounts[p.popular_area].count++;
   });
 
-  const popularAreas = initialData.facets?.availableAreas
-    ? Object.entries(initialData.facets.availableAreas)
-        .map(([name, info]: [string, any]) => ({
-          name,
-          count: info.count || 0,
-          name_en: info.name_en || name,
-          name_cn: info.name_cn || name,
-          name_ru: info.name_ru || name,
-        }))
-        .filter((a) => a.count > 0)
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 10)
-    : Object.entries(areaCounts)
-        .map(([name, info]) => ({
-          name,
-          count: info.count,
-          name_en: info.name_en,
-          name_cn: info.name_cn,
-          name_ru: info.name_ru,
-        }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 10);
+  const popularAreas = Object.entries(areaCounts)
+    .map(([name, info]) => ({
+      name,
+      count: info.count,
+      name_en: info.name_en,
+      name_cn: info.name_cn,
+      name_ru: info.name_ru,
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
 
-  const slimInitial = (initialData.properties || []).map(slimPropertyForCard);
+  const slimInitial = (initialData.properties || []).slice(0, 12).map(slimPropertyForCard);
   const featuredProperties = slimInitial.slice(0, 6);
 
   const pageTitle = SEO_TITLES[language] || SEO_TITLES.th;
@@ -241,7 +236,6 @@ export default async function ShortTermRentPage(props: { locale?: string }) {
     url: canonicalUrl,
     inLanguage:
       language === "en" ? "en" : language === "cn" ? "zh-Hans" : language === "ru" ? "ru" : "th",
-    numberOfItems: totalCount,
     isPartOf: {
       "@type": "WebSite",
       name: siteConfig.name,
@@ -255,14 +249,18 @@ export default async function ShortTermRentPage(props: { locale?: string }) {
           "@context": "https://schema.org",
           "@type": "ItemList",
           name: pageTitle,
-          numberOfItems: slimInitial.length,
+          numberOfItems: totalCount,
           itemListElement: slimInitial.slice(0, 10).map((p: any, idx: number) => {
             const title =
               getLocaleValue(p, "title", language) ||
               getLocaleValue(p, "title", "th") ||
               p.code ||
               "Short-Term Rental";
-            const img = p.thumbnail ? getPublicImageUrl(p.thumbnail) : undefined;
+            const rawImg =
+              (Array.isArray(p.images) && typeof p.images[0] === "string" ? p.images[0] : null) ||
+              p.cover_image ||
+              p.image_url;
+            const img = rawImg ? getPublicImageUrl(rawImg) : undefined;
             return {
               "@type": "ListItem",
               position: idx + 1,

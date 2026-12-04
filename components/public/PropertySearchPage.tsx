@@ -381,7 +381,9 @@ export function PropertySearchPage({
       filters.isHotDeal ||
       filters.luxuryVilla ||
       filters.allowAirbnb ||
-      (filters.maxContract && filters.maxContract !== "ALL")
+      (filters.maxContract && filters.maxContract !== "ALL") ||
+      (filters.maxTransitDist && filters.maxTransitDist !== "ALL") ||
+      (filters.minFloor && filters.minFloor !== "ALL")
     );
 
     // 1. If user filtered by price range (and no other narrowing compound filters like keyword, bedrooms, type, area, quick filters)

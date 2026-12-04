@@ -133,13 +133,24 @@ export function detectSearchIntent(tokens: string[]) {
         consumedIndices.add(index);
         if (next && SEARCH_SYNONYMS.UNITS.LAND_SIZE.some(u => next.includes(u))) consumedIndices.add(index + 1);
       }
-      // Contract duration in months (e.g. "1 เดือน", "3 เดือน", "6 months", "3个月")
-      else if (num >= 1 && num <= 24 && SEARCH_SYNONYMS.UNITS.MONTHS.some(u => context.includes(u))) {
+      // Contract duration in months (e.g. "1 เดือน", "3 เดือน", "6 months", "3个月", "3 mo")
+      // Use word-boundary matching for short ASCII tokens like "mo" so "BTS Mochit 1" / "Atmoz 1" don't false-match!
+      else if (
+        num >= 1 &&
+        num <= 24 &&
+        SEARCH_SYNONYMS.UNITS.MONTHS.some((u) =>
+          /^[a-z]+$/i.test(u) ? new RegExp(`(?:^|[^a-z])${u}\\.?(?:$|[^a-z])`, "i").test(context) : context.includes(u),
+        )
+      ) {
+        const matchesMonthUnit = (tok: string) =>
+          SEARCH_SYNONYMS.UNITS.MONTHS.some((u) =>
+            /^[a-z]+$/i.test(u) ? new RegExp(`^(?:\\d+)?${u}\\.?$`, "i").test(tok) : tok.includes(u),
+          );
         targetMaxContract = num;
         if (!targetListing) targetListing = "RENT";
         consumedIndices.add(index);
-        if (next && SEARCH_SYNONYMS.UNITS.MONTHS.some(u => next.includes(u))) consumedIndices.add(index + 1);
-        if (prev && SEARCH_SYNONYMS.UNITS.MONTHS.some(u => prev.includes(u))) consumedIndices.add(index - 1);
+        if (next && matchesMonthUnit(next)) consumedIndices.add(index + 1);
+        if (prev && matchesMonthUnit(prev)) consumedIndices.add(index - 1);
       }
     }
   });

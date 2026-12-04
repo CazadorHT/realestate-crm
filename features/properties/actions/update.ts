@@ -702,12 +702,16 @@ export async function updatePropertyAction(
 
       // 🔔 Instant Telegram Lead-Match Alert post-response via Next.js after() when becoming ACTIVE
       if (updatedStatus === "ACTIVE" && existing.status !== "ACTIVE") {
-        after(async () => {
-          await notifyMatchingLeadsForNewProperty({
-            propertyId: id,
-            tenantId,
-          }).catch((e) => console.warn("Lead-Match TG alert skip:", e?.message || e));
-        });
+        try {
+          after(async () => {
+            await notifyMatchingLeadsForNewProperty({
+              propertyId: id,
+              tenantId,
+            }).catch((e) => console.warn("Lead-Match TG alert skip:", e?.message || e));
+          });
+        } catch {
+          // Safely ignored outside a Next.js HTTP request scope
+        }
       }
       
       // Price Drop Logic (Sale & Rent)
@@ -760,6 +764,7 @@ export async function updatePropertyAction(
       oldSlug: data.slug, 
       projectSlug,
       oldProjectSlug,
+      tenantId,
     });
 
     return { success: true, message: "อัปเดตข้อมูลสำเร็จ", propertyId: id, slug: seoData.slug };
@@ -874,12 +879,16 @@ export async function updatePropertyStatusAction(input: {
 
     // 🔔 Instant Telegram Lead-Match Alert post-response via Next.js after() when toggled -> ACTIVE
     if (input.status === "ACTIVE" && oldStatusStr !== "ACTIVE") {
-      after(async () => {
-        await notifyMatchingLeadsForNewProperty({
-          propertyId: input.id,
-          tenantId: existing.tenant_id,
-        }).catch((e) => console.warn("Lead-Match TG alert skip:", e?.message || e));
-      });
+      try {
+        after(async () => {
+          await notifyMatchingLeadsForNewProperty({
+            propertyId: input.id,
+            tenantId: existing.tenant_id,
+          }).catch((e) => console.warn("Lead-Match TG alert skip:", e?.message || e));
+        });
+      } catch {
+        // Safely ignored outside a Next.js HTTP request scope
+      }
     }
 
     revalidatePath("/protected/properties");
@@ -894,7 +903,7 @@ export async function updatePropertyStatusAction(input: {
         .maybeSingle();
       statusProjectSlug = proj?.slug || null;
     }
-    await revalidatePropertyPublicCache({ slug: existing.slug, projectSlug: statusProjectSlug });
+    await revalidatePropertyPublicCache({ slug: existing.slug, projectSlug: statusProjectSlug, tenantId: existing.tenant_id });
     return { success: true, message: "อัปเดตสถานะสำเร็จ" };
   } catch (err) {
     return { success: false, message: mapDbError(err) };

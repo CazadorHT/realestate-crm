@@ -204,6 +204,14 @@ export function LanguageProvider({
       document.title = l1 && !l1.includes("silo_landing.")
         ? `${l1} ${l2 || ""} | ${siteName}`
         : getNestedValue(dict, "metadata.office_for_rent_title")?.replace("{siteName}", siteName) || document.title;
+    } else if (pathname.includes("/shortlist")) {
+      const titles: Record<string, string> = {
+        th: `รายการห้องคัดพิเศษ (Curated Shortlist) | ${siteName}`,
+        en: `Curated Property Shortlist | ${siteName}`,
+        cn: `精选房源清单 (Curated Shortlist) | ${siteName}`,
+        ru: `Подборка объектов (Curated Shortlist) | ${siteName}`,
+      };
+      document.title = titles[language] || titles.th;
     } else if (pathname.includes("/properties/short-term-rent")) {
       const titles: Record<string, string> = {
         th: `คอนโดและบ้านเช่าระยะสั้น 1, 3, 6 เดือน ใกล้ BTS/MRT กรุงเทพฯ | ${siteName}`,

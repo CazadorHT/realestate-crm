@@ -110,7 +110,16 @@ export function SavedSearchAlertModal({
       }
       setSubmitted(true);
     } catch (err: any) {
-      setError(err?.message || (isEn ? "Something went wrong" : "เกิดข้อผิดพลาด กรุณาลองใหม่"));
+      setError(
+        err?.message ||
+          (isEn
+            ? "Something went wrong. Please try again."
+            : isCn
+              ? "发生错误，请重试"
+              : isRu
+                ? "Произошла ошибка. Попробуйте снова."
+                : "เกิดข้อผิดพลาด กรุณาลองใหม่"),
+      );
     } finally {
       setSubmitting(false);
     }

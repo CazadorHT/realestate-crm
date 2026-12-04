@@ -165,12 +165,16 @@ export const createLeadAction = createSafeAction(
     invalidateExecutiveAISummaryCache();
     const { invalidateActiveLeadsMatchCache, notifyMatchingPropertiesForNewLead } = await import("@/lib/services/property-lead-alert");
     await invalidateActiveLeadsMatchCache(targetTenantId);
-    after(async () => {
-      await notifyMatchingPropertiesForNewLead({
-        leadId: lead.id,
-        tenantId: targetTenantId,
-      }).catch((e) => console.warn("New-Lead TG match skip:", e?.message || e));
-    });
+    try {
+      after(async () => {
+        await notifyMatchingPropertiesForNewLead({
+          leadId: lead.id,
+          tenantId: targetTenantId,
+        }).catch((e) => console.warn("New-Lead TG match skip:", e?.message || e));
+      });
+    } catch {
+      // Safely ignored outside a Next.js HTTP request scope (e.g. unit tests)
+    }
     revalidateTag("dashboard-charts", "seconds");
     revalidateTag("dashboard-performance", "seconds");
 
@@ -322,7 +326,7 @@ export const updateLeadAction = createSafeAction(
     invalidateDashboardMetricsCache();
     invalidateExecutiveAISummaryCache();
     const { invalidateActiveLeadsMatchCache } = await import("@/lib/services/property-lead-alert");
-    await invalidateActiveLeadsMatchCache(tenantId);
+    await invalidateActiveLeadsMatchCache(leadRef.tenant_id || tenantId);
     return { id };
   },
 );
@@ -1213,13 +1217,22 @@ export const transferLeadAction = createSafeAction(
     invalidateDashboardMetricsCache();
     invalidateExecutiveAISummaryCache();
     const { invalidateActiveLeadsMatchCache, notifyMatchingPropertiesForNewLead } = await import("@/lib/services/property-lead-alert");
-    await invalidateActiveLeadsMatchCache(targetTenantId);
-    after(async () => {
-      await notifyMatchingPropertiesForNewLead({
-        leadId: lead.id,
-        tenantId: targetTenantId,
-      }).catch((e) => console.warn("New-Lead TG match skip:", e?.message || e));
-    });
+    await Promise.all([
+      invalidateActiveLeadsMatchCache(targetTenantId),
+      leadTenantId && leadTenantId !== targetTenantId
+        ? invalidateActiveLeadsMatchCache(leadTenantId)
+        : Promise.resolve(),
+    ]);
+    try {
+      after(async () => {
+        await notifyMatchingPropertiesForNewLead({
+          leadId: lead.id,
+          tenantId: targetTenantId,
+        }).catch((e) => console.warn("New-Lead TG match skip:", e?.message || e));
+      });
+    } catch {
+      // Safely ignored outside a Next.js HTTP request scope
+    }
     revalidateTag("dashboard-charts", "seconds");
     revalidateTag("dashboard-performance", "seconds");
 
