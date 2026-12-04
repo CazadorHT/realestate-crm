@@ -296,7 +296,7 @@ export function Step6Review({ mode }: Step6ReviewProps) {
           })()
         : [];
     return rawImages.map((url: string, index: number) => {
-      const publicUrl = url.startsWith("http") ? url : getPublicImageUrl(url);
+      const publicUrl = getPublicImageUrl(url) || url;
 
       return {
         id: `preview-${index}`,

@@ -126,7 +126,7 @@ export async function postPropertyToTikTokAction(
         const path = img.storage_path || img.image_url;
         if (!path) return null;
         
-        let url = path.startsWith("http") ? path : getPublicImageUrl(path);
+        let url = getPublicImageUrl(path) || path;
         return url;
       })
       .filter((u: any) => Boolean(u) && !u.includes("social-covers/")) as string[];

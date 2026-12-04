@@ -83,4 +83,12 @@ describe("image-utils - CDN enforcement helpers", () => {
       `<p><img src="https://cdn.vccasset.com/storage/v1/object/public/blog-images/blog/1.webp" /></p>`
     );
   });
+
+  it("should preserve local static public/ paths and handle relative /storage/v1/object/public/ paths", () => {
+    expect(getPublicImageUrl("/images/hero-realestate.png")).toBe("/images/hero-realestate.png");
+    expect(getPublicImageUrl("/favicon.png")).toBe("/favicon.png");
+    expect(getPublicImageUrl("/storage/v1/object/public/property-images/abc.webp")).toBe(
+      "https://cdn.vccasset.com/storage/v1/object/public/property-images/abc.webp"
+    );
+  });
 });

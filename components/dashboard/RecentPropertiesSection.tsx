@@ -200,7 +200,7 @@ export async function RecentPropertiesSection({
     const propertyImages = p.property_images || [];
     const firstImage = propertyImages.find((img) => img.is_cover) || propertyImages[0] || (Array.isArray(p.images) ? p.images[0] : null);
     const rawImageUrl = firstImage?.image_url || firstImage?.url || firstImage?.storage_path || (typeof firstImage === 'string' ? firstImage : null);
-    const imageUrl = rawImageUrl ? (rawImageUrl.startsWith("http") ? rawImageUrl : getPublicImageUrl(rawImageUrl)) : null;
+    const imageUrl = rawImageUrl ? (getPublicImageUrl(rawImageUrl) || rawImageUrl) : null;
 
     const proj = p.project_id ? projectMap.get(p.project_id) : null;
     const finalProjectName = proj?.th || proj?.en || null;

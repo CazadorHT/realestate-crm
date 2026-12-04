@@ -75,8 +75,8 @@ export async function GET(req: NextRequest) {
     const type = searchParams.get("type") || "Property";
     const location = searchParams.get("location") || "";
 
-    // 1. Resolve raw image URL
-    let rawImageUrl = overrideImg;
+    // 1. Resolve raw image URL (always route Supabase Storage URLs via Cloudflare CDN)
+    let rawImageUrl = overrideImg ? getPublicImageUrl(overrideImg) || overrideImg : "";
     if (!rawImageUrl && id && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
       try {
         const supabase = createClient(
@@ -118,7 +118,7 @@ export async function GET(req: NextRequest) {
 
         const main = (propRow as any)?.main_image_url || (propRow as any)?.main_image;
         if (main) {
-          rawImageUrl = main.startsWith("http") ? main : getPublicImageUrl(main);
+          rawImageUrl = getPublicImageUrl(main) || main;
         }
       } catch (propErr) {
         console.error("OG property main_image lookup failed:", propErr);

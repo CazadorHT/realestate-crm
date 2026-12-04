@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { siteConfig } from "@/lib/site-config";
+import { getPublicImageUrl } from "@/features/properties/image-utils";
 import { getSocialStudioPresets, saveSocialStudioPreset } from "@/features/properties/actions/social-presets";
 import { generateSocialBannerContentAction, type BannerContentResult } from "@/features/properties/actions/social";
 import {
@@ -677,9 +678,7 @@ export function useSocialStudioState({ isOpen, property, initialLanguage = "th",
       }
 
       if (u && !u.startsWith("data:image/")) {
-        const fullUrl = (u.startsWith("http://") || u.startsWith("https://"))
-          ? u
-          : `${process.env.NEXT_PUBLIC_SUPABASE_URL || ""}/storage/v1/object/public/${u}`;
+        const fullUrl = getPublicImageUrl(u) || u;
 
         if (!urls.includes(fullUrl)) {
           if (isCover) urls.unshift(fullUrl);

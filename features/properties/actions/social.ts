@@ -1325,18 +1325,17 @@ export async function postPropertyToMetaAction(
     const images = rawImages
       .map((url) => {
         let activeUrl = url;
-        // Rewrite localhost URLs to public Supabase URL so Facebook can always fetch them
+        // Rewrite localhost URLs to Cloudflare CDN so Facebook/IG crawlers never hit Supabase Storage directly
         if (activeUrl.includes("localhost") || activeUrl.includes("127.0.0.1")) {
-          const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-          if (supabaseUrl && activeUrl.includes("/storage/v1/object/public/")) {
+          if (activeUrl.includes("/storage/v1/object/public/")) {
             const pathParts = activeUrl.split("/storage/v1/object/public/");
             if (pathParts.length === 2) {
-              activeUrl = `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/${pathParts[1]}`;
+              activeUrl = `https://cdn.vccasset.com/storage/v1/object/public/${pathParts[1]}`;
             }
           }
         }
 
-        return activeUrl;
+        return getPublicImageUrl(activeUrl) || activeUrl;
       })
       .filter(Boolean) as string[];
 

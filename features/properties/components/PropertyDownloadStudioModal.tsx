@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import { getPublicImageUrl } from "@/features/properties/image-utils";
 import {
   Dialog,
   DialogContent,
@@ -69,7 +70,6 @@ export interface PropertyDownloadStudioModalProps {
 export function normalizeImageItems(
   rawList: (string | PropertyImageItem)[]
 ): { url: string; isCover: boolean; originalIndex: number }[] {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
   const result: { url: string; isCover: boolean; originalIndex: number }[] = [];
 
   (rawList || []).forEach((item, idx) => {
@@ -86,10 +86,7 @@ export function normalizeImageItems(
 
     if (!rawUrl) return;
 
-    let fullUrl = rawUrl;
-    if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
-      fullUrl = `${supabaseUrl}/storage/v1/object/public/${rawUrl}`;
-    }
+    const fullUrl = getPublicImageUrl(rawUrl) || rawUrl;
 
     result.push({
       url: fullUrl,

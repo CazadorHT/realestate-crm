@@ -2560,17 +2560,15 @@ async function handleKeywordAutomation(
   }
   if (!coverImageUrl && propertyData) {
     if (propertyData.main_image) {
-      coverImageUrl = propertyData.main_image.startsWith("http")
-        ? propertyData.main_image
-        : getPublicImageUrl(propertyData.main_image);
+      coverImageUrl = getPublicImageUrl(propertyData.main_image) || propertyData.main_image;
     } else if (propertyData.images) {
       const imgList = Array.isArray(propertyData.images)
         ? propertyData.images
         : typeof propertyData.images === "string"
           ? (() => { try { return JSON.parse(propertyData.images); } catch { return []; } })()
           : [];
-      if (imgList.length > 0 && typeof imgList[0] === "string" && imgList[0].startsWith("http")) {
-        coverImageUrl = imgList[0];
+      if (imgList.length > 0 && typeof imgList[0] === "string") {
+        coverImageUrl = getPublicImageUrl(imgList[0]) || imgList[0];
       }
     }
   }
@@ -2979,13 +2977,11 @@ async function resolvePropertyDetails(propertyId?: string): Promise<{ title: str
 
       let imageUrl: string | undefined = undefined;
       if (prop.main_image) {
-        imageUrl = prop.main_image.startsWith("http")
-          ? prop.main_image
-          : getPublicImageUrl(prop.main_image);
+        imageUrl = getPublicImageUrl(prop.main_image) || prop.main_image;
       } else if (prop.images) {
         const imgList = parsePropertyImages(prop.images);
-        if (imgList.length > 0 && imgList[0].startsWith("http")) {
-          imageUrl = imgList[0];
+        if (imgList.length > 0) {
+          imageUrl = getPublicImageUrl(imgList[0]) || imgList[0];
         }
       }
 

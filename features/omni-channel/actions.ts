@@ -589,13 +589,11 @@ export async function searchActivePropertiesForChatAction(
     const formatted = (data || []).map((p: any) => {
       let imageUrl: string | null = null;
       if (p.main_image) {
-        imageUrl = p.main_image.startsWith("http")
-          ? p.main_image
-          : getPublicImageUrl(p.main_image);
+        imageUrl = getPublicImageUrl(p.main_image) || p.main_image;
       } else if (Array.isArray(p.images) && p.images.length > 0) {
         const first = p.images[0]?.url || p.images[0]?.storage_path || p.images[0];
         if (typeof first === "string") {
-          imageUrl = first.startsWith("http") ? first : getPublicImageUrl(first);
+          imageUrl = getPublicImageUrl(first) || first;
         }
       }
 

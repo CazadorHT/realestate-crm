@@ -271,14 +271,29 @@ async function getSiteSettingsInternal(tenantId: string, forceFresh = false): Pr
       (settings as Record<string, unknown>)[key] = val === true || val === "true";
     }
 
-    // 6. Post-process URLs to ensure they are absolute (Elite Hardening)
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    if (supabaseUrl) {
+    // 6. Post-process URLs to ensure they use Cloudflare CDN (avoid direct supabase.co storage egress)
+    const explicitCdn = process.env.NEXT_PUBLIC_CDN_URL?.trim();
+    const cdnOrigin = (
+      explicitCdn && explicitCdn !== "none"
+        ? explicitCdn
+        : explicitCdn === "none"
+          ? process.env.NEXT_PUBLIC_SUPABASE_URL || ""
+          : "https://cdn.vccasset.com"
+    ).replace(/\/+$/, "");
+
+    if (cdnOrigin) {
       const urlKeys: SiteSettingKey[] = ["logo_light", "logo_dark", "favicon"];
       for (const key of urlKeys) {
         const val = (settings as Record<string, unknown>)[key];
-        if (typeof val === "string" && val.startsWith("/storage/v1/object/public/")) {
-          (settings as Record<string, unknown>)[key] = `${supabaseUrl}${val}`;
+        if (typeof val === "string") {
+          if (val.startsWith("/storage/v1/object/public/")) {
+            (settings as Record<string, unknown>)[key] = `${cdnOrigin}${val}`;
+          } else if (val.includes(".supabase.co/storage/v1/object/public/")) {
+            (settings as Record<string, unknown>)[key] = val.replace(
+              /https?:\/\/[^/]+\.supabase\.co/,
+              cdnOrigin,
+            );
+          }
         }
       }
     }

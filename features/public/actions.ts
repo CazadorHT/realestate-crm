@@ -466,7 +466,7 @@ interface TemplateConfig {
 }
 
 async function buildPropertyFlexMessage(propertyData: PropertyData | null, data: DepositLeadInput | InquiryLeadInput, leadId: string, templateConfig: TemplateConfig, coverImage: string | null, cleanPhone: string) {
-  const imageUrl = coverImage ? (coverImage.startsWith("http") ? coverImage : getPublicImageUrl(coverImage)) : null;
+  const imageUrl = coverImage ? (getPublicImageUrl(coverImage) || coverImage) : null;
 
   const flex: FlexBubble = {
     type: "bubble",

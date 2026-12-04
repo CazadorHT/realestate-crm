@@ -32,11 +32,29 @@ export function getPublicImageUrl(
   if (targetCdn && !targetCdn.startsWith("http")) targetCdn = `https://${targetCdn}`;
 
   // 0. If it's already a full URL
-  if (storagePath.trim().startsWith("http")) {
-    const trimmed = storagePath.trim();
+  const trimmed = storagePath.trim();
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     if (targetCdn && trimmed.includes(".supabase.co/storage/v1/object/public/")) {
-      return trimmed.replace(/https:\/\/[^/]+\.supabase\.co/, targetCdn);
+      return trimmed.replace(/https?:\/\/[^/]+\.supabase\.co/, targetCdn);
     }
+    return trimmed;
+  }
+
+  // 0b. Relative Supabase Storage public path (e.g. "/storage/v1/object/public/...")
+  if (trimmed.startsWith("/storage/v1/object/public/")) {
+    const origin = targetCdn || (process.env.NEXT_PUBLIC_SUPABASE_URL || "https://qaihjhvdwfafawezxivb.supabase.co").replace(/\/+$/, "");
+    return `${origin}${trimmed}`;
+  }
+
+  // 0c. Local Next.js public/ static assets (never rewrite into Supabase Storage!)
+  if (
+    trimmed.startsWith("/images/") ||
+    trimmed.startsWith("/icons/") ||
+    trimmed.startsWith("/assets/") ||
+    trimmed.startsWith("/hero-") ||
+    trimmed.startsWith("/logo") ||
+    trimmed.startsWith("/favicon")
+  ) {
     return trimmed;
   }
 
