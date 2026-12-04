@@ -167,7 +167,7 @@ export async function deletePropertyAction(formData: FormData) {
         .maybeSingle();
       projectSlug = proj?.slug || null;
     }
-    await revalidatePropertyPublicCache({ slug: property?.slug, projectSlug });
+    await revalidatePropertyPublicCache({ slug: property?.slug, projectSlug, tenantId: (property as any)?.tenant_id || tenantId });
     return { success: true, message: "ลบทรัพย์สำเร็จ" };
   } catch (error: unknown) {
     console.error("deletePropertyAction → error:", error);

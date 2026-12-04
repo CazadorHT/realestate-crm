@@ -118,7 +118,7 @@ export async function softDeleteProperty(id: string) {
         .maybeSingle();
       projectSlug = proj?.slug || null;
     }
-    await revalidatePropertyPublicCache({ slug: prop.slug, projectSlug });
+    await revalidatePropertyPublicCache({ slug: prop.slug, projectSlug, tenantId: (prop as any)?.tenant_id || tenantId });
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: mapDbError(err) };
@@ -206,7 +206,7 @@ export async function restoreProperty(id: string) {
         .maybeSingle();
       projectSlug = proj?.slug || null;
     }
-    await revalidatePropertyPublicCache({ slug: prop.slug, projectSlug });
+    await revalidatePropertyPublicCache({ slug: prop.slug, projectSlug, tenantId: (prop as any)?.tenant_id || tenantId });
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: mapDbError(err) };
@@ -304,7 +304,7 @@ export async function permanentDeleteProperty(id: string) {
         .maybeSingle();
       projectSlug = proj?.slug || null;
     }
-    await revalidatePropertyPublicCache({ slug: prop.slug, projectSlug });
+    await revalidatePropertyPublicCache({ slug: prop.slug, projectSlug, tenantId: (prop as any)?.tenant_id || tenantId });
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: mapDbError(err) };

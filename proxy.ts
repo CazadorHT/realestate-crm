@@ -251,10 +251,19 @@ export async function proxy(request: NextRequest) {
     requestHeaders.set("cookie", cookieHeader);
 
     let finalResponse;
-    // Routes natively supported by app/(public)/[lang] MUST NOT be rewritten:
-    // - /en, /zh, /ru (Home)
+    // Routes natively supported by app/(public)/[lang] MUST NOT be rewritten
+    // (100% Static ISR Edge Caching across /en, /zh, /ru)
+    const NATIVE_LANG_STATIC_PATHS = new Set([
+      "/",
+      "/properties/short-term-rent",
+      "/properties/office-for-rent",
+      "/properties/pet-friendly-condo",
+      "/properties/prime-cbd",
+      "/properties/luxury-villa",
+    ]);
     const isNativeLangRoute =
-      ["en", "zh", "ru"].includes(firstPart) && pathParts.length === 2;
+      ["en", "zh", "ru"].includes(firstPart) &&
+      NATIVE_LANG_STATIC_PATHS.has(pathnameWithoutLocale);
 
     if (isLocalePath && !isNativeLangRoute) {
       const rewriteUrl = request.nextUrl.clone();
