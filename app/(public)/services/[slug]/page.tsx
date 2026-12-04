@@ -4,6 +4,10 @@ import { buildServiceDetailMetadata, ServiceDetailContent } from "./service-deta
 export const revalidate = 31536000;
 export const dynamicParams = true;
 
+export function generateStaticParams() {
+  return [];
+}
+
 export async function generateMetadata(props: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {

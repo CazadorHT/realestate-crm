@@ -29,7 +29,7 @@ export async function HeroSection({
   // ⚡️ Parallel fetch for faster TTFB
   const [translations, config] = await Promise.all([
     getServerTranslations(locale || "th"),
-    getSiteSettings()
+    getSiteSettings({ publicOnly: true })
   ]);
   
   const { t } = translations;

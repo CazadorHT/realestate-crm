@@ -23,6 +23,11 @@ import { NearbyStationsSection } from "@/components/public/near-station/NearbySt
 import { generateStationFAQSchema } from "@/lib/seo-utils";
 
 export const revalidate = 31536000; // 1 year long-term cache (ISR with on-demand purge)
+export const dynamicParams = true;
+
+export function generateStaticParams() {
+  return [];
+}
 
 const DETAIL_LOCALIZATION: Record<string, Record<string, string>> = {
   breadcrumb_home: {

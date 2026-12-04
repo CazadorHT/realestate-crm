@@ -7,6 +7,10 @@ import {
 
 export const revalidate = 31536000;
 export const dynamicParams = true;
+
+export function generateStaticParams() {
+  return [];
+}
 const VALID_FOREIGN_LANGS = ["en", "zh", "ru"];
 
 export async function generateMetadata(props: {

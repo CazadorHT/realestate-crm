@@ -7,6 +7,10 @@ import {
 export const revalidate = 31536000; // 1 year 100% Static ISR (purged on-demand via revalidatePropertyPublicCache)
 export const dynamicParams = true;
 
+export function generateStaticParams() {
+  return [];
+}
+
 export async function generateMetadata(props: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
