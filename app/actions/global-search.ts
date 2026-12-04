@@ -51,7 +51,7 @@ export async function globalSearchAction(query: string): Promise<SearchResult[]>
       let q = getBaseQuery(
         "properties", 
         "id, title, popular_area, district, province, property_type, address_line1, assigned_to, project_id, projects:projects!properties_core_project_id_fkey(name)"
-      );
+      ).is("deleted_at", null);
       if (isUUID) return q.eq("id", cleanQuery).limit(10);
 
       const tokens = cleanQuery.split(/\s+/).filter(t => t.length > 0);

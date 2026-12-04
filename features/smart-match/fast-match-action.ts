@@ -3,6 +3,8 @@
 import { requireAuthContext, assertStaff } from "@/lib/authz";
 import { generateText } from "@/lib/ai/gemini";
 import { getNearbyNeighborhoods } from "@/lib/utils/nearby-areas";
+import { getPublicImageUrl } from "@/features/properties/image-utils";
+import { queryPublicPropertiesView } from "@/lib/supabase/public-list-view";
 
 export interface FastMatchProperty {
   id: string;
@@ -75,13 +77,14 @@ async function getAvailablePopularAreas(supabase: any): Promise<string[]> {
   }
 
   try {
-    // 2. Fetch distinct popular_area from active properties
-    const { data: propAreas } = await supabase
-      .from("properties")
-      .select("popular_area")
-      .eq("status", "ACTIVE")
-      .is("deleted_at", null)
-      .not("popular_area", "is", null);
+    // 2. Fetch distinct popular_area from active properties (lightweight view)
+    const { data: propAreas } = await queryPublicPropertiesView<any[]>((viewName) =>
+      (supabase.from(viewName) as any)
+        .select("popular_area")
+        .eq("status_int", 1)
+        .is("deleted_at", null)
+        .not("popular_area", "is", null),
+    );
 
     if (Array.isArray(propAreas)) {
       for (const p of propAreas) {
@@ -362,81 +365,75 @@ ${rawText}
         allowedDbTypes = HOUSE_TYPES;
       }
 
-      let query = (supabase as any)
-        .from("properties")
-        .select(
-          "id, title, rental_price, price, bedrooms, bathrooms, size_sqm, land_size_sqwah, district, subdistrict, popular_area, address_line1, property_type, description, images, slug, is_pet_friendly, transit_station_name, transit_distance_meters, near_transit, projects(name)",
-        )
-        .eq("status", "ACTIVE")
-        .is("deleted_at", null)
-        .in("property_type", allowedDbTypes);
+      const FAST_MATCH_COLUMNS =
+        "id, title, project_id, rental_price, price, bedrooms, bathrooms, size_sqm, land_size_sqwah, district, subdistrict, popular_area, address_line1, property_type, slug, is_pet_friendly, transit_station_name, transit_distance_meters, near_transit";
+      const RENT_LISTING_TYPES = ["rent", "both", "RENT", "BOTH", "SALE_AND_RENT"];
+      const SALE_LISTING_TYPES = ["sale", "both", "SALE", "BOTH", "SALE_AND_RENT"];
 
-      if (isRent) {
-        query = query
-          .in("listing_type", ["rent", "both", "RENT", "BOTH"])
-          .gte("rental_price", minBudget)
-          .lte("rental_price", maxBudget);
-      } else {
-        query = query
-          .in("listing_type", ["sale", "both", "SALE", "BOTH"])
-          .gte("price", minBudget)
-          .lte("price", maxBudget);
-      }
-
-      let { data: dbProps, error: dbErr } = await query.limit(80);
-
-      if (dbErr) {
-        console.warn("Database query warning (projects join), retrying plain query:", dbErr);
-        let safeQuery = (supabase as any)
-          .from("properties")
-          .select(
-            "id, title, rental_price, price, bedrooms, bathrooms, size_sqm, land_size_sqwah, district, subdistrict, popular_area, address_line1, property_type, description, images, slug, is_pet_friendly, transit_station_name, transit_distance_meters, near_transit",
-          )
-          .eq("status", "ACTIVE")
+      const { data: primaryProps } = await queryPublicPropertiesView<any[]>((viewName) => {
+        let query = (supabase.from(viewName) as any)
+          .select(FAST_MATCH_COLUMNS)
+          .eq("status_int", 1)
           .is("deleted_at", null)
           .in("property_type", allowedDbTypes);
 
         if (isRent) {
-          safeQuery = safeQuery
-            .in("listing_type", ["rent", "both", "RENT", "BOTH"])
+          query = query
+            .in("listing_type", RENT_LISTING_TYPES)
             .gte("rental_price", minBudget)
             .lte("rental_price", maxBudget);
         } else {
-          safeQuery = safeQuery
-            .in("listing_type", ["sale", "both", "SALE", "BOTH"])
+          query = query
+            .in("listing_type", SALE_LISTING_TYPES)
             .gte("price", minBudget)
             .lte("price", maxBudget);
         }
 
-        const safeRes = await safeQuery.limit(80);
-        dbProps = safeRes.data || [];
-      }
+        return query.limit(80);
+      });
+
+      let dbProps: any[] = primaryProps || [];
 
       // If strict subtype had 0 results, fall back to general residential types
-      if ((!dbProps || dbProps.length === 0) && (wantsCondo || wantsHouse)) {
-        let fallbackTypeQuery = (supabase as any)
-          .from("properties")
-          .select(
-            "id, title, rental_price, price, bedrooms, bathrooms, size_sqm, land_size_sqwah, district, subdistrict, popular_area, address_line1, property_type, description, images, slug, is_pet_friendly, transit_station_name, transit_distance_meters, near_transit, projects(name)",
-          )
-          .eq("status", "ACTIVE")
-          .is("deleted_at", null)
-          .in("property_type", RESIDENTIAL_TYPES);
+      if (dbProps.length === 0 && (wantsCondo || wantsHouse)) {
+        const { data: fallbackTypeProps } = await queryPublicPropertiesView<any[]>((viewName) => {
+          let fallbackTypeQuery = (supabase.from(viewName) as any)
+            .select(FAST_MATCH_COLUMNS)
+            .eq("status_int", 1)
+            .is("deleted_at", null)
+            .in("property_type", RESIDENTIAL_TYPES);
 
-        if (isRent) {
-          fallbackTypeQuery = fallbackTypeQuery
-            .in("listing_type", ["rent", "both", "RENT", "BOTH"])
-            .gte("rental_price", minBudget)
-            .lte("rental_price", maxBudget);
-        } else {
-          fallbackTypeQuery = fallbackTypeQuery
-            .in("listing_type", ["sale", "both", "SALE", "BOTH"])
-            .gte("price", minBudget)
-            .lte("price", maxBudget);
+          if (isRent) {
+            fallbackTypeQuery = fallbackTypeQuery
+              .in("listing_type", RENT_LISTING_TYPES)
+              .gte("rental_price", minBudget)
+              .lte("rental_price", maxBudget);
+          } else {
+            fallbackTypeQuery = fallbackTypeQuery
+              .in("listing_type", SALE_LISTING_TYPES)
+              .gte("price", minBudget)
+              .lte("price", maxBudget);
+          }
+
+          return fallbackTypeQuery.limit(60);
+        });
+        dbProps = fallbackTypeProps || [];
+      }
+
+      // Attach project names in 1 tiny batch query
+      if (dbProps.length > 0) {
+        const projIds = Array.from(new Set(dbProps.map((p: any) => p.project_id).filter(Boolean)));
+        if (projIds.length > 0) {
+          const { data: projRows } = await (supabase as any)
+            .from("projects")
+            .select("id, name")
+            .in("id", projIds);
+          const projMap = new Map((projRows || []).map((r: any) => [r.id, r]));
+          dbProps = dbProps.map((p: any) => ({
+            ...p,
+            projects: p.project_id ? projMap.get(p.project_id) ?? null : null,
+          }));
         }
-
-        const fallbackTypeRes = await fallbackTypeQuery.limit(60);
-        dbProps = fallbackTypeRes.data || [];
       }
 
       // Distant suburban districts to exclude when searching central/inner Bangkok zones
@@ -656,26 +653,25 @@ ${rawText}
 
       // Fallback: If no candidate in exact zone + budget, fetch top active listings in portfolio as realistic alternatives
       if (candidates.length === 0) {
-        let fallbackQuery = (supabase as any)
-          .from("properties")
-          .select(
-            "id, title, rental_price, price, bedrooms, bathrooms, size_sqm, land_size_sqwah, district, subdistrict, popular_area, address_line1, property_type, description, images, slug, is_pet_friendly",
-          )
-          .eq("status", "ACTIVE")
-          .is("deleted_at", null)
-          .order(isRent ? "rental_price" : "price", { ascending: true });
+        const { data: fallbackProps } = await queryPublicPropertiesView<any[]>((viewName) => {
+          let fallbackQuery = (supabase.from(viewName) as any)
+            .select(FAST_MATCH_COLUMNS)
+            .eq("status_int", 1)
+            .is("deleted_at", null)
+            .order(isRent ? "rental_price" : "price", { ascending: true });
 
-        if (isCommercial) {
-          fallbackQuery = fallbackQuery.in("property_type", COMMERCIAL_TYPES);
-        } else if (wantsCondo) {
-          fallbackQuery = fallbackQuery.in("property_type", CONDO_TYPES);
-        } else if (wantsHouse) {
-          fallbackQuery = fallbackQuery.in("property_type", HOUSE_TYPES);
-        } else {
-          fallbackQuery = fallbackQuery.in("property_type", RESIDENTIAL_TYPES);
-        }
+          if (isCommercial) {
+            fallbackQuery = fallbackQuery.in("property_type", COMMERCIAL_TYPES);
+          } else if (wantsCondo) {
+            fallbackQuery = fallbackQuery.in("property_type", CONDO_TYPES);
+          } else if (wantsHouse) {
+            fallbackQuery = fallbackQuery.in("property_type", HOUSE_TYPES);
+          } else {
+            fallbackQuery = fallbackQuery.in("property_type", RESIDENTIAL_TYPES);
+          }
 
-        const { data: fallbackProps } = await fallbackQuery.limit(10);
+          return fallbackQuery.limit(10);
+        });
         if (fallbackProps && fallbackProps.length > 0) {
           candidates = fallbackProps;
         }
@@ -683,6 +679,46 @@ ${rawText}
 
       // Slice to optimal candidate pool of 10-12 top-scored properties for Gemini
       const topCandidates = candidates.slice(0, 12);
+
+      // Hydrate descriptions & cover images ONLY for top candidates (huge egress reduction!)
+      const hydrateIds = Array.from(
+        new Set(candidates.slice(0, 16).map((c: any) => c.id).filter(Boolean)),
+      );
+      const coverUrlMap = new Map<string, string>();
+      if (hydrateIds.length > 0) {
+        const [detailsRes, mediaRes] = await Promise.all([
+          (supabase as any)
+            .from("properties_details")
+            .select("property_id, description")
+            .in("property_id", hydrateIds),
+          (supabase as any)
+            .from("property_media_v3")
+            .select("property_id, url, storage_path, is_cover, sort_order")
+            .in("property_id", hydrateIds)
+            .order("is_cover", { ascending: false })
+            .order("sort_order", { ascending: true }),
+        ]);
+
+        const descMap = new Map<string, string>();
+        for (const d of detailsRes.data || []) {
+          const desc =
+            typeof d.description === "string"
+              ? d.description
+              : d.description?.th || d.description?.en || "";
+          if (d.property_id && desc) descMap.set(d.property_id, desc);
+        }
+        for (const m of mediaRes.data || []) {
+          if (m.property_id && !coverUrlMap.has(m.property_id)) {
+            const url = getPublicImageUrl(m.url || m.storage_path);
+            if (url) coverUrlMap.set(m.property_id, url);
+          }
+        }
+        for (const c of candidates) {
+          if (!c.description && descMap.has(c.id)) {
+            c.description = descMap.get(c.id);
+          }
+        }
+      }
 
       // Prepare Candidate Summary for Gemini
       const candidateSummary = topCandidates
@@ -791,15 +827,7 @@ OUTPUT FORMAT (MUST BE VALID JSON ONLY):
       const toDisplay = finalCandidates.length > 0 ? finalCandidates : candidates.slice(0, 3);
 
       toDisplay.forEach((p: any) => {
-        let firstImg: string | null = null;
-        try {
-          if (p.images) {
-            const parsed = typeof p.images === "string" ? JSON.parse(p.images) : p.images;
-            if (Array.isArray(parsed) && parsed.length > 0) firstImg = parsed[0];
-          }
-        } catch {
-          // ignore image parse error
-        }
+        const firstImg: string | null = coverUrlMap.get(p.id) || null;
 
         if (!allSelectedProperties.some((x) => x.id === p.id)) {
           allSelectedProperties.push({
@@ -828,15 +856,7 @@ OUTPUT FORMAT (MUST BE VALID JSON ONLY):
         .slice(0, 10);
 
       otherCandidates.forEach((p: any) => {
-        let firstImg: string | null = null;
-        try {
-          if (p.images) {
-            const parsed = typeof p.images === "string" ? JSON.parse(p.images) : p.images;
-            if (Array.isArray(parsed) && parsed.length > 0) firstImg = parsed[0];
-          }
-        } catch {
-          // ignore image parse error
-        }
+        const firstImg: string | null = coverUrlMap.get(p.id) || null;
 
         if (!allOtherProperties.some((x) => x.id === p.id) && !allSelectedProperties.some((x) => x.id === p.id)) {
           allOtherProperties.push({

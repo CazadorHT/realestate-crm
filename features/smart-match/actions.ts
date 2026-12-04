@@ -15,6 +15,8 @@ import { Database } from "@/lib/database.types.generated";
 import { mapDbError } from "@/lib/db-error";
 import { getOfficePrice } from "@/lib/property-utils";
 import { getDistrictName } from "@/lib/utils/provinces";
+import { getPublicImageUrl } from "@/features/properties/image-utils";
+import { queryPublicPropertiesView } from "@/lib/supabase/public-list-view";
 
 type PropertyWithImages = any;
 
@@ -368,61 +370,99 @@ export async function searchPropertiesAction(criteria: SearchCriteria) {
   if (sessionError)
     console.error("Error creating search session:", sessionError);
 
-  let query = (supabase as any)
-    .from("properties")
-    .select(
-      "id, slug, title, title_en, title_cn, title_ru, project_id, projects(id, name), price, rental_price, original_price, original_rental_price, rent_price_per_sqm, price_per_sqm, size_sqm, bedrooms, bathrooms, near_transit, transit_station_name, transit_station_name_en, transit_station_name_cn, transit_station_name_ru, transit_type, transit_distance_meters, property_type, popular_area, popular_area_en, popular_area_cn, popular_area_ru, district, province, property_images(image_url, is_cover, sort_order), amenities",
-    )
-    .eq("status", "ACTIVE")
-    .is("deleted_at", null);
+  const { data: rawProperties, error: propertiesError } = await queryPublicPropertiesView<any[]>((viewName) => {
+    let query = (supabase.from(viewName) as any)
+      .select(
+        "id, slug, title, title_en, title_cn, title_ru, project_id, price, rental_price, original_price, original_rental_price, rent_price_per_sqm, price_per_sqm, size_sqm, bedrooms, bathrooms, near_transit, transit_station_name, transit_station_name_en, transit_station_name_cn, transit_station_name_ru, transit_type, transit_distance_meters, property_type, popular_area, popular_area_en, popular_area_cn, popular_area_ru, district, province, amenities",
+      )
+      .eq("status_int", 1)
+      .is("deleted_at", null);
 
-  if (criteria.purpose === "BUY" || criteria.purpose === "INVEST") {
-    query = query.in("listing_type", ["SALE", "SALE_AND_RENT"]);
-  } else if (criteria.purpose === "RENT") {
-    query = query.in("listing_type", ["RENT", "SALE_AND_RENT"]);
-  }
+    if (criteria.purpose === "BUY" || criteria.purpose === "INVEST") {
+      query = query.in("listing_type", ["SALE", "SALE_AND_RENT"]);
+    } else if (criteria.purpose === "RENT") {
+      query = query.in("listing_type", ["RENT", "SALE_AND_RENT"]);
+    }
 
-  // Database-level Budget Filtering to minimize egress traffic
-  if (criteria.purpose === "RENT") {
-    if (criteria.budgetMin !== undefined && criteria.budgetMin > 0) {
-      query = query.or(`rental_price.gte.${criteria.budgetMin},original_rental_price.gte.${criteria.budgetMin}`);
-    }
-    if (criteria.budgetMax !== undefined && criteria.budgetMax < 999999999) {
-      query = query.or(`rental_price.lte.${criteria.budgetMax},original_rental_price.lte.${criteria.budgetMax}`);
-    }
-  } else {
-    if (criteria.budgetMin !== undefined && criteria.budgetMin > 0) {
-      query = query.or(`price.gte.${criteria.budgetMin},original_price.gte.${criteria.budgetMin}`);
-    }
-    if (criteria.budgetMax !== undefined && criteria.budgetMax < 999999999) {
-      query = query.or(`price.lte.${criteria.budgetMax},original_price.lte.${criteria.budgetMax}`);
-    }
-  }
-
-  // Filter Type
-  if (criteria.propertyType) {
-    if (criteria.propertyType === "VILLA") {
-      query = query.or(
-        "property_type.in.(VILLA,POOL_VILLA),and(property_type.eq.HOUSE,or(price.gte.8000000,original_price.gte.8000000,rental_price.gte.60000,original_rental_price.gte.60000))",
-      );
+    // Database-level Budget Filtering to minimize egress traffic
+    if (criteria.purpose === "RENT") {
+      if (criteria.budgetMin !== undefined && criteria.budgetMin > 0) {
+        query = query.or(`rental_price.gte.${criteria.budgetMin},original_rental_price.gte.${criteria.budgetMin}`);
+      }
+      if (criteria.budgetMax !== undefined && criteria.budgetMax < 999999999) {
+        query = query.or(`rental_price.lte.${criteria.budgetMax},original_rental_price.lte.${criteria.budgetMax}`);
+      }
     } else {
-      query = query.eq("property_type", criteria.propertyType);
+      if (criteria.budgetMin !== undefined && criteria.budgetMin > 0) {
+        query = query.or(`price.gte.${criteria.budgetMin},original_price.gte.${criteria.budgetMin}`);
+      }
+      if (criteria.budgetMax !== undefined && criteria.budgetMax < 999999999) {
+        query = query.or(`price.lte.${criteria.budgetMax},original_price.lte.${criteria.budgetMax}`);
+      }
     }
-  }
 
-  // Filter Size
-  if (criteria.sizeMin !== undefined) {
-    query = query.gte("size_sqm", criteria.sizeMin);
-  }
-  if (criteria.sizeMax !== undefined) {
-    query = query.lte("size_sqm", criteria.sizeMax);
-  }
+    // Filter Type
+    if (criteria.propertyType) {
+      if (criteria.propertyType === "VILLA") {
+        query = query.or(
+          "property_type.in.(VILLA,POOL_VILLA),and(property_type.eq.HOUSE,or(price.gte.8000000,original_price.gte.8000000,rental_price.gte.60000,original_rental_price.gte.60000))",
+        );
+      } else {
+        query = query.eq("property_type", criteria.propertyType);
+      }
+    }
 
-  const { data: properties, error: propertiesError } = await query.limit(100);
+    // Filter Size
+    if (criteria.sizeMin !== undefined) {
+      query = query.gte("size_sqm", criteria.sizeMin);
+    }
+    if (criteria.sizeMax !== undefined) {
+      query = query.lte("size_sqm", criteria.sizeMax);
+    }
+
+    return query.limit(100);
+  });
+
   if (propertiesError)
     throw new Error(
       mapDbError(propertiesError) || "Failed to fetch properties",
     );
+
+  // Batch-fetch cover images & project names for matched rows (routed via Cloudflare CDN)
+  const properties = rawProperties || [];
+  const coverImageMap = new Map<string, string>();
+  const projectMap = new Map<string, { id: string; name: any }>();
+  if (properties.length > 0) {
+    const propIds = properties.map((p: any) => p.id);
+    const projIds = Array.from(new Set(properties.map((p: any) => p.project_id).filter(Boolean)));
+    const [mediaRes, projRes] = await Promise.all([
+      (supabase as any)
+        .from("property_media_v3")
+        .select("property_id, url, storage_path, is_cover, sort_order")
+        .in("property_id", propIds)
+        .order("is_cover", { ascending: false })
+        .order("sort_order", { ascending: true }),
+      projIds.length > 0
+        ? (supabase as any).from("projects").select("id, name").in("id", projIds)
+        : Promise.resolve({ data: [] }),
+    ]);
+    for (const m of mediaRes.data || []) {
+      if (m.property_id && !coverImageMap.has(m.property_id)) {
+        const url = getPublicImageUrl(m.url || m.storage_path);
+        if (url) coverImageMap.set(m.property_id, url);
+      }
+    }
+    for (const proj of projRes.data || []) {
+      if (proj.id) projectMap.set(proj.id, proj);
+    }
+    for (const p of properties) {
+      if (p.project_id && projectMap.has(p.project_id)) {
+        p.projects = projectMap.get(p.project_id);
+      }
+      const cover = coverImageMap.get(p.id);
+      p.property_images = cover ? [{ image_url: cover, is_cover: true, sort_order: 0 }] : [];
+    }
+  }
 
   // 3. Post-query Budget Filter
   let filteredProperties = properties || [];
