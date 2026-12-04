@@ -1146,29 +1146,60 @@ export const getAllPropertySlugs = unstable_cache(
     has_ru?: boolean;
   }[]> => {
     const supabase = createPublicClient();
-    const { data, error } = await supabase
-      .from("properties")
-      .select("slug, updated_at, title_en, description_en, title_cn, description_cn, title_ru, description_ru, images")
-      .eq("status_int", 1)
-      .is("deleted_at", null)
-      .not("slug", "is", null);
+    const [{ data: coreRows, error }, { data: coverRows }] = await Promise.all([
+      supabase
+        .from("properties_core")
+        .select("id, slug, updated_at, details:properties_details(title, description)")
+        .eq("status", 1)
+        .is("deleted_at", null)
+        .not("slug", "is", null),
+      supabase
+        .from("property_media_v3")
+        .select("property_id, url, storage_path")
+        .eq("is_cover", true),
+    ]);
 
-    if (error || !data) return [];
-    return ((data as any[]) || []).map((item: any) => {
-      const safeImages = getSafeImages(item.images);
-      const coverImg = safeImages.find((img) => img.is_cover) || safeImages[0];
-      const imageUrl = coverImg?.url || undefined;
+    if (error) {
+      // Throw inside unstable_cache so Next.js never caches an empty sitemap for 1 year on transient DB errors
+      throw new Error(`getAllPropertySlugs failed: ${error.message}`);
+    }
 
-      return {
-        slug: item.slug,
-        updated_at: item.updated_at || new Date().toISOString(),
-        image_url: imageUrl,
-        has_en: Boolean(item.title_en?.trim() || item.description_en?.trim()),
-        has_zh: Boolean(item.title_cn?.trim() || item.description_cn?.trim()),
-        has_ru: Boolean(item.title_ru?.trim() || item.description_ru?.trim()),
-      };
-    });
+    const coverByPropId = new Map<string, string>();
+    for (const m of (coverRows || []) as Array<{ property_id: string | null; url: string | null; storage_path: string | null }>) {
+      const rawUrl = m.url || m.storage_path;
+      if (m.property_id && rawUrl && !coverByPropId.has(m.property_id)) {
+        const resolved = getPublicImageUrl(rawUrl);
+        if (resolved) coverByPropId.set(m.property_id, resolved);
+      }
+    }
+
+    type CoreSlugRow = {
+      id: string;
+      slug: string | null;
+      updated_at: string | null;
+      details:
+        | { title?: Record<string, string> | null; description?: Record<string, string> | null }
+        | Array<{ title?: Record<string, string> | null; description?: Record<string, string> | null }>
+        | null;
+    };
+
+    return ((coreRows || []) as unknown as CoreSlugRow[])
+      .filter((item): item is CoreSlugRow & { slug: string } => Boolean(item.slug))
+      .map((item) => {
+        const details = Array.isArray(item.details) ? item.details[0] : item.details;
+        const title = details?.title;
+        const desc = details?.description;
+
+        return {
+          slug: item.slug,
+          updated_at: item.updated_at || new Date().toISOString(),
+          image_url: coverByPropId.get(item.id) || undefined,
+          has_en: Boolean(title?.en?.trim() || desc?.en?.trim()),
+          has_zh: Boolean(title?.cn?.trim() || desc?.cn?.trim()),
+          has_ru: Boolean(title?.ru?.trim() || desc?.ru?.trim()),
+        };
+      });
   },
-  ["all-property-slugs-v3"],
+  ["all-property-slugs-v4"],
   { revalidate: 31536000, tags: ["properties", "property-slugs", "public-data"] }
 );

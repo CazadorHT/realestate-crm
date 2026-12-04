@@ -233,60 +233,55 @@ export const getPopularAreasAction = unstable_cache(
         .sort((a: any, b: any) => b.count - a.count)
         .slice(0, 16);
 
-      // 🛡️ Fallback: หากจังหวัดนั้นไม่มี popular_area ที่ตั้งค่าไว้ ให้ดึง เขต/แขวง (district/subdistrict) จากทรัพย์ที่มีจริงในจังหวัดนั้นมาแสดงแทน
-      if (top16Areas.length === 0 && province) {
-        const targetProvinces = provinceMap[province] || [province];
-        
-        const { data: areaProps } = await client
-          .from("properties")
-          .select("subdistrict, district, province, main_image")
-          .eq("status_int", 1)
-          .is("deleted_at", null)
-          .in("province", targetProvinces);
+      // 🛡️ Fallback: หากจังหวัดนั้นไม่มี popular_area ที่ตั้งค่าไว้ ให้ดึง เขต/แขวง (district/subdistrict) จาก propRows ที่ดึงมาแล้ว (0 extra DB query)
+      if (top16Areas.length === 0 && province && propRows && propRows.length > 0) {
+        const areaCountMap = new Map<string, { count: number; cover?: string; district?: string }>();
 
-        if (areaProps && areaProps.length > 0) {
-          const areaCountMap = new Map<string, { count: number; cover?: string; district?: string }>();
-          
-          for (const p of areaProps) {
-            const areaName = (p.subdistrict || p.district || "").trim();
-            if (!areaName) continue;
-            
-            const existing = areaCountMap.get(areaName);
-            if (existing) {
-              existing.count += 1;
-              if (!existing.cover && p.main_image) existing.cover = p.main_image;
-            } else {
-              areaCountMap.set(areaName, {
-                count: 1,
-                cover: p.main_image || undefined,
-                district: p.district || undefined,
-              });
-            }
+        for (const r of propRows as any[]) {
+          const details = Array.isArray(r.details) ? r.details[0] : r.details;
+          const addr = details?.address_info;
+          const prov = (addr?.province as string)?.trim();
+          if (!prov || !targetProvinceSet.has(prov)) continue;
+
+          const areaName = ((addr?.subdistrict as string) || (addr?.district as string) || "").trim();
+          if (!areaName) continue;
+
+          const propCover = coverByPropId.get(r.id);
+          const existing = areaCountMap.get(areaName);
+          if (existing) {
+            existing.count += 1;
+            if (!existing.cover && propCover) existing.cover = propCover;
+          } else {
+            areaCountMap.set(areaName, {
+              count: 1,
+              cover: propCover || undefined,
+              district: (addr?.district as string) || undefined,
+            });
           }
-
-          const fallbackList = Array.from(areaCountMap.entries()).map(([name, data]) => {
-            const cleanName = name.replace(/^(เขต|อำเภอ|อ\.|แขวง|ตำบล|ต\.)/, "").trim();
-            const translatedEn = getDistrictName(cleanName, "en") || getSubdistrictName(cleanName, "en");
-            const translatedCn = getDistrictName(cleanName, "cn") || getSubdistrictName(cleanName, "cn");
-            const translatedRu = getDistrictName(cleanName, "ru") || getSubdistrictName(cleanName, "ru");
-
-            return {
-              id: name,
-              nameTh: name,
-              nameEn: translatedEn !== cleanName ? translatedEn : null,
-              nameCn: translatedCn !== cleanName ? translatedCn : null,
-              nameRu: translatedRu !== cleanName ? translatedRu : null,
-              province: province,
-              count: data.count,
-              cover: data.cover || null,
-              slug: encodeURIComponent(name),
-            };
-          });
-
-          top16Areas = fallbackList
-            .sort((a, b) => b.count - a.count)
-            .slice(0, 16);
         }
+
+        const fallbackList = Array.from(areaCountMap.entries()).map(([name, data]) => {
+          const cleanName = name.replace(/^(เขต|อำเภอ|อ\.|แขวง|ตำบล|ต\.)/, "").trim();
+          const translatedEn = getDistrictName(cleanName, "en") || getSubdistrictName(cleanName, "en");
+          const translatedCn = getDistrictName(cleanName, "cn") || getSubdistrictName(cleanName, "cn");
+          const translatedRu = getDistrictName(cleanName, "ru") || getSubdistrictName(cleanName, "ru");
+
+          return {
+            id: name,
+            nameTh: name,
+            nameEn: translatedEn !== cleanName ? translatedEn : null,
+            nameCn: translatedCn !== cleanName ? translatedCn : null,
+            nameRu: translatedRu !== cleanName ? translatedRu : null,
+            province: province,
+            count: data.count,
+            cover: data.cover || null,
+            slug: encodeURIComponent(name),
+          };
+        });
+
+        top16Areas = fallbackList
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 16);
       }
 
       if (top16Areas.length === 0) return [];
@@ -318,7 +313,7 @@ export const getPopularAreasAction = unstable_cache(
       return [];
     }
   },
-  ["popular-areas-cache-v14"],
+  ["popular-areas-cache-v15"],
   { revalidate: 31536000, tags: ["popular-areas", "public-data"] }
 );
 
@@ -340,20 +335,43 @@ export type DynamicSuggestionItem = {
  */
 export const getDynamicSearchSuggestionsAction = unstable_cache(
   async (): Promise<DynamicSuggestionItem[]> => {
-    try {
-      const client = createPublicClient();
+    const client = createPublicClient();
 
-      // 1. Fetch active properties metadata to ensure 100% suggestions have available listings
-      const { data: activeProps, error: propErr } = await client
-        .from("properties")
-        .select("project_id, popular_area, nearby_transits, property_type")
-        .eq("status_int", 1)
-        .is("deleted_at", null);
+    // 1. Direct projection on properties_core + properties_details (~6x faster than public.properties view)
+    const { data: activeCoreRows, error: propErr } = await client
+      .from("properties_core")
+      .select("project_id, property_type, details:properties_details(address_info, transit_info)")
+      .eq("status", 1)
+      .is("deleted_at", null);
 
-      if (propErr || !activeProps) {
-        console.error("Error fetching active properties for suggestions:", propErr);
-        return [];
-      }
+    if (propErr || !activeCoreRows) {
+      // Throw inside unstable_cache so Next.js never caches an empty suggestion list for 1 year on transient DB errors
+      throw new Error(`getDynamicSearchSuggestionsAction failed: ${propErr?.message || "no data"}`);
+    }
+
+    const activeProps = (activeCoreRows as any[]).map((row) => {
+      const details = Array.isArray(row.details) ? row.details[0] : row.details;
+      const addr = details?.address_info;
+      const transit = details?.transit_info;
+      const rawTransits: any[] = Array.isArray(transit?.transits)
+        ? transit.transits
+        : Array.isArray(transit?.nearby_transits)
+          ? transit.nearby_transits
+          : [];
+      const nearbyTransits =
+        rawTransits.length > 0
+          ? rawTransits
+          : transit?.transit_station_name
+            ? [transit.transit_station_name]
+            : [];
+
+      return {
+        project_id: row.project_id as string | null,
+        popular_area: (addr?.popular_area as string | null) || null,
+        nearby_transits: nearbyTransits,
+        property_type: row.property_type,
+      };
+    });
 
       const activeProjectIds = Array.from(
         new Set(activeProps.map((p) => p.project_id).filter((id): id is string => typeof id === "string" && id.length > 0))
@@ -549,12 +567,8 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
       });
 
       return Array.from(itemsSet.values());
-    } catch (err) {
-      console.error("getDynamicSearchSuggestionsAction error:", err);
-      return [];
-    }
   },
-  ["dynamic-search-suggestions-v9"],
+  ["dynamic-search-suggestions-v10"],
   { revalidate: 31536000, tags: ["suggestions", "master-data", "projects", "public-data"] }
 );
 

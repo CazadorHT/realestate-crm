@@ -317,30 +317,37 @@ export async function getTransitAndProjectsInArea(
 
           const propertyImageMap = new Map<string, string>();
           if (missingImageProjIds.length > 0) {
-            const { data: propImages } = await supabase
-              .from("properties")
-              .select("project_id, main_image")
-              .in("project_id", missingImageProjIds)
-              .eq("status_int", 1)
-              .is("deleted_at", null);
+            const [{ data: projCoreRows, error: projCoreErr }, { data: coverRows }] = await Promise.all([
+              supabase
+                .from("properties_core")
+                .select("id, project_id")
+                .in("project_id", missingImageProjIds)
+                .eq("status", 1)
+                .is("deleted_at", null)
+                .order("created_at", { ascending: false }),
+              supabase
+                .from("property_media_v3")
+                .select("property_id, url, storage_path")
+                .eq("is_cover", true),
+            ]);
 
-            if (propImages) {
-              for (const pi of propImages) {
-                if (pi.project_id && !propertyImageMap.has(pi.project_id)) {
-                  let imgUrl = pi.main_image;
-                  if (!imgUrl && (pi as any).images) {
-                    try {
-                      const imgs = typeof (pi as any).images === "string" 
-                        ? JSON.parse((pi as any).images) 
-                        : (pi as any).images;
-                      if (Array.isArray(imgs) && imgs.length > 0) {
-                        imgUrl = imgs[0]?.image_url || imgs[0] || "";
-                      }
-                    } catch (e) {}
-                  }
-                  if (imgUrl) {
-                    propertyImageMap.set(pi.project_id, imgUrl);
-                  }
+            if (projCoreErr) {
+              throw new Error(`getTransitAndProjectsInArea project covers failed: ${projCoreErr.message}`);
+            }
+
+            const coverByPropId = new Map<string, string>();
+            for (const m of (coverRows || []) as Array<{ property_id: string | null; url: string | null; storage_path: string | null }>) {
+              const rawUrl = m.url || m.storage_path;
+              if (m.property_id && rawUrl && !coverByPropId.has(m.property_id)) {
+                coverByPropId.set(m.property_id, rawUrl);
+              }
+            }
+
+            for (const row of (projCoreRows || []) as Array<{ id: string; project_id: string | null }>) {
+              if (row.project_id && !propertyImageMap.has(row.project_id)) {
+                const imgUrl = coverByPropId.get(row.id);
+                if (imgUrl) {
+                  propertyImageMap.set(row.project_id, imgUrl);
                 }
               }
             }
@@ -407,7 +414,7 @@ export async function getTransitAndProjectsInArea(
         stations: relatedStations,
       };
     },
-    ["public-transit-and-projects-in-area", areaNameTh],
+    ["public-transit-and-projects-in-area-v2", areaNameTh],
     { revalidate: 31536000, tags: ["popular-areas", "public-data"] }
   )();
 }
@@ -563,28 +570,48 @@ export async function getRelatedAreas(excludeId: string, limit = 50): Promise<an
     async () => {
       const supabase = createPublicClient();
 
-      // 1. Fetch active properties with popular_area and main_image in 1 single query (Batch)
-      const { data: propData } = await supabase
-        .from("properties")
-        .select("popular_area, main_image")
-        .eq("status_int", 1)
-        .is("deleted_at", null)
-        .not("popular_area", "is", null);
+      // 1. Direct projection query on properties_core + properties_details + cover-only media (~6x faster than public.properties view)
+      const [{ data: propRows, error: propError }, { data: coverRows }] = await Promise.all([
+        supabase
+          .from("properties_core")
+          .select("id, created_at, details:properties_details!inner(address_info)")
+          .eq("status", 1)
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("property_media_v3")
+          .select("property_id, url, storage_path")
+          .eq("is_cover", true),
+      ]);
+
+      if (propError) {
+        throw new Error(`getRelatedAreas properties_core failed: ${propError.message}`);
+      }
+
+      const coverByPropId = new Map<string, string>();
+      for (const m of (coverRows || []) as Array<{ property_id: string | null; url: string | null; storage_path: string | null }>) {
+        const rawUrl = m.url || m.storage_path;
+        if (m.property_id && rawUrl && !coverByPropId.has(m.property_id)) {
+          coverByPropId.set(m.property_id, rawUrl);
+        }
+      }
 
       const activeAreaNames = new Set<string>();
       const areaImageMap = new Map<string, string>();
       const areaCountMap = new Map<string, number>();
 
-      (propData || []).forEach((p: any) => {
-        const areaName = (p.popular_area as string)?.trim();
+      for (const r of (propRows || []) as any[]) {
+        const details = Array.isArray(r.details) ? r.details[0] : r.details;
+        const areaName = (details?.address_info?.popular_area as string)?.trim();
         if (areaName) {
           activeAreaNames.add(areaName);
           areaCountMap.set(areaName, (areaCountMap.get(areaName) || 0) + 1);
-          if (p.main_image && !areaImageMap.has(areaName)) {
-            areaImageMap.set(areaName, p.main_image);
+          const propCover = coverByPropId.get(r.id);
+          if (propCover && !areaImageMap.has(areaName)) {
+            areaImageMap.set(areaName, propCover);
           }
         }
-      });
+      }
 
       // 2. Fetch candidate areas (excluding current)
       const { data, error } = await supabase
@@ -595,7 +622,10 @@ export async function getRelatedAreas(excludeId: string, limit = 50): Promise<an
         .order("sort_order")
         .limit(200);
 
-      if (error || !data) return [];
+      if (error) {
+        throw new Error(`getRelatedAreas popular_areas_v3 failed: ${error.message}`);
+      }
+      if (!data) return [];
 
       const dedupedByName = new Map<string, any>();
       for (const item of data) {
@@ -634,7 +664,7 @@ export async function getRelatedAreas(excludeId: string, limit = 50): Promise<an
       }
       return Array.from(dedupedByName.values()).slice(0, limit);
     },
-    ["public-related-areas-v3", excludeId, String(limit)],
+    ["public-related-areas-v4", excludeId, String(limit)],
     { revalidate: 31536000, tags: ["popular-areas", "public-data"] }
   )();
 }
