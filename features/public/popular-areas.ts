@@ -119,23 +119,39 @@ export const getPopularAreasAction = unstable_cache(
         ภูเก็ต: ["ภูเก็ต", "Phuket"],
       };
 
-      // 1. Direct projection query on properties_core + properties_details (~10x faster than public.properties view)
+      // 1. Direct projection query on properties_core + properties_details + cover media (~10x faster than public.properties view)
       const targetProvinces = (province && provinceMap[province])
         ? provinceMap[province]
         : (province ? [province] : bkkVicinity);
       const targetProvinceSet = new Set(targetProvinces);
 
-      const { data: propRows, error: propErr } = await client
-        .from("properties_core")
-        .select("details:properties_details!inner(address_info)")
-        .eq("status", 1)
-        .is("deleted_at", null);
+      const [{ data: propRows, error: propErr }, { data: coverMediaRows }] = await Promise.all([
+        client
+          .from("properties_core")
+          .select("id, created_at, details:properties_details!inner(address_info)")
+          .eq("status", 1)
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false }),
+        client
+          .from("property_media_v3")
+          .select("property_id, url, storage_path")
+          .eq("is_cover", true),
+      ]);
 
       if (propErr) {
         console.error("Error fetching active property counts by area:", propErr.message);
       }
 
+      const coverByPropId = new Map<string, string>();
+      for (const m of (coverMediaRows || []) as any[]) {
+        const img = m.url || m.storage_path;
+        if (m.property_id && img && !coverByPropId.has(m.property_id)) {
+          coverByPropId.set(m.property_id, img);
+        }
+      }
+
       const areaCounts = new Map<string, number>();
+      const areaCoverMap = new Map<string, string>();
       for (const r of (propRows || []) as any[]) {
         const details = Array.isArray(r.details) ? r.details[0] : r.details;
         const addr = details?.address_info;
@@ -144,6 +160,10 @@ export const getPopularAreasAction = unstable_cache(
         const area = (addr?.popular_area as string)?.trim().toLowerCase();
         if (area) {
           areaCounts.set(area, (areaCounts.get(area) || 0) + 1);
+          const propCover = coverByPropId.get(r.id);
+          if (propCover && !areaCoverMap.has(area)) {
+            areaCoverMap.set(area, propCover);
+          }
         }
       }
 
@@ -183,9 +203,33 @@ export const getPopularAreasAction = unstable_cache(
         };
       });
 
-      // คัดเลือกเฉพาะ Top 16 ย่านที่มีจำนวนทรัพย์จริงสูงสุด
-      let top16Areas = preMappedAreas
-        .filter((a: any) => a.count > 0)
+      // Deduplicate by normalized Thai name (e.g. "บางนา" in กรุงเทพมหานคร vs สมุทรปราการ)
+      // Prefer exact requested province & cleaner canonical slug (without numeric suffix like -1614)
+      const dedupedAreaMap = new Map<string, (typeof preMappedAreas)[number]>();
+      for (const area of preMappedAreas) {
+        if (area.count <= 0) continue;
+        const key = area.nameTh.trim().toLowerCase();
+        if (!key) continue;
+        const existing = dedupedAreaMap.get(key);
+        if (!existing) {
+          dedupedAreaMap.set(key, area);
+          continue;
+        }
+        const existingHasNumericSlug = /-\d+$/.test(existing.slug || "");
+        const currentHasNumericSlug = /-\d+$/.test(area.slug || "");
+        const currentMatchesProv = province && area.province === province;
+        const existingMatchesProv = province && existing.province === province;
+        if (
+          (currentMatchesProv && !existingMatchesProv) ||
+          (existingHasNumericSlug && !currentHasNumericSlug) ||
+          (!existing.cover && area.cover && existingMatchesProv === currentMatchesProv)
+        ) {
+          dedupedAreaMap.set(key, area);
+        }
+      }
+
+      // คัดเลือกเฉพาะ Top 16 ย่านที่มีจำนวนทรัพย์จริงสูงสุด (ไม่ซ้ำชื่อ)
+      let top16Areas = Array.from(dedupedAreaMap.values())
         .sort((a: any, b: any) => b.count - a.count)
         .slice(0, 16);
 
@@ -247,51 +291,10 @@ export const getPopularAreasAction = unstable_cache(
 
       if (top16Areas.length === 0) return [];
 
-      // 4. [S-Tier Optimization] ดึงรูปภาพภาพหน้าปก (main_image) จากทรัพย์สินล่าสุดในแต่ละย่าน (เฉพาะท็อป 16 ย่านเท่านั้น)
-      const targetProvincesForCover = (province && provinceMap[province])
-        ? provinceMap[province]
-        : (province ? [province] : bkkVicinity);
-
-      const targetAreaNames = top16Areas.map((a: any) => a.nameTh).filter(Boolean);
-
-      let propsCoverQuery = client
-        .from("properties")
-        .select("popular_area, subdistrict, district, main_image")
-        .eq("status_int", 1)
-        .is("deleted_at", null)
-        .not("main_image", "is", null)
-        .order("created_at", { ascending: false });
-
-      if (targetProvincesForCover.length > 0) {
-        propsCoverQuery = propsCoverQuery.in("province", targetProvincesForCover);
-      }
-
-      if (targetAreaNames.length > 0) {
-        const formattedNames = targetAreaNames.map((n: string) => `"${n}"`).join(",");
-        propsCoverQuery = propsCoverQuery.or(
-          `popular_area.in.(${formattedNames}),subdistrict.in.(${formattedNames}),district.in.(${formattedNames})`
-        );
-      }
-
-      const { data: recentProps } = await propsCoverQuery;
-
-      const areaCoverMap = new Map<string, string>();
-      if (recentProps) {
-        for (const p of recentProps) {
-          const areaClean = (p.popular_area || p.subdistrict || p.district || "").trim().toLowerCase();
-          if (areaClean && p.main_image && !areaCoverMap.has(areaClean)) {
-            areaCoverMap.set(areaClean, p.main_image);
-          }
-          if (p.popular_area && p.main_image && !areaCoverMap.has(p.popular_area.trim().toLowerCase())) {
-            areaCoverMap.set(p.popular_area.trim().toLowerCase(), p.main_image);
-          }
-        }
-      }
-
-      // 5. แมปข้อมูลย่านกลับคืนให้ผู้ใช้งานหน้าบ้านครบทุกชุด
+      // 4. แมปข้อมูลย่านกลับคืนให้ผู้ใช้งานหน้าบ้านครบทุกชุด (ใช้รูปทรัพย์จริงล่าสุดในย่านนั้นก่อน ถ้าไม่มีค่อย fallback ไปรูป Master)
       return top16Areas.map((area: any) => {
-        // ใช้รูปภาพปกจาก Master ย่านก่อน ถ้าไม่มีค่อย Fallback ไปใช้รูปทรัพย์สินล่าสุดในย่านนั้น
-        const coverImage = area.cover || areaCoverMap.get(area.nameTh.trim().toLowerCase()) || null;
+        const propertyCover = areaCoverMap.get(area.nameTh.trim().toLowerCase()) || null;
+        const coverImage = propertyCover || area.cover || null;
 
         return {
           key: `${area.nameTh}__${area.province}`,
@@ -315,7 +318,7 @@ export const getPopularAreasAction = unstable_cache(
       return [];
     }
   },
-  ["popular-areas-cache-v13"],
+  ["popular-areas-cache-v14"],
   { revalidate: 31536000, tags: ["popular-areas", "public-data"] }
 );
 
