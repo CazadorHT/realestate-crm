@@ -1,21 +1,19 @@
-import { Metadata } from "next";
+import type { Metadata } from "next";
 import AboutPageClient from "./AboutPageClient";
-
 import { siteConfig } from "@/lib/site-config";
 import { getSeoAlternates } from "@/lib/seo-utils";
-import { getServerTranslations, getLangPrefix } from "@/lib/i18n";
+import { getServerTranslations } from "@/lib/i18n";
 
-export const revalidate = 31536000; // 1 year long-term cache (ISR with on-demand purge)
+export const revalidate = 31536000;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { t, language } = await getServerTranslations();
-  const langPrefix = getLangPrefix(language);
+  const { t } = await getServerTranslations("th");
   return {
     title: {
       absolute: t("metadata.about_title", { siteName: siteConfig.name }),
     },
     description: t("metadata.about_description"),
-    alternates: getSeoAlternates(`${langPrefix}/about`),
+    alternates: getSeoAlternates("/about"),
   };
 }
 

@@ -258,6 +258,16 @@ export async function proxy(request: NextRequest) {
       "/map",
       "/projects",
       "/areas",
+      "/near-station",
+      "/services",
+      "/about",
+      "/contact",
+      "/deposit",
+      "/privacy-policy",
+      "/terms",
+      "/favorites",
+      "/compare",
+      "/search",
       "/properties/short-term-rent",
       "/properties/office-for-rent",
       "/properties/pet-friendly-condo",
@@ -265,7 +275,7 @@ export async function proxy(request: NextRequest) {
       "/properties/luxury-villa",
     ]);
     const isNativeLangSlugRoute =
-      /^\/(?:properties|projects|areas|blog)\/[^/]+$/.test(pathnameWithoutLocale);
+      /^\/(?:properties|projects|areas|blog|near-station|services)\/[^/]+$/.test(pathnameWithoutLocale);
     const isNativeLangRoute =
       ["en", "zh", "ru"].includes(firstPart) &&
       (NATIVE_LANG_STATIC_PATHS.has(pathnameWithoutLocale) || isNativeLangSlugRoute);

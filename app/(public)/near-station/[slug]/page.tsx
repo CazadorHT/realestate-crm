@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { Train, ChevronRight, ChevronLeft, MapPin, Building2, ArrowRight, Home, DollarSign } from "lucide-react";
 import { siteConfig } from "@/lib/site-config";
 import { formatPrioritySeoTitle, getSeoAlternates } from "@/lib/seo-utils";
-import { getServerTranslations, getLocalizedField, getLangPrefix } from "@/lib/i18n";
+import { getServerTranslations, normalizeLocale, getLocalizedField, getLangPrefix } from "@/lib/i18n";
 import {
   getStationBySlug,
   getPropertiesNearStation,
@@ -137,7 +137,7 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const params = await props.params;
   const station = await getStationBySlugCached(params.slug);
-  const { language } = await getServerTranslations(params.lang);
+  const { language } = await getServerTranslations(params.lang ? normalizeLocale(params.lang) : "th");
 
   if (!station) {
     return {
@@ -203,7 +203,7 @@ export default async function StationDetailPage(
     notFound();
   }
 
-  const { language } = await getServerTranslations(params.lang);
+  const { language } = await getServerTranslations(params.lang ? normalizeLocale(params.lang) : "th");
   const langPrefix = getLangPrefix(language);
   const localizedName = (station.label as Record<string, string>)[language] || station.label.th;
   const stationNameFormatted = formatStationName(localizedName, language);
