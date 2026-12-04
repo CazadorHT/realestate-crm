@@ -1149,7 +1149,7 @@ export const getAllPropertySlugs = unstable_cache(
     const [{ data: coreRows, error }, { data: coverRows }] = await Promise.all([
       supabase
         .from("properties_core")
-        .select("id, slug, updated_at, details:properties_details(title, description)")
+        .select("id, slug, updated_at, details:properties_details(title)")
         .eq("status", 1)
         .is("deleted_at", null)
         .not("slug", "is", null),
@@ -1178,8 +1178,8 @@ export const getAllPropertySlugs = unstable_cache(
       slug: string | null;
       updated_at: string | null;
       details:
-        | { title?: Record<string, string> | null; description?: Record<string, string> | null }
-        | Array<{ title?: Record<string, string> | null; description?: Record<string, string> | null }>
+        | { title?: Record<string, string> | null }
+        | Array<{ title?: Record<string, string> | null }>
         | null;
     };
 
@@ -1188,18 +1188,17 @@ export const getAllPropertySlugs = unstable_cache(
       .map((item) => {
         const details = Array.isArray(item.details) ? item.details[0] : item.details;
         const title = details?.title;
-        const desc = details?.description;
 
         return {
           slug: item.slug,
           updated_at: item.updated_at || new Date().toISOString(),
           image_url: coverByPropId.get(item.id) || undefined,
-          has_en: Boolean(title?.en?.trim() || desc?.en?.trim()),
-          has_zh: Boolean(title?.cn?.trim() || desc?.cn?.trim()),
-          has_ru: Boolean(title?.ru?.trim() || desc?.ru?.trim()),
+          has_en: Boolean(title?.en?.trim()),
+          has_zh: Boolean(title?.cn?.trim()),
+          has_ru: Boolean(title?.ru?.trim()),
         };
       });
   },
-  ["all-property-slugs-v4"],
+  ["all-property-slugs-v5"],
   { revalidate: 31536000, tags: ["properties", "property-slugs", "public-data"] }
 );
