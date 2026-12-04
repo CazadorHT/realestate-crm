@@ -259,25 +259,27 @@ export const getAllBlogSlugs = unstable_cache(
     const supabase = createPublicClient();
     const { data, error } = await supabase
       .from("blog_posts")
-      .select("slug, updated_at, cover_image, title, content")
+      .select("slug, updated_at, cover_image, title")
       .eq("is_published", true)
       .not("slug", "is", null);
 
-    if (error || !data) return [];
+    if (error) {
+      // Throw inside unstable_cache so Next.js never caches an empty blog sitemap for 1 year on transient DB errors
+      throw new Error(`getAllBlogSlugs failed: ${error.message}`);
+    }
     return (data || []).map((item: any) => {
       const titleObj = typeof item.title === "object" && item.title !== null ? item.title : {};
-      const contentObj = typeof item.content === "object" && item.content !== null ? item.content : {};
       return {
         slug: item.slug,
         updated_at: item.updated_at || new Date().toISOString(),
         cover_image: item.cover_image ? getPublicImageUrl(item.cover_image, "blog-images") : undefined,
-        has_en: Boolean(titleObj.en || contentObj.en),
-        has_zh: Boolean(titleObj.cn || titleObj.zh || contentObj.cn || contentObj.zh),
-        has_ru: Boolean(titleObj.ru || contentObj.ru),
+        has_en: Boolean(titleObj.en?.trim?.()),
+        has_zh: Boolean(titleObj.cn?.trim?.() || titleObj.zh?.trim?.()),
+        has_ru: Boolean(titleObj.ru?.trim?.()),
       };
     });
   },
-  ["all-blog-slugs-v4"],
+  ["all-blog-slugs-v5"],
   { revalidate: 31536000, tags: ["cms", "blog", "public-data"] }
 );
 

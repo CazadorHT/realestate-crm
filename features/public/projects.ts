@@ -272,20 +272,41 @@ export async function getProjectBySlug(slug: string): Promise<PublicProject | nu
         console.error("Error fetching project view stats by slug:", statErr.message);
       }
 
-      // Fallback image from property if project image is not set
+      // Fallback image from property if project image is not set (fast properties_core + cover media lookup)
       let coverImage = p.image_url;
       if (!coverImage) {
-        const { data: propImg } = await supabase
-          .from("properties")
-          .select("main_image")
+        const { data: recentProjProps } = await supabase
+          .from("properties_core")
+          .select("id")
           .eq("project_id", p.id)
-          .eq("status_int", 1)
+          .eq("status", 1)
           .is("deleted_at", null)
-          .not("main_image", "is", null)
           .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        coverImage = propImg?.main_image || null;
+          .limit(5);
+
+        const candidateIds = (recentProjProps || []).map((row) => row.id);
+        if (candidateIds.length > 0) {
+          const { data: coverMedia } = await supabase
+            .from("property_media_v3")
+            .select("property_id, url, storage_path")
+            .in("property_id", candidateIds)
+            .eq("is_cover", true);
+
+          const mediaByPropId = new Map<string, string>();
+          for (const m of (coverMedia || []) as Array<{ property_id: string | null; url: string | null; storage_path: string | null }>) {
+            const rawUrl = m.url || m.storage_path;
+            if (m.property_id && rawUrl && !mediaByPropId.has(m.property_id)) {
+              mediaByPropId.set(m.property_id, rawUrl);
+            }
+          }
+          for (const cid of candidateIds) {
+            const found = mediaByPropId.get(cid);
+            if (found) {
+              coverImage = found;
+              break;
+            }
+          }
+        }
       }
 
       // Resolve area translations from popular_areas_v3 if available
@@ -311,19 +332,19 @@ export async function getProjectBySlug(slug: string): Promise<PublicProject | nu
       let rentalMin = stat ? stat.rental_min : null;
       let rentalMax = stat ? stat.rental_max : null;
 
-      // Fallback: ถ้า Materialized View สถิติยังไม่รีเฟรช ให้ดึงจาก Live Properties ทันที
+      // Fallback: ถ้า Materialized View สถิติยังไม่รีเฟรช ให้ดึงจาก properties_core ทันที
       if (propertyCount === 0) {
         const { count, data: liveProps } = await supabase
-          .from("properties")
-          .select("price, rental_price", { count: "exact" })
+          .from("properties_core")
+          .select("sale_price, rent_price", { count: "exact" })
           .eq("project_id", p.id)
-          .eq("status_int", 1)
+          .eq("status", 1)
           .is("deleted_at", null);
 
         if (count && count > 0) {
           propertyCount = count;
-          const prices = (liveProps || []).map((lp: any) => lp.price).filter((v: any) => v != null && v > 0);
-          const rentals = (liveProps || []).map((lp: any) => lp.rental_price).filter((v: any) => v != null && v > 0);
+          const prices = (liveProps || []).map((lp) => lp.sale_price).filter((v): v is number => v != null && v > 0);
+          const rentals = (liveProps || []).map((lp) => lp.rent_price).filter((v): v is number => v != null && v > 0);
           if (prices.length > 0) {
             priceMin = Math.min(...prices);
             priceMax = Math.max(...prices);
@@ -369,7 +390,7 @@ export async function getProjectBySlug(slug: string): Promise<PublicProject | nu
         sortOrder: p.sort_order ?? 0,
       };
     },
-    ["public-project-by-slug-v2", slug],
+    ["public-project-by-slug-v3", slug],
     { revalidate: 31536000, tags: ["projects", "public-data"] }
   )();
 }

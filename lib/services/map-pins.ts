@@ -146,7 +146,8 @@ const fetchCachedMapPinsPayload = unstable_cache(
           console.warn("[fetchCachedMapPinsPayload] Serving stale in-memory cache due to DB error");
           return stale;
         }
-        return { pins: [], stations: [], generatedAt: Date.now() };
+        // Throw so unstable_cache never poisons the 1-year cache with an empty pins array (getPublicMapPins catches it safely)
+        throw new Error(`fetchCachedMapPinsPayload failed: ${error.message}`);
       }
 
     const rawRows = (rows || []) as any[];
@@ -466,7 +467,8 @@ const fetchCachedMapPinsPayload = unstable_cache(
         console.warn("[fetchCachedMapPinsPayload] Serving stale in-memory cache after exception");
         return stale;
       }
-      return { pins: [], stations: [], generatedAt: Date.now() };
+      // Re-throw so unstable_cache never caches empty pins for 1 year (outer getPublicMapPins catches safely)
+      throw err;
     }
   },
   ["public-map-pins-v4"],
