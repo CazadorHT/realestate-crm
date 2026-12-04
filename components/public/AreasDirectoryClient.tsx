@@ -329,25 +329,26 @@ export function AreasDirectoryClient({
                   )}
 
                   {/* Refined Bottom Vignette */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
 
-                  {/* Province Pill */}
-                  {provinceName && (
-                    <div className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full bg-white/92 text-slate-800 text-[11px] font-bold shadow-sm flex items-center gap-1.5">
-                      <MapPin className="w-3 h-3 text-blue-600" />
-                      <span>{provinceName}</span>
+                  {/* Bottom Row: Area Name (Left) + Province Glass Pill (Right) */}
+                  <div className="absolute bottom-3.5 left-4 right-3.5 flex items-end justify-between gap-2 text-white">
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-lg sm:text-xl font-bold leading-snug tracking-tight drop-shadow-sm group-hover:text-blue-200 transition-colors truncate">
+                        {primaryName}
+                      </h2>
+                      {subLabel && (
+                        <p className="text-xs text-slate-200/90 font-medium truncate mt-0.5">
+                          {subLabel}
+                        </p>
+                      )}
                     </div>
-                  )}
 
-                  {/* Area Name Overlay */}
-                  <div className="absolute bottom-3.5 left-4 right-4 text-white">
-                    <h2 className="text-lg sm:text-xl font-bold leading-snug tracking-tight drop-shadow-sm group-hover:text-blue-200 transition-colors line-clamp-2">
-                      {primaryName}
-                    </h2>
-                    {subLabel && (
-                      <p className="text-xs text-slate-200/90 font-medium truncate mt-0.5">
-                        {subLabel}
-                      </p>
+                    {provinceName && (
+                      <div className="shrink-0 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white/95 text-[11px] font-semibold shadow-sm flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-blue-300 shrink-0" />
+                        <span className="truncate max-w-[115px]">{provinceName}</span>
+                      </div>
                     )}
                   </div>
                 </div>
