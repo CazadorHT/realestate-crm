@@ -100,13 +100,28 @@ export async function getPublicProjects(): Promise<PublicProject[]> {
         }
       });
 
-      // ดึงรูปภาพ cover (main_image) ยูนิตแรก คำนวณ fallback count / min prices และเวลาอัปเดต/ดันประกาศ (bumped_at) ล่าสุด
-      const { data: recentProps } = await supabase
-        .from("properties")
-        .select("project_id, main_image, price, rental_price, updated_at, created_at, bumped_at:meta_data->>bumped_at, popular_area_en, popular_area_cn, popular_area_ru")
-        .eq("status_int", 1)
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false });
+      // ดึงข้อมูลยูนิตและรูปปก (is_cover=true) จากตารางหลักโดยตรง (~500ms เร็วกว่า view properties 6x และไม่ timeout ตอน parallel build)
+      const [corePropsRes, coverMediaRes] = await Promise.all([
+        supabase
+          .from("properties_core")
+          .select("id, project_id, sale_price, rent_price, updated_at, created_at")
+          .eq("status", 1)
+          .is("deleted_at", null)
+          .not("project_id", "is", null)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("property_media_v3")
+          .select("property_id, url, storage_path, is_cover, sort_order")
+          .eq("is_cover", true),
+      ]);
+
+      const coverByPropId = new Map<string, string>();
+      for (const m of coverMediaRes.data || []) {
+        const img = m.url || m.storage_path;
+        if (m.property_id && img && !coverByPropId.has(m.property_id)) {
+          coverByPropId.set(m.property_id, img);
+        }
+      }
 
       const propDataMap = new Map<string, { main_image?: string | null; popular_area_en?: string | null; popular_area_cn?: string | null; popular_area_ru?: string | null }>();
       const fallbackCountMap = new Map<string, number>();
@@ -114,39 +129,35 @@ export async function getPublicProjects(): Promise<PublicProject[]> {
       const fallbackRentalMinMap = new Map<string, number>();
       const latestPropertyUpdateMap = new Map<string, number>();
 
-      if (recentProps) {
-        for (const p of recentProps) {
+      if (corePropsRes.data) {
+        for (const p of corePropsRes.data) {
           if (p.project_id) {
             fallbackCountMap.set(p.project_id, (fallbackCountMap.get(p.project_id) || 0) + 1);
-            
-            const bumpTime = (p as any).bumped_at ? new Date((p as any).bumped_at).getTime() : 0;
+
             const propTime = Math.max(
               p.updated_at ? new Date(p.updated_at).getTime() : 0,
-              p.created_at ? new Date(p.created_at).getTime() : 0,
-              bumpTime
+              p.created_at ? new Date(p.created_at).getTime() : 0
             );
             if (propTime > (latestPropertyUpdateMap.get(p.project_id) || 0)) {
               latestPropertyUpdateMap.set(p.project_id, propTime);
             }
 
-            if (!propDataMap.has(p.project_id) && p.main_image) {
+            const mainImage = coverByPropId.get(p.id) || null;
+            if (!propDataMap.has(p.project_id) && mainImage) {
               propDataMap.set(p.project_id, {
-                main_image: p.main_image,
-                popular_area_en: p.popular_area_en,
-                popular_area_cn: p.popular_area_cn,
-                popular_area_ru: p.popular_area_ru
+                main_image: mainImage,
               });
             }
-            if (p.price != null && p.price > 0) {
+            if (p.sale_price != null && p.sale_price > 0) {
               const cur = fallbackPriceMinMap.get(p.project_id);
-              if (cur === undefined || p.price < cur) {
-                fallbackPriceMinMap.set(p.project_id, p.price);
+              if (cur === undefined || p.sale_price < cur) {
+                fallbackPriceMinMap.set(p.project_id, p.sale_price);
               }
             }
-            if (p.rental_price != null && p.rental_price > 0) {
+            if (p.rent_price != null && p.rent_price > 0) {
               const cur = fallbackRentalMinMap.get(p.project_id);
-              if (cur === undefined || p.rental_price < cur) {
-                fallbackRentalMinMap.set(p.project_id, p.rental_price);
+              if (cur === undefined || p.rent_price < cur) {
+                fallbackRentalMinMap.set(p.project_id, p.rent_price);
               }
             }
           }
@@ -223,7 +234,7 @@ export async function getPublicProjects(): Promise<PublicProject[]> {
 
       return mapped;
     },
-    ["public-projects-list-v4"],
+    ["public-projects-list-v5"],
     { revalidate: 31536000, tags: ["projects", "properties", "public-data"] }
   )();
 }
