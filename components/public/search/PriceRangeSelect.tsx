@@ -615,7 +615,7 @@ export function PriceRangeSelect({
             <CircleDollarSign
               className={cn(
                 "h-3.5 w-3.5 shrink-0",
-                hasActivePrice ? "text-primary" : "text-slate-400"
+                hasActivePrice ? "text-primary" : "text-blue-600"
               )}
             />
             <span className="truncate">{triggerLabel}</span>

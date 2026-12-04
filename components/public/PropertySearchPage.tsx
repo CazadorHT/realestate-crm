@@ -16,6 +16,7 @@ import { useMapPins } from "@/hooks/search/useMapPins";
 import { getLocaleValue } from "@/lib/utils/locale-utils";
 
 import { buildAreaHierarchy, expandAreaTokens } from "@/lib/utils/area-hierarchy";
+import { computeSmartRelaxations } from "@/lib/utils/smart-relaxation";
 
 // Components
 import { SearchResultsHeader, type PropertyViewMode } from "./search/SearchResultsHeader";
@@ -101,14 +102,7 @@ export function PropertySearchPage({
     [basePath]
   );
 
-  // 1. Data Access Layer for Standard Paginated Cards (limit=12)
-  const { properties, facets: serverFacets, isLoading, isRefetching, isFetchingMore, loadMoreProperties } = usePropertyData(
-    initialProperties,
-    initialFacets,
-    filters.queryString
-  );
-
-  // 1b. Lightweight Full-Inventory Pipeline (~15KB gzipped, cached 1 year)
+  // 1a. Lightweight Full-Inventory Pipeline (~15KB gzipped, cached 1 year)
   // Provides 100% full-inventory client-side parity across grid, split, and map views
   const isMapActive = viewMode !== "grid";
   // Server-rendered listings are always fresh (ISR purged on mutation). Only check IDs
@@ -139,6 +133,14 @@ export function PropertySearchPage({
     isLoading: isMapPinsLoading,
   } = useMapPins(true, null, freshPropertyIds);
 
+  // 1b. Data Access Layer for Standard Paginated Cards (fallback only before mapPins loads in RAM)
+  const { properties, facets: serverFacets, isLoading, isRefetching, isFetchingMore, loadMoreProperties } = usePropertyData(
+    initialProperties,
+    initialFacets,
+    filters.queryString,
+    mapPins.length > 0
+  );
+
   // Full inventory for filtering & facets: prefer full inventory from mapPins if loaded, fallback to properties
   const inventorySource = useMemo(() => {
     return mapPins.length > 0 ? mapPins : properties;
@@ -154,6 +156,9 @@ export function PropertySearchPage({
     availableQuickFilters,
     availableBedrooms,
     availableUnitLayouts,
+    availableContractTerms,
+    availableTransitDistances,
+    availableMinFloors,
     availablePrices,
     availableSizes,
     availableStations,
@@ -262,9 +267,10 @@ export function PropertySearchPage({
     const timer = setTimeout(async () => {
       missingIds.forEach((id) => hydratedRequestedIdsRef.current.add(id));
       try {
+        const sortedIds = [...missingIds].sort();
         const params = new URLSearchParams({
-          ids: missingIds.join(","),
-          limit: String(missingIds.length),
+          ids: sortedIds.join(","),
+          limit: String(sortedIds.length),
           includeFacets: "false",
           compact: "true",
         });
@@ -374,7 +380,8 @@ export function PropertySearchPage({
       filters.companyRegistered ||
       filters.isHotDeal ||
       filters.luxuryVilla ||
-      filters.allowAirbnb
+      filters.allowAirbnb ||
+      (filters.maxContract && filters.maxContract !== "ALL")
     );
 
     // 1. If user filtered by price range (and no other narrowing compound filters like keyword, bedrooms, type, area, quick filters)
@@ -617,6 +624,17 @@ export function PropertySearchPage({
   const activeTotalFound =
     viewMode === "split" ? splitSourceList.length : filtered.length;
 
+  // ⚡ Zero-Result Rescue (Smart Relaxation): only computed when filtered.length === 0 (0 cost otherwise!)
+  const smartRelaxations = useMemo(() => {
+    if (filtered.length > 0 || inventorySource.length === 0) return [];
+    return computeSmartRelaxations({
+      properties: inventorySource,
+      matchesFilters,
+      language,
+      filters,
+    });
+  }, [filtered.length, inventorySource, matchesFilters, language, filters]);
+
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
       <SearchFilterBar
@@ -632,6 +650,9 @@ export function PropertySearchPage({
         availableSizes={availableSizes}
         availableBedrooms={availableBedrooms}
         availableUnitLayouts={availableUnitLayouts}
+        availableContractTerms={availableContractTerms}
+        availableTransitDistances={availableTransitDistances}
+        availableMinFloors={availableMinFloors}
         availableStations={availableStations}
         allStations={allStations}
         properties={inventorySource}
@@ -713,6 +734,22 @@ export function PropertySearchPage({
                     serverGrandTotal={totalAvailableCount}
                     onFetchMoreServer={loadMoreProperties}
                     isFetchingMore={isFetchingMore}
+                    relaxations={smartRelaxations}
+                    filterSnapshot={{
+                      listingType: filters.listingType,
+                      propertyType: filters.type,
+                      area: filters.area,
+                      maxPrice: filters.maxPrice,
+                      minPrice: filters.minPrice,
+                      bedrooms: filters.bedrooms,
+                      maxContract: filters.maxContract,
+                      petFriendly: filters.petFriendly,
+                      nearTrain: filters.nearTrain,
+                      transitStation: filters.transitStation,
+                      maxTransitDist: filters.maxTransitDist,
+                      minFloor: filters.minFloor,
+                      keyword: filters.keyword,
+                    }}
                   />
                 )
               ) : (
@@ -768,6 +805,22 @@ export function PropertySearchPage({
             serverGrandTotal={totalAvailableCount}
             onFetchMoreServer={loadMoreProperties}
             isFetchingMore={isFetchingMore}
+            relaxations={smartRelaxations}
+            filterSnapshot={{
+              listingType: filters.listingType,
+              propertyType: filters.type,
+              area: filters.area,
+              maxPrice: filters.maxPrice,
+              minPrice: filters.minPrice,
+              bedrooms: filters.bedrooms,
+              maxContract: filters.maxContract,
+              petFriendly: filters.petFriendly,
+              nearTrain: filters.nearTrain,
+              transitStation: filters.transitStation,
+              maxTransitDist: filters.maxTransitDist,
+              minFloor: filters.minFloor,
+              keyword: filters.keyword,
+            }}
           />
         ) : (
           <>

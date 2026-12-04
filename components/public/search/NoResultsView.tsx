@@ -2,7 +2,9 @@
 
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/components/providers/LanguageProvider";
-import { Search, RotateCcw, Sparkles, MapPin, Building2, Lightbulb } from "lucide-react";
+import { Search, RotateCcw, Sparkles, MapPin, Lightbulb, CalendarClock, Wallet, SlidersHorizontal, ArrowRight } from "lucide-react";
+import type { RelaxationSuggestion } from "@/lib/utils/smart-relaxation";
+import { SavedSearchAlertModal, type SavedSearchFilterSnapshot } from "./SavedSearchAlertModal";
 
 interface NoResultsViewProps {
   onClearFilters: () => void;
@@ -14,6 +16,8 @@ interface NoResultsViewProps {
   serverGrandTotal?: number;
   onFetchMoreServer?: () => void;
   isFetchingMore?: boolean;
+  relaxations?: RelaxationSuggestion[];
+  filterSnapshot?: SavedSearchFilterSnapshot;
 }
 
 const POPULAR_RECOVERY_TAGS: Record<string, { text: string; label: string }[]> = {
@@ -61,6 +65,8 @@ export function NoResultsView({
   serverGrandTotal = 0,
   onFetchMoreServer,
   isFetchingMore,
+  relaxations = [],
+  filterSnapshot,
 }: NoResultsViewProps) {
   const { t, language } = useLanguage();
 
@@ -145,6 +151,78 @@ export function NoResultsView({
         {subtitle}
       </p>
 
+      {/* ⚡ Smart Relaxation (Zero-Result Rescue) — Live RAM-Computed Suggestions */}
+      {relaxations.length > 0 && (
+        <div className="bg-linear-to-br from-teal-50/80 via-white to-indigo-50/60 rounded-2xl p-4 sm:p-5 border border-teal-200/80 mb-6 text-left shadow-xs">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800 mb-3">
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-teal-600 text-white shrink-0">
+              <Sparkles className="w-3.5 h-3.5" />
+            </span>
+            <span>
+              {isEn
+                ? "Try relaxing 1 filter to see matching properties immediately:"
+                : isCn
+                  ? "尝试放宽 1 个条件，立即查看匹配的房源："
+                  : isRu
+                    ? "Попробуйте ослабить 1 фильтр, чтобы сразу увидеть варианты:"
+                    : "ลองปรับเงื่อนไขเพียง 1 ข้อ เพื่อดูห้องที่พร้อมว่างทันที:"}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {relaxations.map((item) => {
+              const Icon =
+                item.kind === "budget"
+                  ? Wallet
+                  : item.kind === "contract"
+                    ? CalendarClock
+                    : item.kind === "nearby_area"
+                      ? MapPin
+                      : SlidersHorizontal;
+              const unitText = isEn
+                ? item.count === 1
+                  ? "listing"
+                  : "listings"
+                : isCn
+                  ? "套房源"
+                  : isRu
+                    ? "вариантов"
+                    : "ห้อง";
+              const badgePrefix = isEn
+                ? `+${item.count} ${unitText}`
+                : isCn
+                  ? `多 ${item.count} ${unitText}`
+                  : isRu
+                    ? `+${item.count} ${unitText}`
+                    : `มีเพิ่ม ${item.count.toLocaleString()} ${unitText}`;
+
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.apply}
+                  className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white hover:bg-teal-50/70 border border-slate-200/90 hover:border-teal-300 shadow-2xs transition-all cursor-pointer group active:scale-[0.99] text-left"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-teal-50 group-hover:bg-teal-100 text-teal-700 flex items-center justify-center shrink-0 transition-colors">
+                      <Icon className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-teal-900 truncate">
+                      {item.label}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[11px] font-bold text-teal-700 bg-teal-50 border border-teal-200/80 px-2.5 py-0.5 rounded-full whitespace-nowrap">
+                      {badgePrefix}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-teal-600 group-hover:translate-x-0.5 transition-all" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* 💡 Search Tips Box */}
       <div className="bg-white/80 rounded-2xl p-4 border border-slate-200/60 mb-6 text-left shadow-xs">
         <div className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2">
@@ -208,6 +286,8 @@ export function NoResultsView({
 
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center justify-center gap-3 pt-2 border-t border-slate-100">
+        {filterSnapshot && <SavedSearchAlertModal filters={filterSnapshot} />}
+
         {cleanKeyword && onClearKeyword && (
           <Button
             variant="outline"

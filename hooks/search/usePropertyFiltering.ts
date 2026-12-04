@@ -21,6 +21,9 @@ interface FilteringOptions {
   fullyFurnished: boolean;
   bedrooms: string;
   unitLayout?: string;
+  maxContract?: string;
+  maxTransitDist?: string;
+  minFloor?: string;
   isForeigner: boolean;
   companyRegistered: boolean;
   isHotDeal: boolean;
@@ -46,11 +49,25 @@ export function usePropertyFiltering(
 ) {
   const {
     keyword, province, type, listingType, priceType, area,
-    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout = "ALL",
+    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout = "ALL", maxContract = "ALL", maxTransitDist = "ALL", minFloor = "ALL",
     isForeigner, companyRegistered, isHotDeal, allowAirbnb,
     minPrice, maxPrice, minSize, maxSize, sort, transitStation,
     luxuryVilla, cbd,
   } = options;
+
+  const resolveMinTransitMeters = useCallback((p: ApiProperty): number | null => {
+    const candidates: number[] = [];
+    if (typeof p.transit_distance_meters === "number" && p.transit_distance_meters > 0) {
+      candidates.push(p.transit_distance_meters);
+    }
+    if (Array.isArray(p.nearby_transits)) {
+      for (const t of p.nearby_transits as any[]) {
+        const d = Number(t?.distance_meters);
+        if (Number.isFinite(d) && d > 0) candidates.push(d);
+      }
+    }
+    return candidates.length > 0 ? Math.min(...candidates) : null;
+  }, []);
 
   const resolvePropertyUnitLayout = useCallback((p: ApiProperty): string | null => {
     const raw = ((p as any).unit_layout || (p as any).amenities?.unit_layout || "").toString().trim().toUpperCase();
@@ -136,7 +153,7 @@ export function usePropertyFiltering(
     if (!excludeFilters.includes("keyword") && searchIntent) {
       const { 
         targetCategories, targetListing, targetBeds, 
-        targetBaths, targetMinSize, targetLandSize, isSearchingPool, remainingTokens 
+        targetBaths, targetMinSize, targetLandSize, targetMaxContract, isSearchingPool, remainingTokens 
       } = searchIntent;
 
       // 1. Strict Category Enforcement
@@ -167,6 +184,15 @@ export function usePropertyFiltering(
       if (targetBaths !== null && p.bathrooms !== targetBaths) return false;
       if (targetMinSize !== null && (p.size_sqm || 0) < targetMinSize) return false;
       if (targetLandSize !== null && (p.land_size_sqwah || 0) < targetLandSize) return false;
+      if (targetMaxContract !== null) {
+        if (p.listing_type !== "RENT" && p.listing_type !== "SALE_AND_RENT") return false;
+        const propMin = p.min_contract_months;
+        if (targetMaxContract < 12) {
+          if (!propMin || propMin <= 0 || propMin > targetMaxContract) return false;
+        } else {
+          if (propMin && propMin > targetMaxContract) return false;
+        }
+      }
 
       // 4. Remaining Text Token Match (AND logic)
       if (remainingTokens.length > 0) {
@@ -265,6 +291,37 @@ export function usePropertyFiltering(
       if (resolved !== unitLayout.toUpperCase()) return false;
     }
 
+    if (!excludeFilters.includes("maxContract") && maxContract && maxContract !== "ALL") {
+      const targetMonths = Number(maxContract);
+      if (Number.isFinite(targetMonths) && targetMonths > 0) {
+        if (p.listing_type !== "RENT" && p.listing_type !== "SALE_AND_RENT") return false;
+        const propMin = p.min_contract_months;
+        if (targetMonths < 12) {
+          // Short-term filter (1, 3, 6 mo): require explicit min_contract_months <= targetMonths
+          if (!propMin || propMin <= 0 || propMin > targetMonths) return false;
+        } else {
+          // 12+ months: allow standard rentals (null defaults to 12) or <= targetMonths
+          if (propMin && propMin > targetMonths) return false;
+        }
+      }
+    }
+
+    if (!excludeFilters.includes("maxTransitDist") && maxTransitDist && maxTransitDist !== "ALL") {
+      const targetMeters = Number(maxTransitDist);
+      if (Number.isFinite(targetMeters) && targetMeters > 0) {
+        const dist = resolveMinTransitMeters(p);
+        if (dist === null || dist > targetMeters) return false;
+      }
+    }
+
+    if (!excludeFilters.includes("minFloor") && minFloor && minFloor !== "ALL") {
+      const targetFloor = Number(minFloor);
+      if (Number.isFinite(targetFloor) && targetFloor > 0) {
+        const f = typeof p.floor === "number" ? p.floor : null;
+        if (f === null || f < targetFloor) return false;
+      }
+    }
+
     if (!excludeFilters.includes("price")) {
       const min = minPrice ? Number(minPrice) : 0;
       const max = maxPrice ? Number(maxPrice) : Infinity;
@@ -327,7 +384,7 @@ export function usePropertyFiltering(
     }
 
     return true;
-  }, [searchIntent, province, type, listingType, priceType, area, expandedSelectedAreaSet, nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, resolvePropertyUnitLayout, isForeigner, companyRegistered, isHotDeal, allowAirbnb, luxuryVilla, cbd, CBD_AREAS, minPrice, maxPrice, minSize, maxSize, transitStation]);
+  }, [searchIntent, province, type, listingType, priceType, area, expandedSelectedAreaSet, nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, resolveMinTransitMeters, resolvePropertyUnitLayout, isForeigner, companyRegistered, isHotDeal, allowAirbnb, luxuryVilla, cbd, CBD_AREAS, minPrice, maxPrice, minSize, maxSize, transitStation]);
 
   // Single-Pass Engine (O(N))
   const results = useMemo(() => {
@@ -336,9 +393,50 @@ export function usePropertyFiltering(
     const areaMap = new Map<string, { count: number; name_en?: string | null; name_cn?: string | null; name_ru?: string | null }>();
     const typeCounts: Record<string, number> = {};
     const listingTypeCounts: Record<string, number> = { ALL: 0, SALE: 0, RENT: 0, SALE_AND_RENT: 0 };
-    const quickCounts = { nearTrain: 0, petFriendly: 0, fullyFurnished: 0, isForeigner: 0, companyRegistered: 0, isHotDeal: 0, allowAirbnb: 0, cbd: 0 };
+    const quickCounts = { nearTrain: 0, petFriendly: 0, fullyFurnished: 0, isForeigner: 0, companyRegistered: 0, isHotDeal: 0, allowAirbnb: 0, cbd: 0, shortTerm: 0 };
     const bedroomCounts: Record<string, number> = { ALL: 0, "1": 0, "2": 0, "3": 0, "4+": 0 };
     const unitLayoutCounts: Record<string, number> = { ALL: 0 };
+    const contractTermCounts: Record<string, number> = { ALL: 0, "1": 0, "3": 0, "6": 0, "12": 0 };
+    const transitDistCounts: Record<string, number> = { "300": 0, "500": 0, "800": 0 };
+    const minFloorCounts: Record<string, number> = { "10": 0, "15": 0, "20": 0 };
+
+    // Market Price Insight (O(N) RAM benchmark by project_id and area+type — 0 egress!)
+    const projRentSums = new Map<string, { sum: number; count: number }>();
+    const projSaleSums = new Map<string, { sum: number; count: number }>();
+    const areaRentSums = new Map<string, { sum: number; count: number }>();
+    const areaSaleSums = new Map<string, { sum: number; count: number }>();
+    for (const p of properties) {
+      const sqm = p.size_sqm && p.size_sqm > 5 ? p.size_sqm : 0;
+      if (!sqm) continue;
+      const projId = (p as any).project_id as string | undefined;
+      const areaKey = p.popular_area ? `${p.popular_area}|${p.property_type || "CONDO"}` : "";
+      const rentPs = p.rent_price_per_sqm || (p.rental_price && p.rental_price > 0 ? p.rental_price / sqm : 0);
+      const salePs = p.price_per_sqm || (p.price && p.price > 0 ? p.price / sqm : 0);
+      if (rentPs > 50 && rentPs < 10000) {
+        if (projId) {
+          const cur = projRentSums.get(projId) || { sum: 0, count: 0 };
+          cur.sum += rentPs; cur.count += 1;
+          projRentSums.set(projId, cur);
+        }
+        if (areaKey) {
+          const cur = areaRentSums.get(areaKey) || { sum: 0, count: 0 };
+          cur.sum += rentPs; cur.count += 1;
+          areaRentSums.set(areaKey, cur);
+        }
+      }
+      if (salePs > 10000 && salePs < 2000000) {
+        if (projId) {
+          const cur = projSaleSums.get(projId) || { sum: 0, count: 0 };
+          cur.sum += salePs; cur.count += 1;
+          projSaleSums.set(projId, cur);
+        }
+        if (areaKey) {
+          const cur = areaSaleSums.get(areaKey) || { sum: 0, count: 0 };
+          cur.sum += salePs; cur.count += 1;
+          areaSaleSums.set(areaKey, cur);
+        }
+      }
+    }
     const stationMap = new Map<string, { count: number; type: string; name_en?: string | null; name_cn?: string | null; name_ru?: string | null }>();
     const allStationsMap = new Map<string, { type: string; name_en?: string | null; name_cn?: string | null; name_ru?: string | null }>();
 
@@ -442,6 +540,44 @@ export function usePropertyFiltering(
       if (checkMatch(p, ["isHotDeal"]) && p.is_hot_deal) quickCounts.isHotDeal++;
       if (checkMatch(p, ["allowAirbnb"]) && p.allow_airbnb) quickCounts.allowAirbnb++;
 
+      if (checkMatch(p, ["maxContract"])) {
+        const isRental = p.listing_type === "RENT" || p.listing_type === "SALE_AND_RENT";
+        if (isRental) {
+          contractTermCounts.ALL++;
+          const m = p.min_contract_months;
+          if (m && m > 0) {
+            if (m <= 1) contractTermCounts["1"]++;
+            if (m <= 3) contractTermCounts["3"]++;
+            if (m <= 6) {
+              contractTermCounts["6"]++;
+              quickCounts.shortTerm++;
+            }
+            if (m <= 12) contractTermCounts["12"]++;
+          } else {
+            // Unspecified contract on a rental defaults to 1 year (12 mo)
+            contractTermCounts["12"]++;
+          }
+        }
+      }
+
+      if (checkMatch(p, ["maxTransitDist"])) {
+        const dist = resolveMinTransitMeters(p);
+        if (dist !== null) {
+          if (dist <= 300) transitDistCounts["300"]++;
+          if (dist <= 500) transitDistCounts["500"]++;
+          if (dist <= 800) transitDistCounts["800"]++;
+        }
+      }
+
+      if (checkMatch(p, ["minFloor"])) {
+        const f = typeof p.floor === "number" ? p.floor : null;
+        if (f !== null) {
+          if (f >= 10) minFloorCounts["10"]++;
+          if (f >= 15) minFloorCounts["15"]++;
+          if (f >= 20) minFloorCounts["20"]++;
+        }
+      }
+
       if (checkMatch(p, ["bedrooms"])) {
         bedroomCounts.ALL++;
         const beds = p.bedrooms || 0;
@@ -473,8 +609,79 @@ export function usePropertyFiltering(
       return 0;
     });
 
+    // Attach Market Discount % (only when >= 10% and <= 45% below project/area average to avoid typos)
+    const enrichedFiltered = filteredList.map((p) => {
+      const sqm = p.size_sqm && p.size_sqm > 5 ? p.size_sqm : 0;
+      if (!sqm) return p;
+      const projId = (p as any).project_id as string | undefined;
+      const areaKey = p.popular_area ? `${p.popular_area}|${p.property_type || "CONDO"}` : "";
+      const preferRent = listingType === "RENT" || priceType === "RENT" || (p.listing_type === "RENT");
+      let discountPct: number | null = null;
+      let insight: PropertyCardProps["market_insight"] = null;
+
+      if (preferRent || (p.rental_price && !p.price)) {
+        const rentPs = p.rent_price_per_sqm || (p.rental_price && p.rental_price > 0 ? p.rental_price / sqm : 0);
+        if (rentPs > 50) {
+          const pStat = projId ? projRentSums.get(projId) : undefined;
+          const aStat = areaKey ? areaRentSums.get(areaKey) : undefined;
+          const useProject = Boolean(pStat && pStat.count >= 3);
+          const stat = useProject ? pStat : (aStat && aStat.count >= 4 ? aStat : undefined);
+          const avg = stat ? stat.sum / stat.count : 0;
+          if (avg > 0 && stat && rentPs < avg) {
+            const pct = Math.round(((avg - rentPs) / avg) * 100);
+            if (pct >= 10 && pct <= 45) {
+              discountPct = pct;
+              insight = {
+                pct,
+                unitRate: Math.round(rentPs),
+                benchmarkRate: Math.round(avg),
+                scope: useProject ? "project" : "area",
+                sampleSize: stat.count,
+                isRent: true,
+              };
+            }
+          }
+        }
+      } else {
+        const salePs = p.price_per_sqm || (p.price && p.price > 0 ? p.price / sqm : 0);
+        if (salePs > 10000) {
+          const pStat = projId ? projSaleSums.get(projId) : undefined;
+          const aStat = areaKey ? areaSaleSums.get(areaKey) : undefined;
+          const useProject = Boolean(pStat && pStat.count >= 3);
+          const stat = useProject ? pStat : (aStat && aStat.count >= 4 ? aStat : undefined);
+          const avg = stat ? stat.sum / stat.count : 0;
+          if (avg > 0 && stat && salePs < avg) {
+            const pct = Math.round(((avg - salePs) / avg) * 100);
+            if (pct >= 10 && pct <= 45) {
+              discountPct = pct;
+              insight = {
+                pct,
+                unitRate: Math.round(salePs),
+                benchmarkRate: Math.round(avg),
+                scope: useProject ? "project" : "area",
+                sampleSize: stat.count,
+                isRent: false,
+              };
+            }
+          }
+        }
+      }
+
+      return discountPct !== null
+        ? { ...p, market_discount_pct: discountPct, market_insight: insight }
+        : p;
+    });
+
+    if (sort === "BEST_VALUE") {
+      enrichedFiltered.sort((a, b) => {
+        const diff = (b.market_discount_pct || 0) - (a.market_discount_pct || 0);
+        if (diff !== 0) return diff;
+        return (b.created_at_time || 0) - (a.created_at_time || 0);
+      });
+    }
+
     return {
-      filtered: filteredList,
+      filtered: enrichedFiltered,
       availableProvinces: Array.from(provinceMap.entries()).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
       availableAreas: Array.from(areaMap.entries())
         .filter(([name]) => Boolean(name && name.trim() !== ""))
@@ -484,6 +691,9 @@ export function usePropertyFiltering(
       availableQuickFilters: quickCounts,
       availableBedrooms: bedroomCounts,
       availableUnitLayouts: unitLayoutCounts,
+      availableContractTerms: contractTermCounts,
+      availableTransitDistances: transitDistCounts,
+      availableMinFloors: minFloorCounts,
       availableStations: Array.from(stationMap.entries()).map(([name, val]) => ({
         name,
         count: val.count,
@@ -527,6 +737,10 @@ export function usePropertyFiltering(
       (type && type !== "ALL") ||
       (listingType && listingType !== "ALL") ||
       (bedrooms && bedrooms !== "ALL") ||
+      (unitLayout && unitLayout !== "ALL") ||
+      (maxContract && maxContract !== "ALL") ||
+      (maxTransitDist && maxTransitDist !== "ALL") ||
+      (minFloor && minFloor !== "ALL") ||
       minPrice || maxPrice || minSize || maxSize ||
       keyword || searchIntent || transitStation ||
       petFriendly || luxuryVilla || cbd || nearTrain ||
@@ -534,9 +748,14 @@ export function usePropertyFiltering(
       isHotDeal || allowAirbnb
     );
 
+    // When full inventory (mapPins) is loaded in RAM (> 24 items) or any filter is active,
+    // always use local counts from `results` so every badge/facet matches the exact displayed list 100%
+    // (prevents e.g. Quick Filter showing 365 from serverFacets when displayed inventory is 330).
+    const useLocalCounts = hasActiveRestrictions || properties.length > 24;
+
     // Contextual provinces: retain all provinces, but reflect matched count (0 if no listings in current filter)
     const finalProvinces = (serverProvinces.length > 0 ? serverProvinces : results.availableProvinces).map((sp) => {
-      if (!hasActiveRestrictions) return sp;
+      if (!useLocalCounts) return sp;
       const matched = results.availableProvinces.find((p) => p.name === sp.name);
       return {
         ...sp,
@@ -546,7 +765,7 @@ export function usePropertyFiltering(
 
     // Contextual areas: retain all areas, but reflect matched count (0 if no listings in current filter)
     const finalAreas = (serverAreas.length > 0 ? serverAreas : results.availableAreas).map((sa) => {
-      if (!hasActiveRestrictions) return sa;
+      if (!useLocalCounts) return sa;
       const matched = results.availableAreas.find((a) => a.name === sa.name);
       return {
         ...sa,
@@ -569,7 +788,7 @@ export function usePropertyFiltering(
     const cleanStationName = (s: string) => (s || "").split("|")[0].trim().toLowerCase();
 
     const finalStations = (serverStations.length > 0 ? serverStations : results.availableStations).map((ss) => {
-      if (!hasActiveRestrictions) return ss;
+      if (!useLocalCounts) return ss;
       const matched = results.availableStations.find(
         (s) => cleanStationName(s.name) === cleanStationName(ss.name)
       );
@@ -585,15 +804,16 @@ export function usePropertyFiltering(
       availableProvinces: finalProvinces,
       availableAreas: finalAreas,
       availableStations: finalStations,
-      availableTypes: serverFacets.availableTypes && !hasActiveRestrictions ? serverFacets.availableTypes : results.availableTypes,
-      availableListingTypes: serverFacets.availableListingTypes && !hasActiveRestrictions ? serverFacets.availableListingTypes : results.availableListingTypes,
-      availableQuickFilters: serverFacets.availableQuickFilters && !hasActiveRestrictions
-        ? serverFacets.availableQuickFilters
+      availableTypes: serverFacets.availableTypes && !useLocalCounts ? serverFacets.availableTypes : results.availableTypes,
+      availableListingTypes: serverFacets.availableListingTypes && !useLocalCounts ? serverFacets.availableListingTypes : results.availableListingTypes,
+      availableQuickFilters: serverFacets.availableQuickFilters && !useLocalCounts
+        ? { ...serverFacets.availableQuickFilters, shortTerm: results.availableQuickFilters.shortTerm }
         : results.availableQuickFilters,
-      availablePrices: serverFacets.availablePrices || undefined,
-      availableSizes: serverFacets.availableSizes || undefined,
+      availablePrices: serverFacets.availablePrices && !useLocalCounts ? serverFacets.availablePrices : undefined,
+      availableSizes: serverFacets.availableSizes && !useLocalCounts ? serverFacets.availableSizes : undefined,
     };
   }, [
+    properties.length,
     results,
     serverFacets,
     area,
@@ -602,6 +822,9 @@ export function usePropertyFiltering(
     listingType,
     bedrooms,
     unitLayout,
+    maxContract,
+    maxTransitDist,
+    minFloor,
     minPrice,
     maxPrice,
     minSize,

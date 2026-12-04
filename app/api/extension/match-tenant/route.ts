@@ -11,7 +11,7 @@ import {
 
 export const maxDuration = 45;
 
-const MATCH_PROPS_CACHE_KEY = "vcc_ext_match_props_v1";
+const MATCH_PROPS_CACHE_KEY = "vcc_ext_match_props_v2";
 const MATCH_PROPS_CACHE_TTL_SEC = 1800; // 30 minutes (invalidated on property CRUD)
 
 const CORS_HEADERS = {
@@ -31,13 +31,65 @@ interface ParsedTenantNeeds {
   bedrooms: number | null;
   zones: string[];
   petFriendly: boolean;
+  requestedLeaseMonths: number | null;
+  wantShortTerm: boolean;
 }
 
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
+function extractLeaseFromText(text: string): {
+  requestedLeaseMonths: number | null;
+  wantShortTerm: boolean;
+} {
+  // Strip deposit/advance mentions so "ประกัน 2 เดือน ล่วงหน้า 1 เดือน" isn't mistaken for lease length
+  const sanitized = text.replace(
+    /(?:ประกัน|มัดจำ|ล่วงหน้า|deposit|advance)\s*[:：]?\s*\d{1,2}\s*(?:เดือน|ด\.|months?|mo\.?)/gi,
+    " ",
+  );
+
+  let requestedLeaseMonths: number | null = null;
+  const monthMatch =
+    sanitized.match(
+      /(?:สัญญา(?:เช่า)?(?:\s*ระยะสั้น)?|เช่าขั้นต่ำ|ขั้นต่ำ|เช่า|อยู่|พัก)\s*[:：]?\s*(\d{1,2})\s*(?:-\s*\d{1,2}\s*)?(?:เดือน|ด\.)/i,
+    ) ??
+    sanitized.match(
+      /(?:contract|lease|stay|term|rent(?:al)?|minimum|min\.?)\s*(?:of|for)?\s*[:：]?\s*(\d{1,2})\s*(?:-\s*\d{1,2}\s*)?(?:months?|mo\.?|mths?)\b/i,
+    ) ??
+    sanitized.match(
+      /\b(\d{1,2})\s*(?:-\s*\d{1,2}\s*)?(?:months?|mo\.?|mths?)\s*(?:contract|lease|stay|rent(?:al)?|term)\b/i,
+    ) ??
+    sanitized.match(/(?:^|\s)(\d{1,2})\s*(?:เดือน|ด\.|个月|個月)(?:\s|$|[,.!?/])/i);
+
+  const yearMatch =
+    sanitized.match(/(?:สัญญา(?:เช่า)?|contract|lease)\s*[:：]?\s*(\d)\s*(?:ปี|years?|yr)\b/i) ??
+    sanitized.match(/\b(\d)\s*(?:ปี|years?|yr)\s*(?:contract|lease)\b/i);
+
+  if (monthMatch?.[1]) {
+    const m = parseInt(monthMatch[1], 10);
+    if (m >= 1 && m <= 36) requestedLeaseMonths = m;
+  } else if (yearMatch?.[1]) {
+    const y = parseInt(yearMatch[1], 10);
+    if (y >= 1 && y <= 5) requestedLeaseMonths = y * 12;
+  }
+
+  const noShortTerm =
+    /(?:ไม่เอา|ไม่รับ|ไม่ต้องการ|งด)[^\n]{0,12}(?:สัญญาสั้น|ระยะสั้น|เช่าระยะสั้น|short[\s-]?term)|\bno\s*short[\s-]?term\b/i.test(
+      sanitized,
+    );
+  const wantShortTerm =
+    !noShortTerm &&
+    ((requestedLeaseMonths !== null && requestedLeaseMonths < 12) ||
+      /(?:เช่าระยะสั้น|ระยะสั้น|สัญญาสั้น|เช่ารายเดือน|short[\s-]?term|monthly\s*(?:rent|stay|lease)|短租)/i.test(
+        sanitized,
+      ));
+
+  return { requestedLeaseMonths, wantShortTerm };
+}
+
 async function parseTenantNeeds(text: string): Promise<ParsedTenantNeeds> {
+  const regexLease = extractLeaseFromText(text);
   // Fast AI extraction for Thai/EN tenant post
   try {
     const prompt = `อ่านโพสต์ผู้เช่า/ผู้ซื้อที่กำลังหาห้องด้านล่าง แล้วแยกเงื่อนไขเป็น JSON เท่านั้น (ห้ามใส่ markdown \`\`\`json):
@@ -50,7 +102,9 @@ ${text.slice(0, 1000)}
   "maxBudget": number หรือ null (บาท เช่น 18000 หรือ 4500000),
   "bedrooms": number หรือ null (เช่น 1, 2, 3 หรือ 0 สำหรับสตูดิโอ),
   "zones": ["คำค้นทำเล/โซน/สถานีรถไฟฟ้า/ชื่อโครงการ ภาษาไทยและอังกฤษที่เกี่ยวข้อง เช่น ทองหล่อ, Thonglor, BTS พร้อมพงษ์"],
-  "petFriendly": boolean
+  "petFriendly": boolean,
+  "requestedLeaseMonths": number หรือ null (จำนวนเดือนที่ต้องการเช่า เช่น 1, 3, 6, 12 — ห้ามสับสนกับเงินประกัน/ล่วงหน้า),
+  "wantShortTerm": boolean (true ถ้าต้องการเช่าระยะสั้นต่ำกว่า 1 ปี เช่น 1-6 เดือน หรือระบุคำว่าระยะสั้น/short-term/รายเดือน)
 }`;
     const aiRes = await generateText(prompt);
     const cleaned = aiRes.text
@@ -61,6 +115,17 @@ ${text.slice(0, 1000)}
     const match = cleaned.match(/\{[\s\S]*\}/);
     if (match) {
       const parsed = JSON.parse(match[0]) as Partial<ParsedTenantNeeds>;
+      const aiLeaseMonths =
+        typeof parsed.requestedLeaseMonths === "number" &&
+        parsed.requestedLeaseMonths >= 1 &&
+        parsed.requestedLeaseMonths <= 36
+          ? parsed.requestedLeaseMonths
+          : null;
+      const requestedLeaseMonths = regexLease.requestedLeaseMonths ?? aiLeaseMonths;
+      const wantShortTerm =
+        regexLease.wantShortTerm ||
+        Boolean(parsed.wantShortTerm) ||
+        (requestedLeaseMonths !== null && requestedLeaseMonths < 12);
       return {
         listingType: parsed.listingType === "SALE" ? "SALE" : "RENT",
         maxBudget: typeof parsed.maxBudget === "number" ? parsed.maxBudget : null,
@@ -72,6 +137,8 @@ ${text.slice(0, 1000)}
           !/(?:ไม่มี|ไม่รับ|ไม่เลี้ยง|ห้าม|งด|ปลอด)[^\n]{0,12}(?:สัตว์เลี้ยง|สัตว์|หมา|แมว)|สัตว์เลี้ยง\s*[:：\-]\s*(?:ไม่มี|ไม่|no\b|none\b|-)|\bno\s*pets?\b|\bnot\s*pet[\s-]?friendly\b/i.test(
             text,
           ) && Boolean(parsed.petFriendly),
+        requestedLeaseMonths,
+        wantShortTerm,
       };
     }
   } catch (err) {
@@ -100,6 +167,8 @@ ${text.slice(0, 1000)}
     bedrooms: bedMatch?.[1] ? parseInt(bedMatch[1], 10) : null,
     zones: [],
     petFriendly: !noPets && /(?:เลี้ยงสัตว์ได้|รับสัตว์เลี้ยง|pet[\s-]?friendly|มีสัตว์เลี้ยง|น้องหมา|น้องแมว)/i.test(text),
+    requestedLeaseMonths: regexLease.requestedLeaseMonths,
+    wantShortTerm: regexLease.wantShortTerm,
   };
 }
 
@@ -160,6 +229,8 @@ export async function POST(req: NextRequest) {
             title,
             description,
             address_info,
+            pricing_details,
+            amenities,
             meta_data
           ),
           property_images (
@@ -202,6 +273,13 @@ export async function POST(req: NextRequest) {
             district?: string;
             subdistrict?: string;
             popular_area?: string;
+          };
+          pricing_details?: {
+            min_contract_months?: number | null;
+          };
+          amenities?: {
+            allow_airbnb?: boolean;
+            has_flexible_lease?: boolean;
           };
           meta_data?: { slug?: string };
         };
@@ -283,6 +361,56 @@ export async function POST(req: NextRequest) {
           }
         }
 
+        // 4) Short-Term / Minimum Contract gate & scoring
+        let propMinMonths: number | null =
+          typeof details.pricing_details?.min_contract_months === "number" &&
+          details.pricing_details.min_contract_months > 0
+            ? details.pricing_details.min_contract_months
+            : null;
+        if (propMinMonths === null) {
+          const minM =
+            searchable.match(
+              /(?:สัญญา(?:เช่า)?(?:ขั้นต่ำ)?|ขั้นต่ำ|min(?:imum)?\s*(?:contract|lease|stay))\s*[:：]?\s*(\d{1,2})\s*(?:เดือน|ด\.|months?|mo\.?)/i,
+            ) ??
+            searchable.match(/(?:รับเช่าระยะสั้น|ระยะสั้น)\s*[:：]?\s*(\d{1,2})\s*(?:เดือน|ด\.|months?|mo\.?)/i);
+          if (minM?.[1]) {
+            propMinMonths = parseInt(minM[1], 10);
+          } else if (/(?:สัญญา(?:ขั้นต่ำ)?\s*1\s*ปี|ขั้นต่ำ\s*1\s*ปี|1\s*year\s*(?:contract|lease|min))/i.test(searchable)) {
+            propMinMonths = 12;
+          }
+        }
+
+        if (
+          needs.listingType === "RENT" &&
+          (needs.wantShortTerm || (needs.requestedLeaseMonths !== null && needs.requestedLeaseMonths < 12))
+        ) {
+          const propAllowsShortTerm =
+            Boolean(details.amenities?.allow_airbnb) ||
+            Boolean(details.amenities?.has_flexible_lease) ||
+            (propMinMonths !== null && propMinMonths < 12) ||
+            /(?:รับระยะสั้น|เช่าระยะสั้นได้|รับเช่าระยะสั้น|สัญญาระยะสั้น|short[\s-]?term\s*(?:ok|allowed|welcome|available|accepted)|flexible\s*lease|รายเดือน)/i.test(
+              searchable,
+            );
+          const propForbidsShortTerm = /(?:ไม่รับระยะสั้น|no\s*short[\s-]?term)/i.test(searchable);
+
+          if (propForbidsShortTerm || !propAllowsShortTerm) {
+            return null;
+          }
+          if (
+            needs.requestedLeaseMonths !== null &&
+            propMinMonths !== null &&
+            propMinMonths > needs.requestedLeaseMonths
+          ) {
+            return null;
+          }
+          score += 25;
+          reasons.push(
+            propMinMonths !== null
+              ? `📅 ขั้นต่ำ ${propMinMonths} เดือน`
+              : "📅 รับเช่าระยะสั้น",
+          );
+        }
+
         const rawImages = (Array.isArray(row.property_images) ? row.property_images : []) as Array<{
           image_url?: string | null;
           storage_path?: string | null;
@@ -305,6 +433,7 @@ export async function POST(req: NextRequest) {
           price: activePrice,
           bedrooms,
           sizeSqm,
+          minContractMonths: propMinMonths,
           area: details.address_info?.popular_area || details.address_info?.district || "",
           coverImage,
           publicUrl: `${siteUrl}/properties/${slug}?src=fb_match`,
@@ -333,6 +462,9 @@ export async function POST(req: NextRequest) {
               const spec = [
                 m.bedrooms !== null ? `${m.bedrooms} นอน` : "",
                 m.sizeSqm ? `${m.sizeSqm} ตร.ม.` : "",
+                m.minContractMonths && m.minContractMonths > 0 && m.minContractMonths <= 6
+                  ? `รับขั้นต่ำ ${m.minContractMonths} ด.`
+                  : "",
               ]
                 .filter(Boolean)
                 .join(" ");

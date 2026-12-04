@@ -54,6 +54,12 @@ interface SearchFilterBarProps {
   setBedrooms: (v: string) => void;
   unitLayout?: string;
   setUnitLayout?: (v: string) => void;
+  maxContract?: string;
+  setMaxContract?: (v: string) => void;
+  maxTransitDist?: string;
+  setMaxTransitDist?: (v: string) => void;
+  minFloor?: string;
+  setMinFloor?: (v: string) => void;
   transitStation: string;
   setTransitStation: (v: string) => void;
   filteredLength: number;
@@ -72,6 +78,9 @@ interface SearchFilterBarProps {
   availableQuickFilters: Record<string, number>;
   availableBedrooms: Record<string, number>;
   availableUnitLayouts?: Record<string, number>;
+  availableContractTerms?: Record<string, number>;
+  availableTransitDistances?: Record<string, number>;
+  availableMinFloors?: Record<string, number>;
   availableStations: {
     name: string;
     count: number;
@@ -136,6 +145,12 @@ export function SearchFilterBar({
   setBedrooms,
   unitLayout = "ALL",
   setUnitLayout,
+  maxContract = "ALL",
+  setMaxContract,
+  maxTransitDist = "ALL",
+  setMaxTransitDist,
+  minFloor = "ALL",
+  setMinFloor,
   transitStation,
   setTransitStation,
   filteredLength,
@@ -148,6 +163,9 @@ export function SearchFilterBar({
   availableQuickFilters,
   availableBedrooms,
   availableUnitLayouts,
+  availableContractTerms,
+  availableTransitDistances,
+  availableMinFloors,
   availableStations,
   availablePrices,
   availableSizes,
@@ -219,6 +237,7 @@ export function SearchFilterBar({
       maxSize ||
       (bedrooms && bedrooms !== "ALL") ||
       (unitLayout && unitLayout !== "ALL") ||
+      (maxContract && maxContract !== "ALL") ||
       keyword ||
       transitStation ||
       nearTrain ||
@@ -287,6 +306,7 @@ export function SearchFilterBar({
     maxSize,
     bedrooms,
     unitLayout,
+    maxContract,
     keyword,
     transitStation,
     nearTrain,
@@ -328,6 +348,7 @@ export function SearchFilterBar({
       maxPrice ||
       (bedrooms && bedrooms !== "ALL") ||
       (unitLayout && unitLayout !== "ALL") ||
+      (maxContract && maxContract !== "ALL") ||
       keyword ||
       transitStation ||
       nearTrain ||
@@ -385,6 +406,7 @@ export function SearchFilterBar({
     maxPrice,
     bedrooms,
     unitLayout,
+    maxContract,
     keyword,
     transitStation,
     nearTrain,
@@ -610,6 +632,12 @@ export function SearchFilterBar({
           setBedrooms={setBedrooms}
           unitLayout={unitLayout}
           setUnitLayout={setUnitLayout}
+          maxContract={maxContract}
+          setMaxContract={setMaxContract}
+          maxTransitDist={maxTransitDist}
+          setMaxTransitDist={setMaxTransitDist}
+          minFloor={minFloor}
+          setMinFloor={setMinFloor}
           availableProvinces={availableProvinces}
           availableAreas={availableAreas}
           availableTypes={availableTypes}
@@ -617,6 +645,9 @@ export function SearchFilterBar({
           availableQuickFilters={availableQuickFilters}
           availableBedrooms={availableBedrooms}
           availableUnitLayouts={availableUnitLayouts}
+          availableContractTerms={availableContractTerms}
+          availableTransitDistances={availableTransitDistances}
+          availableMinFloors={availableMinFloors}
           availableStations={availableStations}
           allStations={allStations}
           filteredLength={filteredLength}
@@ -668,6 +699,12 @@ export function SearchFilterBar({
           setBedrooms={setBedrooms}
           unitLayout={unitLayout}
           setUnitLayout={setUnitLayout}
+          maxContract={maxContract}
+          setMaxContract={setMaxContract}
+          maxTransitDist={maxTransitDist}
+          setMaxTransitDist={setMaxTransitDist}
+          minFloor={minFloor}
+          setMinFloor={setMinFloor}
           nearTrain={nearTrain}
           setNearTrain={setNearTrain}
           petFriendly={petFriendly}
@@ -688,6 +725,9 @@ export function SearchFilterBar({
           setTransitStation={setTransitStation}
           availableBedrooms={availableBedrooms}
           availableUnitLayouts={availableUnitLayouts}
+          availableContractTerms={availableContractTerms}
+          availableTransitDistances={availableTransitDistances}
+          availableMinFloors={availableMinFloors}
           availableProvinces={availableProvinces}
           availableTypes={availableTypes}
           availableListingTypes={availableListingTypes}

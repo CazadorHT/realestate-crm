@@ -380,3 +380,69 @@ export function getNearbyNeighborhoods(
     { name: "พระราม 9", name_en: "Rama 9", province: "กรุงเทพมหานคร" },
   ].filter((item) => item.name !== normalizedArea).slice(0, limit);
 }
+
+/**
+ * Normalize an area token (TH or EN) to its canonical Thai zone name when known.
+ */
+export function normalizeAreaCanonical(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "";
+  if (NEARBY_AREAS_MAP[trimmed]) return trimmed;
+  const lower = trimmed.toLowerCase();
+  if (AREA_SYNONYMS[lower]) return AREA_SYNONYMS[lower];
+  const parts = trimmed.split(/\s*[-–—/]\s*/).map((p) => p.trim()).filter(Boolean);
+  for (const part of parts) {
+    if (NEARBY_AREAS_MAP[part]) return part;
+    const pLower = part.toLowerCase();
+    if (AREA_SYNONYMS[pLower]) return AREA_SYNONYMS[pLower];
+  }
+  return trimmed;
+}
+
+/**
+ * Return strictly adjacent Thai zone names for a given area (or comma-separated areas).
+ * Uses `getStrictNearbyNeighborhoods` across Bangkok, Phuket, and Chonburi.
+ */
+export function getNeighboringAreas(areaInput: string): string[] {
+  if (!areaInput || areaInput === "ALL") return [];
+  const rawTokens = areaInput
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const selectedCanon = new Set(rawTokens.map((t) => normalizeAreaCanonical(t).toLowerCase()));
+  const neighbors = new Set<string>();
+
+  for (const token of rawTokens) {
+    const canon = normalizeAreaCanonical(token);
+    const list = getStrictNearbyNeighborhoods(canon, null, 8);
+    for (const item of list) {
+      if (!selectedCanon.has(item.name.toLowerCase())) {
+        neighbors.add(item.name);
+      }
+    }
+  }
+
+  return Array.from(neighbors);
+}
+
+/**
+ * Check whether two area strings are an EXACT zone match or a NEARBY zone match.
+ */
+export function compareAreas(areaA: string, areaB: string): "EXACT" | "NEARBY" | null {
+  const a = normalizeAreaCanonical(areaA).toLowerCase();
+  const b = normalizeAreaCanonical(areaB).toLowerCase();
+  if (!a || !b) return null;
+  if (a === b || a.includes(b) || b.includes(a)) return "EXACT";
+
+  const neighborsA = getNeighboringAreas(areaA).map((n) => n.toLowerCase());
+  if (neighborsA.some((n) => n === b || n.includes(b) || b.includes(n))) {
+    return "NEARBY";
+  }
+
+  const neighborsB = getNeighboringAreas(areaB).map((n) => n.toLowerCase());
+  if (neighborsB.some((n) => n === a || n.includes(a) || a.includes(n))) {
+    return "NEARBY";
+  }
+
+  return null;
+}

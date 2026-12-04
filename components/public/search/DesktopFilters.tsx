@@ -26,6 +26,7 @@ import {
   DollarSign,
   Maximize,
   BedDouble,
+  CalendarClock,
 } from "lucide-react";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import {
@@ -36,7 +37,7 @@ import {
 import { PriceRangeSelect } from "./PriceRangeSelect";
 import { AreaSizeSelect } from "./AreaSizeSelect";
 import { QuickFeatureFilters } from "./QuickFeatureFilters";
-import { UNIT_LAYOUT_CONFIG, UNIT_LAYOUT_ENUM, unitLayoutLabel } from "@/features/properties/labels";
+import { UNIT_LAYOUT_CONFIG, UNIT_LAYOUT_ENUM, unitLayoutLabel, MAX_CONTRACT_OPTIONS, maxContractLabel } from "@/features/properties/labels";
 import { StationSearchSelect } from "./StationSearchSelect";
 import { cn } from "@/lib/utils";
 import { formatStationLabel } from "@/lib/property-utils";
@@ -107,6 +108,12 @@ interface DesktopFiltersProps {
   setBedrooms: (v: string) => void;
   unitLayout?: string;
   setUnitLayout?: (v: string) => void;
+  maxContract?: string;
+  setMaxContract?: (v: string) => void;
+  maxTransitDist?: string;
+  setMaxTransitDist?: (v: string) => void;
+  minFloor?: string;
+  setMinFloor?: (v: string) => void;
   nearTrain: boolean;
   setNearTrain: (v: boolean) => void;
   petFriendly: boolean;
@@ -125,6 +132,9 @@ interface DesktopFiltersProps {
   setCbd?: (v: boolean) => void;
   availableBedrooms: Record<string, number>;
   availableUnitLayouts?: Record<string, number>;
+  availableContractTerms?: Record<string, number>;
+  availableTransitDistances?: Record<string, number>;
+  availableMinFloors?: Record<string, number>;
   availableStations: {
     name: string;
     count: number;
@@ -246,6 +256,12 @@ export function DesktopFilters({
   setBedrooms,
   unitLayout = "ALL",
   setUnitLayout,
+  maxContract = "ALL",
+  setMaxContract,
+  maxTransitDist = "ALL",
+  setMaxTransitDist,
+  minFloor = "ALL",
+  setMinFloor,
   nearTrain,
   setNearTrain,
   petFriendly,
@@ -264,6 +280,9 @@ export function DesktopFilters({
   setCbd,
   availableBedrooms,
   availableUnitLayouts = {},
+  availableContractTerms = {},
+  availableTransitDistances = {},
+  availableMinFloors = {},
   availableStations,
   allStations,
   availableProvinces,
@@ -620,6 +639,9 @@ export function DesktopFilters({
       maxSize !== "0" ||
       bedrooms !== "ALL" ||
       (unitLayout && unitLayout !== "ALL") ||
+      (maxContract && maxContract !== "ALL") ||
+      (maxTransitDist && maxTransitDist !== "ALL") ||
+      (minFloor && minFloor !== "ALL") ||
       petFriendly ||
       fullyFurnished ||
       isForeigner ||
@@ -641,6 +663,9 @@ export function DesktopFilters({
     maxSize,
     bedrooms,
     unitLayout,
+    maxContract,
+    maxTransitDist,
+    minFloor,
     petFriendly,
     fullyFurnished,
     isForeigner,
@@ -659,6 +684,9 @@ export function DesktopFilters({
     if (transitStation) count += 1;
     if (bedrooms && bedrooms !== "ALL") count += 1;
     if (unitLayout && unitLayout !== "ALL") count += 1;
+    if (maxContract && maxContract !== "ALL") count += 1;
+    if (maxTransitDist && maxTransitDist !== "ALL") count += 1;
+    if (minFloor && minFloor !== "ALL") count += 1;
     if ((minPrice && minPrice !== "0") || (maxPrice && maxPrice !== "0")) count += 1;
     if ((minSize && minSize !== "0") || (maxSize && maxSize !== "0")) count += 1;
     if (petFriendly) count += 1;
@@ -679,6 +707,9 @@ export function DesktopFilters({
     transitStation,
     bedrooms,
     unitLayout,
+    maxContract,
+    maxTransitDist,
+    minFloor,
     minPrice,
     maxPrice,
     minSize,
@@ -874,6 +905,20 @@ export function DesktopFilters({
                   <span>{t("search.sort_newest")}</span>
                 </div>
               </SelectItem>
+              <SelectItem value="BEST_VALUE">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm leading-none">💎</span>
+                  <span>
+                    {language === "en"
+                      ? "Best Value (Below Market)"
+                      : language === "cn" || language === "zh"
+                        ? "最具性价比（低于均价）"
+                        : language === "ru"
+                          ? "Лучшая цена (Ниже рынка)"
+                          : "คุ้มค่าที่สุด (ถูกกว่าตลาด)"}
+                  </span>
+                </div>
+              </SelectItem>
               <SelectItem value="PRICE_ASC">
                 <div className="flex items-center gap-2">
                   <ArrowUpNarrowWide className="h-4 w-4 text-emerald-500" />
@@ -938,7 +983,9 @@ export function DesktopFilters({
           const langKey = language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
           const hasBed = bedrooms !== "ALL";
           const hasLayout = Boolean(unitLayout && unitLayout !== "ALL");
-          const isActive = hasBed || hasLayout;
+          const hasDist = Boolean(maxTransitDist && maxTransitDist !== "ALL");
+          const hasFloor = Boolean(minFloor && minFloor !== "ALL");
+          const isActive = hasBed || hasLayout || hasDist || hasFloor;
           const summaryParts: string[] = [];
           if (hasBed) {
             summaryParts.push(
@@ -947,6 +994,12 @@ export function DesktopFilters({
           }
           if (hasLayout) {
             summaryParts.push(unitLayoutLabel(unitLayout, langKey));
+          }
+          if (hasDist) {
+            summaryParts.push(language === "en" ? `≤${maxTransitDist}m` : `≤${maxTransitDist}ม.`);
+          }
+          if (hasFloor) {
+            summaryParts.push(language === "en" ? `Fl.${minFloor}+` : `ชั้น ${minFloor}+`);
           }
           const triggerLabel =
             summaryParts.length > 0
@@ -991,7 +1044,7 @@ export function DesktopFilters({
                   )}
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <BedDouble className={cn("w-3.5 h-3.5 shrink-0", isActive ? "text-indigo-600" : "text-slate-400")} />
+                    <BedDouble className={cn("w-3.5 h-3.5 shrink-0", isActive ? "text-indigo-600" : "text-blue-600")} />
                     <span className="truncate max-w-[140px]">{triggerLabel}</span>
                   </span>
                   <ChevronDown className={cn("w-3.5 h-3.5 shrink-0 opacity-60", isActive ? "text-indigo-600" : "text-slate-400")} />
@@ -1006,6 +1059,8 @@ export function DesktopFilters({
                     onClick={() => {
                       setBedrooms("ALL");
                       setUnitLayout?.("ALL");
+                      setMaxTransitDist?.("ALL");
+                      setMinFloor?.("ALL");
                     }}
                     className="text-slate-500 hover:text-slate-800"
                   >
@@ -1145,6 +1200,126 @@ export function DesktopFilters({
                     </div>
                   </div>
                 )}
+
+                {/* Section 3: Walking Distance to BTS/MRT (RAM-filtered, 0 egress) */}
+                {setMaxTransitDist && (
+                  <div className="space-y-2.5 pt-3 border-t border-slate-100">
+                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      {language === "en"
+                        ? "Walking Distance to BTS / MRT"
+                        : language === "cn" || language === "zh"
+                          ? "步行至轻轨 / 地铁距离"
+                          : language === "ru"
+                            ? "Расстояние пешком до метро"
+                            : "ระยะเดินถึงรถไฟฟ้า BTS / MRT"}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {["ALL", "300", "500", "800"].map((dist) => {
+                        const count = dist === "ALL" ? 0 : availableTransitDistances[dist] || 0;
+                        const isSelected = maxTransitDist === dist;
+                        const isDisabled = !isSelected && dist !== "ALL" && count === 0;
+                        const lbl =
+                          dist === "ALL"
+                            ? t("common.all")
+                            : language === "en"
+                              ? `≤ ${dist}m`
+                              : language === "cn" || language === "zh"
+                                ? `≤ ${dist}米`
+                                : language === "ru"
+                                  ? `≤ ${dist} м`
+                                  : `≤ ${dist} ม.`;
+                        return (
+                          <button
+                            key={dist}
+                            type="button"
+                            disabled={isDisabled}
+                            onClick={() => setMaxTransitDist(isSelected && dist !== "ALL" ? "ALL" : dist)}
+                            className={cn(
+                              "h-9 px-3 rounded-xl border text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer",
+                              isSelected
+                                ? "bg-sky-600 text-white border-sky-600 shadow-sm"
+                                : isDisabled
+                                  ? "bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed opacity-60"
+                                  : "bg-white text-slate-700 border-slate-200 hover:border-sky-300 hover:bg-sky-50/40",
+                            )}
+                          >
+                            <span>{lbl}</span>
+                            {dist !== "ALL" && (
+                              <span
+                                className={cn(
+                                  "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                                  isSelected ? "bg-white/20 text-white" : "bg-sky-50 text-sky-700",
+                                )}
+                              >
+                                {count}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Section 4: High Floor Filter (RAM-filtered, 0 egress) */}
+                {setMinFloor && (
+                  <div className="space-y-2.5 pt-3 border-t border-slate-100">
+                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      {language === "en"
+                        ? "Floor Level (High Floor)"
+                        : language === "cn" || language === "zh"
+                          ? "楼层高度（高楼层）"
+                          : language === "ru"
+                            ? "Этаж (Высокий этаж)"
+                            : "ระดับชั้น (ชั้นสูง / วิวโล่ง)"}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {["ALL", "10", "15", "20"].map((fl) => {
+                        const count = fl === "ALL" ? 0 : availableMinFloors[fl] || 0;
+                        const isSelected = minFloor === fl;
+                        const isDisabled = !isSelected && fl !== "ALL" && count === 0;
+                        const lbl =
+                          fl === "ALL"
+                            ? t("common.all")
+                            : language === "en"
+                              ? `Floor ${fl}+`
+                              : language === "cn" || language === "zh"
+                                ? `${fl}层以上`
+                                : language === "ru"
+                                  ? `От ${fl} этажа`
+                                  : `ชั้น ${fl}+`;
+                        return (
+                          <button
+                            key={fl}
+                            type="button"
+                            disabled={isDisabled}
+                            onClick={() => setMinFloor(isSelected && fl !== "ALL" ? "ALL" : fl)}
+                            className={cn(
+                              "h-9 px-3 rounded-xl border text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer",
+                              isSelected
+                                ? "bg-amber-600 text-white border-amber-600 shadow-sm"
+                                : isDisabled
+                                  ? "bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed opacity-60"
+                                  : "bg-white text-slate-700 border-slate-200 hover:border-amber-300 hover:bg-amber-50/40",
+                            )}
+                          >
+                            <span>{lbl}</span>
+                            {fl !== "ALL" && (
+                              <span
+                                className={cn(
+                                  "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                                  isSelected ? "bg-white/20 text-white" : "bg-amber-50 text-amber-700",
+                                )}
+                              >
+                                {count}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </ResponsiveDialog>
           );
@@ -1161,6 +1336,88 @@ export function DesktopFilters({
           className="w-[180px]"
         />
 
+        {/* Minimum Contract / Short-Term Lease Filter (contextual: hidden when SALE-only) */}
+        {setMaxContract && listingType !== "SALE" && (() => {
+          const langKey = language === "cn" || language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
+          const isContractActive = Boolean(maxContract && maxContract !== "ALL");
+          return (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className={cn(
+                    "flex items-center justify-between gap-2 h-10 px-3 rounded-xl border shadow-sm text-xs font-medium transition-all cursor-pointer whitespace-nowrap",
+                    isContractActive
+                      ? "bg-teal-50 border-teal-300 text-teal-700"
+                      : "bg-white border-slate-200 text-slate-700 hover:border-teal-200 hover:bg-slate-50",
+                  )}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <CalendarClock className={cn("w-3.5 h-3.5 shrink-0", isContractActive ? "text-teal-600" : "text-blue-600")} />
+                    <span className="truncate max-w-[115px]">
+                      {isContractActive
+                        ? maxContractLabel(maxContract, langKey)
+                        : t("search.contract_term")}
+                    </span>
+                  </span>
+                  <ChevronDown className={cn("w-3.5 h-3.5 shrink-0 opacity-60", isContractActive ? "text-teal-600" : "text-slate-400")} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-52 p-1.5 rounded-xl">
+                <DropdownMenuLabel className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-2 py-1">
+                  {t("search.contract_term")}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => setMaxContract("ALL")}
+                  className={cn(
+                    "flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium cursor-pointer",
+                    maxContract === "ALL" && "bg-teal-50 text-teal-700 font-semibold",
+                  )}
+                >
+                  <span>{t("search.all_contracts")}</span>
+                  {(availableContractTerms.ALL || 0) > 0 && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                      {availableContractTerms.ALL}
+                    </span>
+                  )}
+                </DropdownMenuItem>
+                {MAX_CONTRACT_OPTIONS.map((opt) => {
+                  const count = availableContractTerms[opt] || 0;
+                  const isSelected = maxContract === opt;
+                  const isDisabled = !isSelected && count === 0;
+                  return (
+                    <DropdownMenuItem
+                      key={opt}
+                      disabled={isDisabled}
+                      onClick={() => setMaxContract(isSelected ? "ALL" : opt)}
+                      className={cn(
+                        "flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium cursor-pointer",
+                        isSelected && "bg-teal-600 text-white focus:bg-teal-600 focus:text-white font-semibold",
+                        isDisabled && "opacity-45 cursor-not-allowed",
+                      )}
+                    >
+                      <span>{maxContractLabel(opt, langKey)}</span>
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                          isSelected
+                            ? "bg-white/20 text-white"
+                            : count > 0
+                              ? "bg-teal-50 text-teal-700"
+                              : "bg-slate-100 text-slate-400",
+                        )}
+                      >
+                        {count}
+                      </span>
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          );
+        })()}
+
         <QuickFeatureFilters
           nearTrain={nearTrain}
           setNearTrain={setNearTrain}
@@ -1176,6 +1433,12 @@ export function DesktopFilters({
           setIsHotDeal={setIsHotDeal}
           allowAirbnb={allowAirbnb}
           setAllowAirbnb={setAllowAirbnb}
+          shortTerm={maxContract === "1" || maxContract === "3" || maxContract === "6"}
+          setShortTerm={
+            setMaxContract && listingType !== "SALE"
+              ? (next) => setMaxContract(next ? "6" : "ALL")
+              : undefined
+          }
           cbd={cbd}
           setCbd={setCbd}
           availableQuickFilters={availableQuickFilters}
@@ -1370,6 +1633,28 @@ export function DesktopFilters({
                           label={unitLayoutLabel(unitLayout, language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th")}
                           onClear={() => setUnitLayout("ALL")}
                           variant="purple"
+                        />
+                      )}
+                      {maxContract && maxContract !== "ALL" && setMaxContract && (
+                        <Badge
+                          label={maxContractLabel(maxContract, language === "cn" || language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th")}
+                          onClear={() => setMaxContract("ALL")}
+                          variant="teal"
+                          icon={<CalendarClock className="w-3 h-3" />}
+                        />
+                      )}
+                      {maxTransitDist && maxTransitDist !== "ALL" && setMaxTransitDist && (
+                        <Badge
+                          label={language === "en" ? `≤ ${maxTransitDist}m to BTS/MRT` : language === "cn" || language === "zh" ? `≤ ${maxTransitDist}米到地铁` : language === "ru" ? `≤ ${maxTransitDist} м до метро` : `เดินถึงรถไฟฟ้า ≤ ${maxTransitDist} ม.`}
+                          onClear={() => setMaxTransitDist("ALL")}
+                          variant="blue"
+                        />
+                      )}
+                      {minFloor && minFloor !== "ALL" && setMinFloor && (
+                        <Badge
+                          label={language === "en" ? `Floor ${minFloor}+` : language === "cn" || language === "zh" ? `${minFloor}层以上` : language === "ru" ? `От ${minFloor} этажа` : `ชั้น ${minFloor}+`}
+                          onClear={() => setMinFloor("ALL")}
+                          variant="slate"
                         />
                       )}
                       {/* Price Badge */}

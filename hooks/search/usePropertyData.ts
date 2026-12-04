@@ -17,7 +17,8 @@ type ApiProperty = PropertyCardProps;
 export function usePropertyData(
   initialProperties?: ApiProperty[],
   initialFacets?: PropertyFacets | null,
-  activeQueryString?: string
+  activeQueryString?: string,
+  skipRefetch: boolean = false
 ) {
   const { t } = useLanguage();
   const searchParams = useSearchParams();
@@ -47,6 +48,16 @@ export function usePropertyData(
 
     if (isFirstLoadRef.current && initialProperties && initialProperties.length > 0 && limit === 12) {
       isFirstLoadRef.current = false;
+      return;
+    }
+
+    // ⚡ Zero-Egress Optimization: when full inventory (mapPins) is already loaded in RAM,
+    // client-side filtering + on-demand ID hydration handles filter changes with 0 API / Supabase calls.
+    if (skipRefetch) {
+      isFirstLoadRef.current = false;
+      setIsLoading(false);
+      setIsRefetching(false);
+      setIsFetchingMore(false);
       return;
     }
 
@@ -144,7 +155,7 @@ export function usePropertyData(
         }
       }
     };
-  }, [effectiveQuery, limit, t]);
+  }, [effectiveQuery, limit, t, skipRefetch]);
 
   const loadMoreProperties = useCallback((targetLimit?: number) => {
     setLimit((prev) => Math.max(prev + 12, targetLimit || 0));

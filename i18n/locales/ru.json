@@ -29,6 +29,7 @@
     "prime_cbd": "CBD и New CBD",
     "pet_friendly_condo": "Жилье для питомцев",
     "office_for_rent": "Офисы и коммерция",
+    "short_term_rent": "Краткосрочная аренда (1–6 мес.)",
     "luxury_villa": "Виллы и резиденции"
   },
   "error_boundary": {
@@ -589,6 +590,9 @@
     "company_registered": "Регистрация компании",
     "hot_deal": "Горячее предложение",
     "allow_airbnb": "Airbnb разрешен",
+    "short_term": "Краткосрочно (≤ 6 мес)",
+    "contract_term": "Срок аренды",
+    "all_contracts": "Любой срок",
     "near_train": "Рядом с метро",
     "select_station": "Выбрать станцию",
     "all_stations": "Все станции",

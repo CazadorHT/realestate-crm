@@ -44,6 +44,7 @@ export function leadRowToFormValues(row: Partial<LeadWithJoins>): LeadFormValues
     min_size_sqm: row.min_size_sqm !== null && row.min_size_sqm !== undefined ? Number(row.min_size_sqm) : null,
     max_size_sqm: row.max_size_sqm !== null && row.max_size_sqm !== undefined ? Number(row.max_size_sqm) : null,
     num_occupants: row.num_occupants !== null && row.num_occupants !== undefined ? Number(row.num_occupants) : null,
+    lease_months: (row as any).lease_months !== null && (row as any).lease_months !== undefined ? Number((row as any).lease_months) : null,
 
     has_pets: (row.has_pets as unknown) === "true" || !!row.has_pets,
     need_company_registration: (row.need_company_registration as unknown) === "true" || !!row.need_company_registration,

@@ -61,9 +61,10 @@ export const publicPropertyFilterSchema = z.object({
   bedrooms: z.coerce.number().optional(),
   bathrooms: z.coerce.number().optional(),
   unitLayout: z.string().optional(),
-  ids: z.array(z.string()).optional(),
+  maxContract: z.coerce.number().int().min(1).max(36).optional(),
+  ids: z.array(z.string()).max(50).optional(),
   filter: z.enum(["hot_deals", "all"]).default("all").optional(),
-  limit: z.coerce.number().default(12).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(12).optional(),
   // Boolean filters
   nearTrain: z.coerce.boolean().optional(),
   petFriendly: z.coerce.boolean().optional(),
@@ -76,7 +77,7 @@ export const publicPropertyFilterSchema = z.object({
   transitStation: z.string().optional(),
   includeFacets: z.coerce.boolean().default(true).optional(),
   compact: z.coerce.boolean().optional(),
-  sort: z.enum(["NEWEST", "PRICE_ASC", "PRICE_DESC", "AREA_ASC", "AREA_DESC"]).optional(),
+  sort: z.enum(["NEWEST", "BEST_VALUE", "PRICE_ASC", "PRICE_DESC", "AREA_ASC", "AREA_DESC"]).optional(),
 });
 
 export const inquiryLeadSchema = z.object({

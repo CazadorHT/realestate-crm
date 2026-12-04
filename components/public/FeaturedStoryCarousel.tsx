@@ -109,10 +109,12 @@ export interface StoryPropertyItem {
   cover_image?: string | null;
   images?: string[] | { url?: string; image_url?: string }[] | null;
   project_name?: string | null;
+  project_name_en?: string | null;
   pets_allowed?: boolean | null;
   is_pet_friendly?: boolean | null;
   is_cbd?: boolean | null;
   projects?: {
+    name?: { en?: string | null; th?: string | null } | string | null;
     name_th?: string | null;
     name_en?: string | null;
     name_cn?: string | null;
@@ -198,16 +200,48 @@ export function FeaturedStoryCarousel({
     [language]
   );
 
-  // Helper for localized project name
+  // Helper for project name (always prefer English project name for clean branding)
   const getProjectName = useCallback(
     (item: StoryPropertyItem) => {
       if (!item) return "";
-      if (language !== "th") {
-        return item.projects?.name_en || item.projects?.name_th || item.project_name || getDisplayTitle(item);
-      }
-      return item.projects?.name_th || item.projects?.name_en || item.project_name || getDisplayTitle(item);
+      const projectNameObj =
+        item.projects?.name && typeof item.projects.name === "object"
+          ? item.projects.name
+          : null;
+      return (
+        item.projects?.name_en ||
+        projectNameObj?.en ||
+        item.project_name_en ||
+        item.projects?.name_th ||
+        projectNameObj?.th ||
+        item.project_name ||
+        getDisplayTitle(item)
+      );
     },
-    [language, getDisplayTitle]
+    [getDisplayTitle]
+  );
+
+  // Secondary Thai project name (shown only on Thai site when distinct from English name)
+  const getProjectNameTh = useCallback(
+    (item: StoryPropertyItem) => {
+      if (!item || language !== "th") return null;
+      const projectNameObj =
+        item.projects?.name && typeof item.projects.name === "object"
+          ? item.projects.name
+          : null;
+      const thName = (
+        item.projects?.name_th ||
+        projectNameObj?.th ||
+        item.project_name ||
+        ""
+      ).trim();
+      const primaryName = getProjectName(item).trim();
+      if (!thName || thName.toLowerCase() === primaryName.toLowerCase()) {
+        return null;
+      }
+      return thName;
+    },
+    [language, getProjectName]
   );
 
   const handleNext = useCallback(() => {
@@ -330,14 +364,32 @@ export function FeaturedStoryCarousel({
           <div className="absolute top-0 left-0 right-0 h-20 bg-linear-to-b from-black/50 to-transparent pointer-events-none z-10" />
 
           {/* Top Header Overlay Badges */}
-          <div className="absolute top-6 left-4 right-4 z-20 flex justify-between items-center mt-2">
-            <div className="flex items-center gap-2 max-w-[75%]">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 text-slate-900 text-xs font-semibold shadow-md border border-white/90 ring-1 ring-slate-900/5 truncate">
-                <Sparkles className={cn("w-3.5 h-3.5 shrink-0", currentThemeConfig.sparkleColor)} />
-                <span className="truncate">
-                  {getProjectName(currentProperty)}
-                </span>
-              </span>
+          <div className="absolute top-6 left-4 right-4 z-20 flex justify-between items-start mt-2">
+            <div className="flex items-center gap-2 max-w-[78%] min-w-0">
+              {(() => {
+                const projectPrimary = getProjectName(currentProperty);
+                const projectTh = getProjectNameTh(currentProperty);
+                return (
+                  <div
+                    className={cn(
+                      "inline-flex items-center gap-2 px-3 bg-white/92 backdrop-blur-xs text-slate-900 shadow-md border border-white/90 ring-1 ring-slate-900/5 min-w-0 max-w-full",
+                      projectTh ? "py-1.5 rounded-2xl" : "py-1 rounded-full"
+                    )}
+                  >
+                    <Sparkles className={cn("w-3.5 h-3.5 shrink-0", currentThemeConfig.sparkleColor)} />
+                    <div className="min-w-0 leading-tight">
+                      <span className="block text-xs font-semibold text-slate-900 truncate">
+                        {projectPrimary}
+                      </span>
+                      {projectTh && (
+                        <p className="text-[10px] font-medium text-slate-500 truncate mt-0.5">
+                          {projectTh}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <button

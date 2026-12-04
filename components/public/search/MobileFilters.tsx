@@ -1,6 +1,7 @@
 "use client";
 import { useState, useMemo } from "react";
-import { UNIT_LAYOUT_CONFIG, UNIT_LAYOUT_ENUM, unitLayoutLabel } from "@/features/properties/labels";
+import { UNIT_LAYOUT_CONFIG, UNIT_LAYOUT_ENUM, unitLayoutLabel, MAX_CONTRACT_OPTIONS, maxContractLabel } from "@/features/properties/labels";
+import { CalendarClock } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -89,6 +90,7 @@ const QUICK_COLOR_MAP: Record<string, { activeBg: string; activeBorder: string; 
   indigo: { activeBg: "bg-indigo-600", activeBorder: "border-indigo-600", activeShadow: "shadow-indigo-500/20", iconColor: "text-indigo-500" },
   rose: { activeBg: "bg-rose-600", activeBorder: "border-rose-600", activeShadow: "shadow-rose-500/20", iconColor: "text-rose-500" },
   pink: { activeBg: "bg-[#FF5A5F]", activeBorder: "border-[#FF5A5F]", activeShadow: "shadow-pink-500/20", iconColor: "text-[#FF5A5F]" },
+  teal: { activeBg: "bg-teal-600", activeBorder: "border-teal-600", activeShadow: "shadow-teal-500/20", iconColor: "text-teal-600" },
 };
 
 const MobileBadge = ({
@@ -183,6 +185,12 @@ interface MobileFiltersProps {
   setBedrooms: (v: string) => void;
   unitLayout?: string;
   setUnitLayout?: (v: string) => void;
+  maxContract?: string;
+  setMaxContract?: (v: string) => void;
+  maxTransitDist?: string;
+  setMaxTransitDist?: (v: string) => void;
+  minFloor?: string;
+  setMinFloor?: (v: string) => void;
   availableProvinces: { name: string; count: number }[];
   availableAreas: any[];
   availableTypes: Record<string, number>;
@@ -200,6 +208,9 @@ interface MobileFiltersProps {
   availableQuickFilters: Record<string, number>;
   availableBedrooms: Record<string, number>;
   availableUnitLayouts?: Record<string, number>;
+  availableContractTerms?: Record<string, number>;
+  availableTransitDistances?: Record<string, number>;
+  availableMinFloors?: Record<string, number>;
   availableStations: {
     name: string;
     count: number;
@@ -274,6 +285,12 @@ export function MobileFilters({
   setBedrooms,
   unitLayout = "ALL",
   setUnitLayout,
+  maxContract = "ALL",
+  setMaxContract,
+  maxTransitDist = "ALL",
+  setMaxTransitDist,
+  minFloor = "ALL",
+  setMinFloor,
   availableProvinces,
   availableAreas,
   availableTypes,
@@ -281,6 +298,9 @@ export function MobileFilters({
   availableQuickFilters,
   availableBedrooms,
   availableUnitLayouts = {},
+  availableContractTerms = {},
+  availableTransitDistances = {},
+  availableMinFloors = {},
   availableStations,
   filteredLength,
   showAllProvincesMobile,
@@ -341,6 +361,9 @@ export function MobileFilters({
     if (hasActiveSize) count++;
     if (bedrooms && bedrooms !== "ALL") count++;
     if (unitLayout && unitLayout !== "ALL") count++;
+    if (maxContract && maxContract !== "ALL") count++;
+    if (maxTransitDist && maxTransitDist !== "ALL") count++;
+    if (minFloor && minFloor !== "ALL") count++;
     if (transitStation) count++;
     if (nearTrain) count++;
     if (petFriendly) count++;
@@ -353,7 +376,7 @@ export function MobileFilters({
     return count;
   }, [
     keyword, listingType, type, province, selectedAreaList,
-    hasActivePrice, hasActiveSize, bedrooms, unitLayout, transitStation,
+    hasActivePrice, hasActiveSize, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, transitStation,
     nearTrain, petFriendly, fullyFurnished, isForeigner,
     companyRegistered, isHotDeal, allowAirbnb, cbd,
   ]);
@@ -589,6 +612,19 @@ export function MobileFilters({
                   color: "text-amber-500",
                 },
                 {
+                  value: "BEST_VALUE",
+                  label:
+                    language === "en"
+                      ? "💎 Best Value (Below Market)"
+                      : language === "cn" || language === "zh"
+                        ? "💎 最具性价比（低于均价）"
+                        : language === "ru"
+                          ? "💎 Лучшая цена (Ниже рынка)"
+                          : "💎 คุ้มค่าที่สุด (ถูกกว่าตลาด)",
+                  icon: Sparkles,
+                  color: "text-emerald-600",
+                },
+                {
                   value: "PRICE_ASC",
                   label: t("search.sort_price_asc"),
                   icon: ArrowUpNarrowWide,
@@ -687,7 +723,7 @@ export function MobileFilters({
                   <span className="w-1.5 h-6 bg-emerald-500 rounded-full" />
                   {t("search.quick_filters")}
                 </span>
-                <div className="grid grid-cols-2 md:grid-cols-7 gap-3">
+                <div className="grid grid-cols-3 md:grid-cols-7 gap-3">
                   {[
                     {
                       key: "nearTrain",
@@ -761,6 +797,19 @@ export function MobileFilters({
                       color: "pink",
                       size: "h-[22px] w-[22px]",
                     },
+                    ...(setMaxContract && listingType !== "SALE"
+                      ? [
+                          {
+                            key: "shortTerm",
+                            state: maxContract === "1" || maxContract === "3" || maxContract === "6",
+                            setState: (next: boolean) => setMaxContract(next ? "6" : "ALL"),
+                            icon: CalendarClock,
+                            label: "short_term",
+                            color: "teal",
+                            size: "h-[22px] w-[22px]",
+                          },
+                        ]
+                      : []),
                   ].map((f) => {
                     const qCount = availableQuickFilters[f.key] || 0;
                     const isDisabled = !f.state && qCount === 0;
@@ -1582,6 +1631,153 @@ export function MobileFilters({
                           </div>
                         </div>
                       )}
+
+                      {setMaxContract && listingType !== "SALE" && (
+                        <div className="space-y-3">
+                          <label className="text-sm font-medium text-slate-900 flex items-center gap-1.5">
+                            <CalendarClock className="w-4 h-4 text-teal-600" />
+                            <span>{t("search.contract_term")}</span>
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setMaxContract("ALL")}
+                              className={cn(
+                                "h-9 px-3 rounded-xl border transition-all font-medium text-xs",
+                                maxContract === "ALL"
+                                  ? "bg-teal-600 text-white border-teal-600 shadow-sm"
+                                  : "bg-white text-slate-700 border-slate-200",
+                              )}
+                            >
+                              {t("search.all_contracts")}
+                            </button>
+                            {MAX_CONTRACT_OPTIONS.map((opt) => {
+                              const count = availableContractTerms[opt] || 0;
+                              const isSelected = maxContract === opt;
+                              const isDisabled = !isSelected && count === 0;
+                              const langKey = language === "cn" || language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
+                              return (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  disabled={isDisabled}
+                                  onClick={() => setMaxContract(isSelected ? "ALL" : opt)}
+                                  className={cn(
+                                    "h-9 px-3 rounded-xl border transition-all font-medium text-xs flex items-center gap-1.5",
+                                    isSelected
+                                      ? "bg-teal-600 text-white border-teal-600 shadow-sm"
+                                      : isDisabled
+                                        ? "bg-slate-50 text-slate-300 border-slate-100 opacity-60 cursor-not-allowed"
+                                        : "bg-white text-slate-700 border-slate-200",
+                                  )}
+                                >
+                                  <span>{maxContractLabel(opt, langKey)}</span>
+                                  <span
+                                    className={cn(
+                                      "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                                      isSelected
+                                        ? "bg-white/20 text-white"
+                                        : count > 0
+                                          ? "bg-teal-50 text-teal-700"
+                                          : "bg-slate-100 text-slate-400",
+                                    )}
+                                  >
+                                    {count}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {setMaxTransitDist && (
+                        <div className="space-y-3">
+                          <label className="text-sm font-medium text-slate-900">
+                            {language === "en"
+                              ? "Walking Distance to BTS / MRT"
+                              : language === "cn" || language === "zh"
+                                ? "步行至地铁距离"
+                                : language === "ru"
+                                  ? "Расстояние до метро"
+                                  : "ระยะเดินถึงรถไฟฟ้า BTS / MRT"}
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            {["ALL", "300", "500", "800"].map((dist) => {
+                              const count = dist === "ALL" ? 0 : availableTransitDistances[dist] || 0;
+                              const isSelected = maxTransitDist === dist;
+                              const isDisabled = !isSelected && dist !== "ALL" && count === 0;
+                              return (
+                                <button
+                                  key={dist}
+                                  type="button"
+                                  disabled={isDisabled}
+                                  onClick={() => setMaxTransitDist(isSelected && dist !== "ALL" ? "ALL" : dist)}
+                                  className={cn(
+                                    "h-9 px-3 rounded-xl border transition-all font-medium text-xs flex items-center gap-1.5",
+                                    isSelected
+                                      ? "bg-sky-600 text-white border-sky-600 shadow-sm"
+                                      : isDisabled
+                                        ? "bg-slate-50 text-slate-300 border-slate-100 opacity-60 cursor-not-allowed"
+                                        : "bg-white text-slate-700 border-slate-200",
+                                  )}
+                                >
+                                  <span>{dist === "ALL" ? t("common.all") : `≤ ${dist}${language === "en" ? "m" : " ม."}`}</span>
+                                  {dist !== "ALL" && (
+                                    <span className={cn("text-[10px] font-bold px-1.5 py-0.5 rounded-full", isSelected ? "bg-white/20 text-white" : "bg-sky-50 text-sky-700")}>
+                                      {count}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {setMinFloor && (
+                        <div className="space-y-3">
+                          <label className="text-sm font-medium text-slate-900">
+                            {language === "en"
+                              ? "Floor Level (High Floor)"
+                              : language === "cn" || language === "zh"
+                                ? "高楼层筛选"
+                                : language === "ru"
+                                  ? "Высокий этаж"
+                                  : "ระดับชั้น (ชั้นสูง / วิวโล่ง)"}
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            {["ALL", "10", "15", "20"].map((fl) => {
+                              const count = fl === "ALL" ? 0 : availableMinFloors[fl] || 0;
+                              const isSelected = minFloor === fl;
+                              const isDisabled = !isSelected && fl !== "ALL" && count === 0;
+                              return (
+                                <button
+                                  key={fl}
+                                  type="button"
+                                  disabled={isDisabled}
+                                  onClick={() => setMinFloor(isSelected && fl !== "ALL" ? "ALL" : fl)}
+                                  className={cn(
+                                    "h-9 px-3 rounded-xl border transition-all font-medium text-xs flex items-center gap-1.5",
+                                    isSelected
+                                      ? "bg-amber-600 text-white border-amber-600 shadow-sm"
+                                      : isDisabled
+                                        ? "bg-slate-50 text-slate-300 border-slate-100 opacity-60 cursor-not-allowed"
+                                        : "bg-white text-slate-700 border-slate-200",
+                                  )}
+                                >
+                                  <span>{fl === "ALL" ? t("common.all") : language === "en" ? `Fl.${fl}+` : `ชั้น ${fl}+`}</span>
+                                  {fl !== "ALL" && (
+                                    <span className={cn("text-[10px] font-bold px-1.5 py-0.5 rounded-full", isSelected ? "bg-white/20 text-white" : "bg-amber-50 text-amber-700")}>
+                                      {count}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </AccordionContent>
                   </AccordionItem>
                 </Accordion>
@@ -1713,6 +1909,28 @@ export function MobileFilters({
               label={unitLayoutLabel(unitLayout, language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th")}
               onClear={() => setUnitLayout("ALL")}
               variant="purple"
+            />
+          )}
+          {maxContract && maxContract !== "ALL" && setMaxContract && (
+            <MobileBadge
+              label={maxContractLabel(maxContract, language === "cn" || language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th")}
+              onClear={() => setMaxContract("ALL")}
+              variant="teal"
+              icon={<CalendarClock className="w-3 h-3" />}
+            />
+          )}
+          {maxTransitDist && maxTransitDist !== "ALL" && setMaxTransitDist && (
+            <MobileBadge
+              label={language === "en" ? `≤ ${maxTransitDist}m BTS/MRT` : `รถไฟฟ้า ≤ ${maxTransitDist} ม.`}
+              onClear={() => setMaxTransitDist("ALL")}
+              variant="blue"
+            />
+          )}
+          {minFloor && minFloor !== "ALL" && setMinFloor && (
+            <MobileBadge
+              label={language === "en" ? `Floor ${minFloor}+` : `ชั้น ${minFloor}+`}
+              onClear={() => setMinFloor("ALL")}
+              variant="slate"
             />
           )}
           {transitStation && (

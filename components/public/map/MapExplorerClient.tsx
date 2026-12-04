@@ -19,6 +19,8 @@ import {
   RotateCcw,
   X,
   Building2,
+  Sparkles,
+  ArrowRight,
 } from "lucide-react";
 import { SearchFilterBar } from "@/components/public/search/SearchFilterBar";
 import { PropertyCard } from "@/components/public/PropertyCard";
@@ -33,6 +35,7 @@ import {
 } from "./map-price-utils";
 import { usePropertyFilters } from "@/hooks/search/usePropertyFilters";
 import { usePropertyFiltering } from "@/hooks/search/usePropertyFiltering";
+import { computeSmartRelaxations } from "@/lib/utils/smart-relaxation";
 import { useMapPins } from "@/hooks/search/useMapPins";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { getEffectivePrice } from "@/lib/property-hardened-utils";
@@ -83,6 +86,9 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
     availableQuickFilters,
     availableBedrooms,
     availableUnitLayouts,
+    availableContractTerms,
+    availableTransitDistances,
+    availableMinFloors,
     availablePrices,
     availableSizes,
     availableStations,
@@ -94,6 +100,17 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
   });
 
   const filteredPins = filteredRaw as SlimMapPin[];
+
+  // ⚡ Zero-Result Rescue (Smart Relaxation) on /map — 0 cost when filteredPins.length > 0
+  const mapRelaxations = useMemo(() => {
+    if (filteredPins.length > 0 || pins.length === 0) return [];
+    return computeSmartRelaxations({
+      properties: pins,
+      matchesFilters,
+      language,
+      filters,
+    });
+  }, [filteredPins.length, pins, matchesFilters, language, filters]);
 
   const [drawerOpen, setDrawerOpen] = useState<boolean>(true);
   const [searchAsMove, setSearchAsMove] = useState<boolean>(true);
@@ -231,6 +248,9 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
           availableSizes={availableSizes}
           availableBedrooms={availableBedrooms}
           availableUnitLayouts={availableUnitLayouts}
+          availableContractTerms={availableContractTerms}
+          availableTransitDistances={availableTransitDistances}
+          availableMinFloors={availableMinFloors}
           availableStations={availableStations}
           allStations={allStations}
           properties={pins}
@@ -449,22 +469,54 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
                           : `Show all ${filteredPins.length} units`}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={filters.clearFilters}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>
-                      {language === "th"
-                        ? "ล้างตัวกรอง"
-                        : language === "cn"
-                          ? "重置筛选"
-                          : language === "ru"
-                            ? "Сбросить фильтры"
-                            : "Reset Filters"}
-                    </span>
-                  </button>
+                  <div className="space-y-3">
+                    {mapRelaxations.length > 0 && (
+                      <div className="space-y-1.5 text-left bg-teal-50/70 border border-teal-200/80 rounded-xl p-2.5">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-teal-900">
+                          <Sparkles className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                          <span>
+                            {language === "th"
+                              ? "ลองปรับเงื่อนไข 1 ข้อ:"
+                              : language === "cn"
+                                ? "尝试放宽 1 个条件："
+                                : language === "ru"
+                                  ? "Ослабьте 1 фильтр:"
+                                  : "Relax 1 filter:"}
+                          </span>
+                        </div>
+                        {mapRelaxations.slice(0, 4).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={item.apply}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-[11px] font-semibold text-slate-800 transition-colors cursor-pointer text-left"
+                          >
+                            <span className="truncate">{item.label}</span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded-full shrink-0">
+                              +{item.count}
+                              <ArrowRight className="w-2.5 h-2.5" />
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={filters.clearFilters}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>
+                        {language === "th"
+                          ? "ล้างตัวกรอง"
+                          : language === "cn"
+                            ? "重置筛选"
+                            : language === "ru"
+                              ? "Сбросить фильтры"
+                              : "Reset Filters"}
+                      </span>
+                    </button>
+                  </div>
                 )}
               </div>
             ) : (

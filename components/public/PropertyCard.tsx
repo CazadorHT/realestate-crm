@@ -86,6 +86,15 @@ export type PropertyCardProps = {
   original_rental_price?: number | null;
   verified?: boolean;
   min_contract_months?: number | null;
+  market_discount_pct?: number | null;
+  market_insight?: {
+    pct: number;
+    unitRate: number;
+    benchmarkRate: number;
+    scope: "project" | "area";
+    sampleSize: number;
+    isRent: boolean;
+  } | null;
   meta_keywords?: string[] | null;
   near_transit?: boolean | null;
   transit_type?: string | null;

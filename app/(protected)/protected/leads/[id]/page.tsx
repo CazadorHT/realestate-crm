@@ -65,6 +65,7 @@ type LeadV3Mapped = Omit<LeadV3Row, "stage"> & {
   min_size_sqm: number | null;
   max_size_sqm: number | null;
   num_occupants: number | null;
+  lease_months?: number | null;
   has_pets: boolean | null;
   preferred_property_types: string[] | null;
   need_company_registration: boolean | null;
@@ -191,6 +192,7 @@ export default async function LeadDetailPage({
     min_size_sqm: (lead as any).preferences?.min_size_sqm || (lead as any).min_size_sqm || null,
     max_size_sqm: (lead as any).preferences?.max_size_sqm || (lead as any).max_size_sqm || null,
     num_occupants: (lead as any).preferences?.occupants || (lead as any).num_occupants || null,
+    lease_months: (lead as any).preferences?.lease_months || (lead as any).lease_months || null,
     has_pets: (lead as any).preferences?.pets ?? (lead as any).has_pets ?? null,
     preferred_property_types: (lead as any).preferences?.property_types 
       || ((lead as any).preferred_property_types)

@@ -1,13 +1,20 @@
 "use client";
 import React from "react";
+import Link from "next/link";
 
-import { Clock, CheckSquare, Square } from "lucide-react";
+import { Clock, CheckSquare, Square, CalendarClock, ArrowUpRight } from "lucide-react";
 // Removed date-fns imports to reduce bundle size. Using native Intl API instead.
 import { formatPrice, getOfficePrice } from "@/lib/property-utils";
+import { shortTermBadgeLabel } from "@/features/properties/labels";
 import type { PropertyCardProps } from "../PropertyCard";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { getEffectivePrice } from "@/lib/property-hardened-utils";
 import { FaAirbnb } from "react-icons/fa6";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 export function PropertyCardFooter({
   property,
@@ -20,7 +27,7 @@ export function PropertyCardFooter({
   isInCompare?: boolean;
   onCompareClick?: (e: React.MouseEvent) => void;
 }) {
-  const { t, language } = useLanguage();
+  const { t, language, langPrefix } = useLanguage();
   const [mounted, setMounted] = React.useState(false);
 
   React.useEffect(() => {
@@ -36,6 +43,176 @@ export function PropertyCardFooter({
       return `${years} ${t("common.year")} (${monthsText})`;
     }
     return monthsText;
+  };
+
+  const renderMarketInsightBadge = (extraClass = "") => {
+    if (!property.market_discount_pct || property.market_discount_pct < 10) return null;
+    const ins = property.market_insight;
+    const areaLabel =
+      language === "en"
+        ? property.popular_area_en || property.popular_area || "this area"
+        : property.popular_area || "ย่านนี้";
+    const scopeLabel = ins
+      ? ins.scope === "project"
+        ? language === "en"
+          ? "project avg"
+          : language === "cn"
+            ? "同项目均价"
+            : language === "ru"
+              ? "средней по проекту"
+              : "เฉลี่ยโครงการเดียวกัน"
+        : language === "en"
+          ? `${areaLabel} avg`
+          : language === "cn"
+            ? `${areaLabel}区域均价`
+            : language === "ru"
+              ? `средней по району`
+              : `เฉลี่ยย่าน${areaLabel}`
+      : "";
+    const unitSuffix = language === "en" ? "/sqm" : language === "cn" ? "/㎡" : language === "ru" ? "/м²" : "/ตร.ม.";
+
+    const benchmarkHref = (() => {
+      if (!ins) return null;
+      const listingParam = ins.isRent ? "RENT" : "SALE";
+      if (ins.scope === "project") {
+        const projSlug = property.projects?.slug || property.project_slug;
+        if (projSlug) return `${langPrefix || ""}/projects/${projSlug}`;
+        const projName = property.projects?.name_en || property.projects?.name_th || property.project_name_en || property.project_name;
+        if (projName) {
+          const p = new URLSearchParams({ keyword: projName, listing_type: listingParam, sort: "PRICE_ASC" });
+          return `${langPrefix || ""}/properties?${p.toString()}`;
+        }
+      }
+      const p = new URLSearchParams();
+      if (property.popular_area) p.set("popular_area", property.popular_area);
+      if (property.property_type) p.set("property_type", property.property_type);
+      p.set("listing_type", listingParam);
+      p.set("sort", "PRICE_ASC");
+      return `${langPrefix || ""}/properties?${p.toString()}`;
+    })();
+
+    const badge = (
+      <span
+        className={`inline-flex items-center gap-0.5 text-[9.5px] md:text-[10.5px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-1.5 py-0.5 rounded-full whitespace-nowrap cursor-pointer transition-colors ${extraClass}`}
+      >
+        💎{" "}
+        {language === "en"
+          ? `${property.market_discount_pct}% Below Mkt`
+          : language === "cn"
+            ? `低于均价 ${property.market_discount_pct}%`
+            : language === "ru"
+              ? `-${property.market_discount_pct}% от рынка`
+              : `ถูกกว่าตลาด ${property.market_discount_pct}%`}
+      </span>
+    );
+
+    if (!ins) return badge;
+
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          {benchmarkHref ? (
+            <Link
+              href={benchmarkHref}
+              prefetch={false}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex"
+            >
+              {badge}
+            </Link>
+          ) : (
+            badge
+          )}
+        </TooltipTrigger>
+        <TooltipContent
+          side="top"
+          className="bg-white text-slate-800 border border-emerald-200/90 px-3.5 py-2.5 text-[11px] leading-relaxed max-w-[260px] shadow-lg rounded-xl"
+        >
+          <div className="flex items-center flex-wrap gap-1.5 font-bold text-emerald-700 mb-1.5">
+            <span
+              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold leading-none ${
+                ins.isRent
+                  ? "bg-teal-100 text-teal-800"
+                  : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {language === "en"
+                ? ins.isRent ? "Rent" : "Sale"
+                : language === "cn"
+                  ? ins.isRent ? "租" : "售"
+                  : language === "ru"
+                    ? ins.isRent ? "Аренда" : "Продажа"
+                    : ins.isRent ? "ค่าเช่า" : "ราคาขาย"}
+            </span>
+            <span>
+              {language === "en"
+                ? `${ins.pct}% below ${scopeLabel}`
+                : language === "cn"
+                  ? `比${scopeLabel}低 ${ins.pct}%`
+                  : language === "ru"
+                    ? `на ${ins.pct}% ниже ${scopeLabel}`
+                    : `ถูกกว่า ${scopeLabel} ${ins.pct}%`}
+            </span>
+          </div>
+          <div className="text-slate-600 space-y-0.5">
+            <div>
+              {language === "en"
+                ? "This unit: "
+                : language === "cn"
+                  ? "本房源："
+                  : language === "ru"
+                    ? "Этот объект: "
+                    : "ห้องนี้: "}
+              <span className="font-bold text-slate-900">
+                ฿{ins.unitRate.toLocaleString()}{unitSuffix}
+              </span>
+            </div>
+            <div>
+              {language === "en"
+                ? `Benchmark (${ins.sampleSize} units): `
+                : language === "cn"
+                  ? `参考均价 (${ins.sampleSize}套)：`
+                  : language === "ru"
+                    ? `Средняя (${ins.sampleSize} шт.): `
+                    : `ค่าเฉลี่ย (${ins.sampleSize} ยูนิต): `}
+              <span className="font-semibold text-slate-700">
+                ฿{ins.benchmarkRate.toLocaleString()}{unitSuffix}
+              </span>
+            </div>
+          </div>
+          {ins.isRent && (
+            <div className="mt-1.5 pt-1.5 border-t border-slate-100 text-[10px] text-slate-400">
+              {language === "en"
+                ? "*Based on 1-year lease rate"
+                : language === "cn"
+                  ? "*按1年租期价格计算"
+                  : language === "ru"
+                    ? "*По ставке годового контракта"
+                    : "*คำนวณจากเรทสัญญาเช่า 1 ปี"}
+            </div>
+          )}
+          {benchmarkHref && (
+            <Link
+              href={benchmarkHref}
+              prefetch={false}
+              onClick={(e) => e.stopPropagation()}
+              className="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-emerald-700 hover:text-emerald-800 transition-colors"
+            >
+              <span>
+                {language === "en"
+                  ? `View all ${ins.sampleSize} compared units`
+                  : language === "cn"
+                    ? `查看全部 ${ins.sampleSize} 套对比房源`
+                    : language === "ru"
+                      ? `Смотреть все ${ins.sampleSize} объектов`
+                      : `ดูทั้ง ${ins.sampleSize} ยูนิตที่เทียบ`}
+              </span>
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+            </Link>
+          )}
+        </TooltipContent>
+      </Tooltip>
+    );
   };
 
   if (variant === "minimal") {
@@ -94,13 +271,28 @@ export function PropertyCardFooter({
           {(property.listing_type === "RENT" ||
             property.listing_type === "SALE_AND_RENT") &&
             property.min_contract_months && (
-              <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-medium">
-                <div className="w-1 h-1 rounded-full bg-slate-300" />
-                <span>
-                  {t("common.contract")} {formatContractDuration(property.min_contract_months)}
+              property.min_contract_months > 0 && property.min_contract_months <= 6 ? (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-full whitespace-nowrap">
+                  <CalendarClock className="w-3 h-3 shrink-0" />
+                  <span>
+                    {shortTermBadgeLabel(
+                      property.min_contract_months,
+                      language === "cn" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th",
+                    )}
+                  </span>
                 </span>
-              </div>
+              ) : (
+                <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-medium">
+                  <div className="w-1 h-1 rounded-full bg-slate-300" />
+                  <span>
+                    {t("common.contract")} {formatContractDuration(property.min_contract_months)}
+                  </span>
+                </div>
+              )
             )}
+
+          {/* Market Price Insight Badge (RAM-computed: >= 10% below project/area avg) */}
+          {renderMarketInsightBadge()}
 
           {/* Airbnb Daily Price */}
           {property.listing_type === "SALE_AND_RENT" && property.allow_airbnb && property.airbnb_daily_price && (
@@ -273,11 +465,26 @@ export function PropertyCardFooter({
         {(property.listing_type === "RENT" ||
           property.listing_type === "SALE_AND_RENT") &&
           property.min_contract_months && (
-            <div className="flex items-center gap-1 text-[9px] md:text-[11px] text-slate-400 font-semibold italic">
-              <div className="w-1 h-1 rounded-full bg-emerald-300" />
-              {t("common.contract")} {formatContractDuration(property.min_contract_months)}
-            </div>
+            property.min_contract_months > 0 && property.min_contract_months <= 6 ? (
+              <span className="inline-flex items-center gap-1 text-[10px] md:text-[11px] font-semibold text-teal-700 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-full whitespace-nowrap">
+                <CalendarClock className="w-3 h-3 shrink-0" />
+                <span>
+                  {shortTermBadgeLabel(
+                    property.min_contract_months,
+                    language === "cn" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th",
+                  )}
+                </span>
+              </span>
+            ) : (
+              <div className="flex items-center gap-1 text-[9px] md:text-[11px] text-slate-400 font-semibold italic">
+                <div className="w-1 h-1 rounded-full bg-emerald-300" />
+                {t("common.contract")} {formatContractDuration(property.min_contract_months)}
+              </div>
+            )
           )}
+
+        {/* Market Price Insight Badge */}
+        {renderMarketInsightBadge("ml-1.5")}
 
         {/* Airbnb Daily Price */}
         {property.listing_type === "SALE_AND_RENT" && property.allow_airbnb && property.airbnb_daily_price && (

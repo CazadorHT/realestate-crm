@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { CalendarDays } from "lucide-react";
-import { FaAirbnb } from "react-icons/fa6";
+import { CalendarDays, Calculator, TrendingUp } from "lucide-react";
+import { FaAirbnb, FaLine, FaWhatsapp } from "react-icons/fa6";
 import { parseAirbnbMinContract } from "@/lib/property-utils";
+import { siteConfig } from "@/lib/site-config";
 
 interface PropertyPricingSectionProps {
   property: any;
@@ -257,6 +258,157 @@ export function PropertyPricingSection({
             })()}
           </div>
         )}
+
+        {/* 💰 Move-in Cost (Rent) + Mortgage & Gross Yield % (Sale) — 100% Client-Side, 0 Egress */}
+        {(() => {
+          const rentVal = Number(property.rental_price || property.original_rental_price || 0);
+          const saleVal = Number(property.price || property.original_price || 0);
+          const showMoveIn = (property.listing_type === "RENT" || property.listing_type === "SALE_AND_RENT") && rentVal > 0;
+          const showSaleCalc = (property.listing_type === "SALE" || property.listing_type === "SALE_AND_RENT") && saleVal > 0;
+          if (!showMoveIn && !showSaleCalc) return null;
+
+          // Standard Thai mortgage estimate: 90% LTV, 5.0% p.a., 30 years
+          const principal = saleVal * 0.9;
+          const monthlyRate = 0.05 / 12;
+          const n = 360;
+          const estMonthlyMortgage = showSaleCalc
+            ? Math.round((principal * (monthlyRate * Math.pow(1 + monthlyRate, n))) / (Math.pow(1 + monthlyRate, n) - 1))
+            : 0;
+          const grossYieldPct =
+            showSaleCalc && rentVal > 0
+              ? ((rentVal * 12) / saleVal) * 100
+              : null;
+
+          const isEn = language === "en";
+          const isCn = language === "cn";
+          const isRu = language === "ru";
+
+          return (
+            <div className="w-full mt-2 pt-2.5 border-t border-slate-200/80 space-y-2 text-left">
+              {showMoveIn && (
+                <div className="rounded-lg bg-teal-50/70 border border-teal-200/70 px-3 py-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-teal-800 flex items-center gap-1">
+                      <Calculator className="w-3.5 h-3.5 shrink-0" />
+                      {isEn
+                        ? "Est. Move-in Cost"
+                        : isCn
+                          ? "预计入住费用"
+                          : isRu
+                            ? "При заселении"
+                            : "เตรียมเงินวันเข้าอยู่"}
+                    </span>
+                    <span className="font-extrabold text-teal-900">
+                      {formatPrice(rentVal * 3)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-teal-700/80 mt-0.5">
+                    {isEn
+                      ? "1 mo advance + 2 mo deposit"
+                      : isCn
+                        ? "付一押二（1个月预付 + 2个月押金）"
+                        : isRu
+                          ? "1 мес. аренды + 2 мес. депозит"
+                          : "ล่วงหน้า 1 ด. + ประกัน 2 ด."}
+                  </div>
+                </div>
+              )}
+
+              {showSaleCalc && (
+                <div className="rounded-lg bg-blue-50/70 border border-blue-200/70 px-3 py-2 text-[11px] space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-blue-800 flex items-center gap-1">
+                      <Calculator className="w-3.5 h-3.5 shrink-0" />
+                      {isEn
+                        ? "Est. Mortgage"
+                        : isCn
+                          ? "预计月供"
+                          : isRu
+                            ? "Ипотека ~"
+                            : "ผ่อนเริ่มต้น ~"}
+                    </span>
+                    <span className="font-extrabold text-blue-900">
+                      {formatPrice(estMonthlyMortgage)}
+                      <span className="text-[10px] font-normal text-blue-700">
+                        {isEn ? "/mo" : isCn ? "/月" : isRu ? "/мес" : "/ด."}
+                      </span>
+                    </span>
+                  </div>
+                  {grossYieldPct !== null && grossYieldPct >= 2 && grossYieldPct <= 18 && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-blue-200/60">
+                      <span className="font-semibold text-emerald-700 flex items-center gap-1">
+                        <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                        {isEn
+                          ? "Est. Gross Yield"
+                          : isCn
+                            ? "预计年化租金回报"
+                            : isRu
+                              ? "Доходность ~"
+                              : "ผลตอบแทนเช่า (Yield)"}
+                      </span>
+                      <span className="font-extrabold text-emerald-700">
+                        ~{grossYieldPct.toFixed(1)}%/{isEn ? "yr" : isCn ? "年" : isRu ? "год" : "ปี"}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* 💬 1-Click Pre-filled LINE & WhatsApp Inquiry */}
+        {(() => {
+          const isEn = language === "en";
+          const isCn = language === "cn";
+          const isRu = language === "ru";
+          const titleText =
+            (isEn ? property.title_en : isCn ? property.title_cn : isRu ? property.title_ru : property.title) ||
+            property.title ||
+            "Property";
+          const priceStr = property.rental_price
+            ? `${formatPrice(property.rental_price)}${isEn ? "/mo" : "/ด."}`
+            : property.price
+              ? formatPrice(property.price)
+              : "";
+          const propUrl = `${siteConfig.url}/properties/${property.slug || property.id}`;
+          const prefillMsg = isEn
+            ? `Hi, I'm interested in "${titleText}" (${priceStr}). Is it still available? ${propUrl}`
+            : isCn
+              ? `您好，我对这套房源感兴趣："${titleText}" (${priceStr})，请问目前空房吗？${propUrl}`
+              : isRu
+                ? `Здравствуйте! Интересует объект "${titleText}" (${priceStr}). Он еще доступен? ${propUrl}`
+                : `สวัสดีครับ สนใจห้อง "${titleText}" (${priceStr}) รบกวนเช็กห้องว่างให้หน่อยครับ ${propUrl}`;
+
+          const encoded = encodeURIComponent(prefillMsg);
+          const lineHandle = siteConfig.links.line.split("/").pop() || "@811slazm";
+          const lineHref = `https://line.me/R/oaMessage/${lineHandle}/?${encoded}`;
+          const waPhone = siteConfig.contact.phone.replace(/[^0-9]/g, "").replace(/^0/, "66");
+          const waHref = `https://wa.me/${waPhone}?text=${encoded}`;
+
+          return (
+            <div className="w-full mt-2 pt-2.5 border-t border-slate-200/80 grid grid-cols-2 gap-2">
+              <a
+                href={lineHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-[#06C755] hover:bg-[#05b34c] text-white text-xs font-bold shadow-xs transition-colors"
+              >
+                <FaLine className="w-4 h-4 shrink-0" />
+                <span>{isEn ? "LINE Chat" : isCn ? "LINE 咨询" : isRu ? "LINE Чат" : "ทัก LINE ทันที"}</span>
+              </a>
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-[#25D366] hover:bg-[#20bd5a] text-white text-xs font-bold shadow-xs transition-colors"
+              >
+                <FaWhatsapp className="w-4 h-4 shrink-0" />
+                <span>WhatsApp</span>
+              </a>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

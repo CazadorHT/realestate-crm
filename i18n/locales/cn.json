@@ -27,6 +27,7 @@
     "prime_cbd": "核心CBD与新CBD",
     "pet_friendly_condo": "可养宠物房源",
     "office_for_rent": "写字楼与商用物业",
+    "short_term_rent": "短租房源 (1–6个月)",
     "luxury_villa": "奢华别墅与豪宅"
   },
   "error_boundary": {
@@ -589,6 +590,9 @@
     "company_registered": "公司注册注册",
     "hot_deal": "特惠/特价房",
     "allow_airbnb": "支持 Airbnb",
+    "short_term": "短租 (≤ 6个月)",
+    "contract_term": "最短租期",
+    "all_contracts": "不限租期",
     "near_train": "靠近地铁",
     "select_station": "选择站点",
     "all_stations": "所有站点",

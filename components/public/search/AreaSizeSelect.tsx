@@ -457,8 +457,7 @@ export function AreaSizeSelect({
           <div className="flex items-center gap-1.5 truncate">
             <Maximize2
               className={cn(
-                "h-3.5 w-3.5 shrink-0",
-                hasActiveSize ? "text-blue-600" : "text-slate-400"
+                "h-3.5 w-3.5 shrink-0 text-blue-600"
               )}
             />
             <span className="truncate">{triggerLabel}</span>

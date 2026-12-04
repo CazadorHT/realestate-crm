@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath, revalidateTag } from "next/cache";
+import { after } from "next/server";
 import { type Database } from "@/lib/database.types.generated";
 import { randomUUID } from "crypto";
 import { inngest } from "@/lib/inngest/client";
@@ -21,6 +22,7 @@ import {
 import { purgeCloudflareCache } from "@/lib/cloudflare";
 import { refreshProjectStatsView } from "./refresh-stats";
 import { revalidatePropertyPublicCache } from "./revalidate-property-cache";
+import { notifyMatchingLeadsForNewProperty } from "@/lib/services/property-lead-alert";
 import {
   PROPERTY_STATUS_DB_VALUE,
   LISTING_TYPE_DB_VALUE,
@@ -603,6 +605,16 @@ export async function createPropertyAction(
         tenantId: tenantId,
       },
     }) as any)?.catch((e: any) => console.warn("Inngest property.created skip:", e.message));
+
+    // 🔔 Step 7: Instant Telegram Lead-Match Alert post-response via Next.js after() (0ms UI latency)
+    if (safeValues.status === "ACTIVE") {
+      after(async () => {
+        await notifyMatchingLeadsForNewProperty({
+          propertyId: core.id,
+          tenantId,
+        }).catch((e) => console.warn("Lead-Match TG alert skip:", e?.message || e));
+      });
+    }
 
 
     return {

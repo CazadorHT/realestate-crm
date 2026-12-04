@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath, revalidateTag } from "next/cache";
+import { after } from "next/server";
 import { type Database } from "@/lib/database.types.generated";
 import {
   requireAuthContext,
@@ -30,6 +31,7 @@ import {
 import { purgeCloudflareCache } from "@/lib/cloudflare";
 import { refreshProjectStatsView } from "./refresh-stats";
 import { revalidatePropertyPublicCache } from "./revalidate-property-cache";
+import { notifyMatchingLeadsForNewProperty } from "@/lib/services/property-lead-alert";
 import {
   finalizeUploadSession,
   validatePropertyImagePaths,
@@ -697,6 +699,16 @@ export async function updatePropertyAction(
       if ((updatedStatus === "SOLD" || updatedStatus === "RENTED") && existing.status !== updatedStatus) {
         await sendStatusUpdateNotification({ id, title: displayTitle }, updatedStatus as "SOLD" | "RENTED").catch(e => console.warn("Notification skip:", e.message));
       }
+
+      // 🔔 Instant Telegram Lead-Match Alert post-response via Next.js after() when becoming ACTIVE
+      if (updatedStatus === "ACTIVE" && existing.status !== "ACTIVE") {
+        after(async () => {
+          await notifyMatchingLeadsForNewProperty({
+            propertyId: id,
+            tenantId,
+          }).catch((e) => console.warn("Lead-Match TG alert skip:", e?.message || e));
+        });
+      }
       
       // Price Drop Logic (Sale & Rent)
       const currentSalePrice = Number(safeValues.price || safeValues.original_price || 0);
@@ -858,6 +870,16 @@ export async function updatePropertyStatusAction(input: {
     if ((input.status === "SOLD" || input.status === "RENTED") && oldStatusStr !== (input.status as string)) {
       const title = details?.title?.th || "Property";
       await sendStatusUpdateNotification({ id: input.id, title }, input.status as "SOLD" | "RENTED");
+    }
+
+    // 🔔 Instant Telegram Lead-Match Alert post-response via Next.js after() when toggled -> ACTIVE
+    if (input.status === "ACTIVE" && oldStatusStr !== "ACTIVE") {
+      after(async () => {
+        await notifyMatchingLeadsForNewProperty({
+          propertyId: input.id,
+          tenantId: existing.tenant_id,
+        }).catch((e) => console.warn("Lead-Match TG alert skip:", e?.message || e));
+      });
     }
 
     revalidatePath("/protected/properties");

@@ -14,6 +14,7 @@ import {
   Palmtree,
   PawPrint,
   Briefcase,
+  CalendarClock,
   Info,
   Phone,
   Loader2,
@@ -156,6 +157,18 @@ const NAV_LOCALIZATION: Record<string, Record<string, string>> = {
     en: "Prime corporate commercial spaces",
     cn: "核心商务区高品质办公空间",
     ru: "Коммерческие помещения для бизнеса",
+  },
+  nav_short_term: {
+    th: "เช่าระยะสั้น 1–6 เดือน",
+    en: "Short-Term Rentals (1–6 Mo)",
+    cn: "短租房源 (1–6个月)",
+    ru: "Краткосрочная аренда",
+  },
+  nav_short_term_desc: {
+    th: "คอนโดและบ้านเช่า 1, 3, 6 เดือน พร้อมอยู่",
+    en: "Flexible 1, 3 & 6-month furnished stays",
+    cn: "1 / 3 / 6 个月灵活租期 拎包入住",
+    ru: "Аренда на 1, 3 и 6 мес. с мебелью",
   },
   nav_company_group: {
     th: "เกี่ยวกับเรา",
@@ -367,6 +380,7 @@ export function PublicNav() {
     { name: navStr("nav_luxury_villa"), href: `${langPrefix}/properties/luxury-villa` },
     { name: navStr("nav_pet_friendly"), href: `${langPrefix}/properties/pet-friendly-condo` },
     { name: navStr("nav_office"), href: `${langPrefix}/properties/office-for-rent` },
+    { name: navStr("nav_short_term"), href: `${langPrefix}/properties/short-term-rent` },
     { name: t("nav.services"), href: `${langPrefix}/services` },
     { name: t("nav.blog"), href: `${langPrefix}/blog` },
     { name: navStr("nav_about_company"), href: `${langPrefix}/about` },
@@ -653,6 +667,24 @@ export function PublicNav() {
                                 {navStr("nav_office")}
                               </div>
                               <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{navStr("nav_office_desc")}</p>
+                            </div>
+                          </Link>
+
+                          {/* Short-Term Rental */}
+                          <Link
+                            prefetch={false}
+                            href={`${langPrefix}/properties/short-term-rent`}
+                            onClick={() => handleNavAction(`${langPrefix}/properties/short-term-rent`)}
+                            className="flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-50 transition-colors group/item"
+                          >
+                            <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center shrink-0 mt-0.5">
+                              <CalendarClock className="w-4 h-4" />
+                            </div>
+                            <div>
+                              <div className="text-xs font-semibold text-slate-900 group-hover/item:text-blue-600 transition-colors">
+                                {navStr("nav_short_term")}
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{navStr("nav_short_term_desc")}</p>
                             </div>
                           </Link>
                         </div>
@@ -1181,6 +1213,20 @@ export function PublicNav() {
                           </div>
                           <span className="text-xs font-bold text-slate-800 truncate">
                             {navStr("nav_office")}
+                          </span>
+                        </Link>
+
+                        <Link
+                          prefetch={false}
+                          href={`${langPrefix}/properties/short-term-rent`}
+                          onClick={() => handleNavAction(`${langPrefix}/properties/short-term-rent`)}
+                          className="col-span-2 flex items-center gap-2 p-2 rounded-xl border border-teal-100/80 bg-teal-50/40 hover:bg-teal-100/60 transition-colors group cursor-pointer"
+                        >
+                          <div className="w-7 h-7 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                            <CalendarClock className="w-3.5 h-3.5" />
+                          </div>
+                          <span className="text-xs font-bold text-slate-800 truncate">
+                            {navStr("nav_short_term")}
                           </span>
                         </Link>
                       </div>

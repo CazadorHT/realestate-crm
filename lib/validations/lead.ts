@@ -85,6 +85,7 @@ export const getLeadFormSchema = (isEn: boolean) => {
   min_size_sqm: nullableNumber.optional(),
   max_size_sqm: nullableNumber.optional(),
   num_occupants: nullableNumber.optional(),
+  lease_months: nullableNumber.optional(),
 
   has_pets: z.coerce.boolean().optional().nullable(),
   need_company_registration: z.coerce.boolean().optional().nullable(),

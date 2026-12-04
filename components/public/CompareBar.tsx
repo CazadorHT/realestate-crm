@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { X, Scale, Loader2 } from "lucide-react";
+import { X, Scale, Loader2, Share2, Check } from "lucide-react";
 import { clearCompare, readCompareIds } from "@/lib/compare-store";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 
 export function CompareBar() {
   const [ids, setIds] = useState<string[]>([]);
   const [isNavigating, setIsNavigating] = useState(false);
+  const [copiedShortlist, setCopiedShortlist] = useState(false);
   const pathname = usePathname();
   const { t, langPrefix, language } = useLanguage();
 
@@ -31,10 +32,11 @@ export function CompareBar() {
     };
   }, []);
 
-  // Hide floating dock when already on /compare page or on /map (map has its own dock)
+  // Hide floating dock when already on /compare, /shortlist, or /map (map has its own dock)
   if (
     ids.length === 0 ||
     pathname?.includes("/compare") ||
+    pathname?.includes("/shortlist") ||
     pathname?.includes("/map")
   ) {
     return null;
@@ -79,6 +81,48 @@ export function CompareBar() {
             {ids.length}
           </span>
         </Link>
+
+        {/* 1-Click Share Curated Shortlist Link */}
+        <button
+          type="button"
+          onClick={async (e) => {
+            e.stopPropagation();
+            if (typeof window === "undefined") return;
+            const url = `${window.location.origin}${langPrefix || ""}/shortlist?ids=${ids.join(",")}`;
+            try {
+              await navigator.clipboard.writeText(url);
+              setCopiedShortlist(true);
+              setTimeout(() => setCopiedShortlist(false), 2000);
+            } catch {
+              window.open(url, "_blank", "noopener,noreferrer");
+            }
+          }}
+          className="flex items-center gap-1 px-2.5 h-7 rounded-full bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+          title={language === "en" ? "Copy 1-Link Shortlist to share with client" : "คัดลอกลิงก์ Shortlist รวมทุกห้องส่งให้ลูกค้า"}
+        >
+          {copiedShortlist ? (
+            <Check className="w-3 h-3" />
+          ) : (
+            <Share2 className="w-3 h-3" />
+          )}
+          <span>
+            {copiedShortlist
+              ? language === "en"
+                ? "Copied!"
+                : language === "cn"
+                  ? "已复制"
+                  : language === "ru"
+                    ? "Скопировано"
+                    : "คัดลอกแล้ว!"
+              : language === "en"
+                ? "Shortlist"
+                : language === "cn"
+                  ? "分享清单"
+                  : language === "ru"
+                    ? "Подборка"
+                    : "แชร์ Shortlist"}
+          </span>
+        </button>
 
         {/* Quick Clear Button */}
         <button

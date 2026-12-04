@@ -196,13 +196,14 @@ export interface GetPropertiesOptions {
   isForeigner?: boolean;
   companyRegistered?: boolean;
   unitLayout?: string;
+  maxContract?: number;
   allowAirbnb?: boolean;
   luxuryVilla?: boolean;
   cbd?: boolean;
   transitStation?: string;
   includeFacets?: boolean;
   compact?: boolean;
-  sort?: "NEWEST" | "PRICE_ASC" | "PRICE_DESC" | "AREA_ASC" | "AREA_DESC";
+  sort?: "NEWEST" | "BEST_VALUE" | "PRICE_ASC" | "PRICE_DESC" | "AREA_ASC" | "AREA_DESC";
 }
 
 import { unstable_cache } from "next/cache";
@@ -346,6 +347,18 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
         if (options.allowAirbnb) query = query.eq("amenities->>allow_airbnb" as any, "true");
         if (options.unitLayout && options.unitLayout !== "ALL") {
           query = query.eq("amenities->>unit_layout" as any, options.unitLayout.toUpperCase());
+        }
+        if (options.maxContract && options.maxContract > 0) {
+          query = query.in("listing_type", ["RENT", "SALE_AND_RENT"]);
+          if (options.maxContract < 12) {
+            query = query
+              .gt("min_contract_months", 0)
+              .lte("min_contract_months", options.maxContract);
+          } else {
+            query = query.or(
+              `min_contract_months.is.null,min_contract_months.lte.${options.maxContract}`
+            );
+          }
         }
 
         if (options.transitStation) {

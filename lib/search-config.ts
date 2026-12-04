@@ -22,10 +22,12 @@ export const SEARCH_SYNONYMS = {
     BEDROOMS: ["นอน", "bed", "卧室", "臥室", "室", "спальня", "спальни", "сп"],
     BATHROOMS: ["น้ำ", "bath", "浴室", "卫", "衛", "ванная", "санузел", "ванн"],
     SIZE: ["ตรม", "ตร.ม", "sqm", "平方米", "кв.ม", "квม"],
-    LAND_SIZE: ["วา", "ตร.ว", "sqwah", "平方哇"]
+    LAND_SIZE: ["วา", "ตร.ว", "sqwah", "平方哇"],
+    MONTHS: ["เดือน", "month", "months", "mo", "个月", "個月", "месяц", "месяца", "месяцев", "мес"]
   },
   FEATURES: {
-    POOL: ["พูล", "pool", "游泳池", "бассейн"]
+    POOL: ["พูล", "pool", "游泳池", "бассейн"],
+    SHORT_TERM: ["ระยะสั้น", "เช่าระยะสั้น", "รายเดือน", "short-term", "shortterm", "monthly", "短租", "краткосрочн"]
   }
 };
 
@@ -76,6 +78,24 @@ export function detectSearchIntent(tokens: string[]) {
   let targetBaths: number | null = null;
   let targetMinSize: number | null = null;
   let targetLandSize: number | null = null;
+  let targetMaxContract: number | null = null;
+
+  // Detect short-term rental phrases (e.g. "ระยะสั้น", "short-term", "短租")
+  tokens.forEach((t, i) => {
+    const lowerT = t.toLowerCase();
+    if (SEARCH_SYNONYMS.FEATURES.SHORT_TERM.some(s => lowerT.includes(s))) {
+      targetMaxContract = targetMaxContract ?? 6;
+      if (!targetListing) targetListing = "RENT";
+      consumedIndices.add(i);
+    }
+    // Two-word "short term"
+    if (lowerT === "short" && (tokens[i + 1] || "").toLowerCase().startsWith("term")) {
+      targetMaxContract = targetMaxContract ?? 6;
+      if (!targetListing) targetListing = "RENT";
+      consumedIndices.add(i);
+      consumedIndices.add(i + 1);
+    }
+  });
 
   tokens.forEach((token, index) => {
     const numMatch = token.match(/(\d+)/);
@@ -113,6 +133,14 @@ export function detectSearchIntent(tokens: string[]) {
         consumedIndices.add(index);
         if (next && SEARCH_SYNONYMS.UNITS.LAND_SIZE.some(u => next.includes(u))) consumedIndices.add(index + 1);
       }
+      // Contract duration in months (e.g. "1 เดือน", "3 เดือน", "6 months", "3个月")
+      else if (num >= 1 && num <= 24 && SEARCH_SYNONYMS.UNITS.MONTHS.some(u => context.includes(u))) {
+        targetMaxContract = num;
+        if (!targetListing) targetListing = "RENT";
+        consumedIndices.add(index);
+        if (next && SEARCH_SYNONYMS.UNITS.MONTHS.some(u => next.includes(u))) consumedIndices.add(index + 1);
+        if (prev && SEARCH_SYNONYMS.UNITS.MONTHS.some(u => prev.includes(u))) consumedIndices.add(index - 1);
+      }
     }
   });
 
@@ -123,6 +151,7 @@ export function detectSearchIntent(tokens: string[]) {
     targetBaths,
     targetMinSize,
     targetLandSize,
+    targetMaxContract,
     isSearchingPool,
     remainingTokens: tokens.filter((_, i) => !consumedIndices.has(i))
   };

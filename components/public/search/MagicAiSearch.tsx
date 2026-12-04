@@ -198,6 +198,18 @@ const DEFAULT_SUGGESTIONS: SuggestionItem[] = [
     label: "เงื่อนไขพิเศษ",
     translations: { th: "คอนโดติดรถไฟฟ้า", en: "Condo Near BTS/MRT", cn: "轻轨/地铁旁公寓", ru: "Кондо рядом с метро" },
   },
+  {
+    text: "เช่าระยะสั้น 3 เดือน",
+    type: "feature",
+    label: "เงื่อนไขพิเศษ",
+    translations: { th: "เช่าระยะสั้น 3 เดือน", en: "Short-Term 3 Months", cn: "短租 3个月", ru: "Аренда 3 месяца" },
+  },
+  {
+    text: "เช่าระยะสั้น 6 เดือน",
+    type: "feature",
+    label: "เงื่อนไขพิเศษ",
+    translations: { th: "เช่าระยะสั้น 6 เดือน", en: "Short-Term 6 Months", cn: "短租 6个月", ru: "Аренда 6 месяцев" },
+  },
 ];
 
 export function MagicAiSearch({

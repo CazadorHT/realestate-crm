@@ -12,6 +12,7 @@ import {
   Briefcase,
   PlaneTakeoff,
   Cigarette,
+  CalendarClock,
 } from "lucide-react";
 import {
   Card,
@@ -197,6 +198,82 @@ export function LeadRequirementsSection({
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Desired Lease Term (Months / Years) */}
+        <div className="p-4 rounded-xl bg-teal-50/40 border border-teal-100/80 space-y-3">
+          <Label className="text-xs font-bold uppercase tracking-wider text-teal-700 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <CalendarClock className="h-3.5 w-3.5" />
+              {isEn ? "Desired Lease Term (for Rent)" : "ระยะสัญญาเช่าที่ต้องการ (กรณีเช่า)"}
+            </span>
+            <span className="text-[11px] font-normal text-slate-400 normal-case">
+              {isEn ? "in months" : "ระบุเป็นเดือน"}
+            </span>
+          </Label>
+          <Controller
+            control={form.control}
+            name="lease_months"
+            render={({ field }) => {
+              const currentVal =
+                field.value !== null && field.value !== undefined && !Number.isNaN(Number(field.value))
+                  ? Number(field.value)
+                  : null;
+              const presets: Array<{ value: number | null; labelTh: string; labelEn: string }> = [
+                { value: null, labelTh: "ไม่ระบุ", labelEn: "Any" },
+                { value: 1, labelTh: "1 เดือน", labelEn: "1 Mo" },
+                { value: 3, labelTh: "3 เดือน", labelEn: "3 Mo" },
+                { value: 6, labelTh: "6 เดือน", labelEn: "6 Mo" },
+                { value: 12, labelTh: "1 ปี", labelEn: "1 Yr" },
+                { value: 24, labelTh: "2 ปี", labelEn: "2 Yrs" },
+              ];
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  {presets.map((p) => {
+                    const isActive = currentVal === p.value;
+                    return (
+                      <button
+                        key={String(p.value)}
+                        type="button"
+                        onClick={() => field.onChange(p.value)}
+                        className={`h-9 px-3 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                          isActive
+                            ? p.value !== null && p.value <= 6
+                              ? "bg-teal-600 border-teal-600 text-white shadow-xs"
+                              : "bg-slate-800 border-slate-800 text-white shadow-xs"
+                            : "bg-white border-slate-200 text-slate-600 hover:border-teal-300 hover:bg-teal-50/50"
+                        }`}
+                      >
+                        {isEn ? p.labelEn : p.labelTh}
+                      </button>
+                    );
+                  })}
+                  <div className="flex items-center gap-1.5 ml-auto">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={60}
+                      placeholder={isEn ? "Custom" : "กำหนดเอง"}
+                      value={currentVal ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === "") {
+                          field.onChange(null);
+                        } else {
+                          const num = parseInt(raw, 10);
+                          field.onChange(Number.isNaN(num) ? null : num);
+                        }
+                      }}
+                      className="h-9 w-24 text-center text-xs font-semibold bg-white border-slate-200 rounded-lg focus:border-teal-500"
+                    />
+                    <span className="text-xs text-slate-400">
+                      {isEn ? "mo." : "เดือน"}
+                    </span>
+                  </div>
+                </div>
+              );
+            }}
+          />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

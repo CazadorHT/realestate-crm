@@ -464,6 +464,10 @@ export function PublicFooter() {
                   {language === "th" ? "ทำเล CBD & New CBD" : language === "cn" ? "核心CBD与新CBD精选" : language === "ru" ? "CBD и New CBD районы" : "Prime CBD & New CBD"}
                 </Link>
                 <span className="text-slate-700">•</span>
+                <Link prefetch={false} href={`${langPrefix}/properties/short-term-rent`} className="hover:text-teal-400 transition-colors">
+                  {language === "th" ? "เช่าระยะสั้น (1–6 เดือน)" : language === "cn" ? "短租公寓 (1–6个月)" : language === "ru" ? "Краткосрочная аренда (1–6 мес.)" : "Short-Term Rentals (1–6 Mo)"}
+                </Link>
+                <span className="text-slate-700">•</span>
                 <Link prefetch={false} href={`${langPrefix}/properties/pet-friendly-condo`} className="hover:text-blue-400 transition-colors">
                   {language === "th" ? "คอนโด & บ้านเลี้ยงสัตว์ได้" : language === "cn" ? "允许养宠物的住宅与公寓" : language === "ru" ? "Дома и кондо с животными" : "Pet-Friendly House & Condos"}
                 </Link>

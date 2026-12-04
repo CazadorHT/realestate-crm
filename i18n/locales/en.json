@@ -29,6 +29,7 @@
     "prime_cbd": "Prime CBD & New CBD",
     "pet_friendly_condo": "Pet Friendly Living",
     "office_for_rent": "Offices & Commercials",
+    "short_term_rent": "Short-Term Rentals (1–6 Mo)",
     "luxury_villa": "Luxury Villa & Residence"
   },
   "error_boundary": {
@@ -591,6 +592,9 @@
     "company_registered": "Company Registered",
     "hot_deal": "Hot Deal",
     "allow_airbnb": "Airbnb Friendly",
+    "short_term": "Short-Term (≤ 6 Mo)",
+    "contract_term": "Lease Term",
+    "all_contracts": "Any Lease Term",
     "near_train": "Near Train",
     "select_station": "Select Station",
     "all_stations": "All Stations",

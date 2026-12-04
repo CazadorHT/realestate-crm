@@ -27,6 +27,7 @@
     "prime_cbd": "ทำเล CBD & New CBD",
     "pet_friendly_condo": "คอนโดเลี้ยงสัตว์ได้",
     "office_for_rent": "สำนักงานและออฟฟิศให้เช่า",
+    "short_term_rent": "เช่าระยะสั้น (1–6 เดือน)",
     "luxury_villa": "วิลล่าหรูและคฤหาสน์"
   },
   "error_boundary": {
@@ -589,6 +590,9 @@
     "company_registered": "จดทะเบียนบริษัท",
     "hot_deal": "ส่วนลดพิเศษ (Hot Deal)",
     "allow_airbnb": "รองรับ Airbnb",
+    "short_term": "เช่าระยะสั้น (≤ 6 ด.)",
+    "contract_term": "สัญญาเช่า",
+    "all_contracts": "ทุกสัญญาเช่า",
     "near_train": "ใกล้รถไฟฟ้า",
     "select_station": "เลือกสถานี",
     "all_stations": "รถไฟฟ้าทุกสาย",

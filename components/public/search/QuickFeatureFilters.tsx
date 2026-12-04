@@ -5,6 +5,7 @@ import { MdOutlinePets, MdWork } from "react-icons/md";
 import { RiArmchairFill } from "react-icons/ri";
 import { GiEarthAmerica } from "react-icons/gi";
 import { FaFire } from "react-icons/fa6";
+import { CalendarClock } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
@@ -28,6 +29,8 @@ interface QuickFeatureFiltersProps {
   setIsHotDeal: (v: boolean) => void;
   allowAirbnb: boolean;
   setAllowAirbnb: (v: boolean) => void;
+  shortTerm?: boolean;
+  setShortTerm?: (v: boolean) => void;
   cbd?: boolean;
   setCbd?: (v: boolean) => void;
   availableQuickFilters: Record<string, number>;
@@ -49,6 +52,8 @@ export function QuickFeatureFilters({
   setIsHotDeal,
   allowAirbnb,
   setAllowAirbnb,
+  shortTerm,
+  setShortTerm,
   cbd,
   setCbd,
   availableQuickFilters,
@@ -63,6 +68,7 @@ export function QuickFeatureFilters({
     { key: "companyRegistered", state: companyRegistered, setState: setCompanyRegistered, icon: MdWork, label: "company_registered", color: "indigo" },
     { key: "isHotDeal", state: isHotDeal, setState: setIsHotDeal, icon: FaFire, label: "hot_deal", color: "rose" },
     { key: "allowAirbnb", state: allowAirbnb, setState: setAllowAirbnb, icon: FaAirbnb, label: "allow_airbnb", color: "pink" },
+    ...(setShortTerm ? [{ key: "shortTerm", state: !!shortTerm, setState: setShortTerm, icon: CalendarClock, label: "short_term", color: "teal" }] : []),
   ];
 
   const colorMap: Record<string, { activeBg: string; activeBorder: string; activeShadow: string; hoverBorder: string; hoverText: string; iconStateColor: string; tooltipActive: string; tooltipInactive: string }> = {
@@ -135,6 +141,16 @@ export function QuickFeatureFilters({
       iconStateColor: "text-[#FF5A5F]",
       tooltipActive: "bg-[#FF5A5F] border-[#FF5A5F] text-white",
       tooltipInactive: "bg-pink-50 border-pink-200 text-pink-700",
+    },
+    teal: {
+      activeBg: "bg-teal-600",
+      activeBorder: "border-teal-600",
+      activeShadow: "shadow-teal-500/20",
+      hoverBorder: "hover:border-teal-200",
+      hoverText: "hover:text-teal-600",
+      iconStateColor: "text-teal-600",
+      tooltipActive: "bg-teal-600 border-teal-600 text-white",
+      tooltipInactive: "bg-teal-50 border-teal-200 text-teal-700",
     },
   };
 

@@ -40,6 +40,7 @@ export function useLeadForm(
       min_size_sqm: null,
       max_size_sqm: null,
       num_occupants: null,
+      lease_months: null,
       has_pets: false,
       need_company_registration: false,
       allow_airbnb: false,

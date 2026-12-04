@@ -467,3 +467,54 @@ export function inferUnitLayoutFromText(
   }
   return options?.defaultCondoSimplex ? "SIMPLEX" : null;
 }
+
+/** === MINIMUM CONTRACT / SHORT-TERM RENTAL OPTIONS === */
+export const MAX_CONTRACT_OPTIONS = ["1", "3", "6", "12"] as const;
+export type MaxContractOption = (typeof MAX_CONTRACT_OPTIONS)[number];
+
+export const MAX_CONTRACT_LABELS: Record<MaxContractOption, MultiLangLabel> = {
+  "1": {
+    th: "1 เดือนขึ้นไป",
+    en: "1+ Month",
+    cn: "1个月起租",
+    ru: "От 1 месяца",
+  },
+  "3": {
+    th: "3 เดือนขึ้นไป",
+    en: "3+ Months",
+    cn: "3个月起租",
+    ru: "От 3 месяцев",
+  },
+  "6": {
+    th: "6 เดือนขึ้นไป",
+    en: "6+ Months",
+    cn: "6个月起租",
+    ru: "От 6 месяцев",
+  },
+  "12": {
+    th: "1 ปีขึ้นไป",
+    en: "1+ Year",
+    cn: "1年起租",
+    ru: "От 1 года",
+  },
+};
+
+export const maxContractLabel = (
+  v: string | null | undefined,
+  lang: keyof MultiLangLabel = "th",
+): string => {
+  if (!v || v === "ALL") return "";
+  const cfg = MAX_CONTRACT_LABELS[v as MaxContractOption];
+  return cfg ? cfg[lang] : `${v} ${lang === "en" ? "Mo" : lang === "cn" ? "个月" : lang === "ru" ? "мес" : "เดือน"}`;
+};
+
+export const shortTermBadgeLabel = (
+  months: number | null | undefined,
+  lang: keyof MultiLangLabel = "th",
+): string => {
+  if (!months || months <= 0 || months > 6) return "";
+  if (lang === "en") return months === 1 ? "1 Mo+ Short-Term" : `${months} Mo+ Short-Term`;
+  if (lang === "cn") return `短租 ${months}个月起`;
+  if (lang === "ru") return `От ${months} мес.`;
+  return months === 1 ? "รับ 1 เดือน" : `ระยะสั้น ${months} ด.+`;
+};

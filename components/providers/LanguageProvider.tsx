@@ -204,6 +204,14 @@ export function LanguageProvider({
       document.title = l1 && !l1.includes("silo_landing.")
         ? `${l1} ${l2 || ""} | ${siteName}`
         : getNestedValue(dict, "metadata.office_for_rent_title")?.replace("{siteName}", siteName) || document.title;
+    } else if (pathname.includes("/properties/short-term-rent")) {
+      const titles: Record<string, string> = {
+        th: `คอนโดและบ้านเช่าระยะสั้น 1, 3, 6 เดือน ใกล้ BTS/MRT กรุงเทพฯ | ${siteName}`,
+        en: `Short-Term Condo & House Rentals in Bangkok (1, 3, 6 Months) Near BTS/MRT | ${siteName}`,
+        cn: `曼谷短租公寓与别墅 (1、3、6个月起租) 邻近BTS/MRT | ${siteName}`,
+        ru: `Краткосрочная аренда кондо и домов в Бангкоке (1, 3, 6 мес.) у BTS/MRT | ${siteName}`,
+      };
+      document.title = titles[language] || titles.th;
     } else if (pathname.includes("/properties/prime-cbd")) {
       const l1 = getNestedValue(dict, "silo_landing.prime_cbd.title_line1");
       const l2 = getNestedValue(dict, "silo_landing.prime_cbd.title_line2");

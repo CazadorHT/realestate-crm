@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { after } from "next/server";
 import { invalidateDashboardMetricsCache } from "@/features/dashboard/queries/stats";
 import { invalidateExecutiveAISummaryCache } from "@/features/dashboard/queries/executive-ai-summary-action";
 import { createSafeAction } from "@/lib/actions/safe-action";
@@ -118,6 +119,7 @@ export const createLeadAction = createSafeAction(
       min_size: data.min_size_sqm !== null && data.min_size_sqm !== undefined ? Number(data.min_size_sqm) : null,
       max_size: data.max_size_sqm !== null && data.max_size_sqm !== undefined ? Number(data.max_size_sqm) : null,
       occupants: data.num_occupants !== null && data.num_occupants !== undefined ? Number(data.num_occupants) : null,
+      lease_months: data.lease_months !== null && data.lease_months !== undefined && Number(data.lease_months) > 0 ? Number(data.lease_months) : null,
       has_pets: !!data.has_pets,
       need_company: !!data.need_company_registration,
       allow_airbnb: !!data.allow_airbnb,
@@ -161,6 +163,14 @@ export const createLeadAction = createSafeAction(
     revalidateTag("dashboard-stats", "seconds");
     invalidateDashboardMetricsCache();
     invalidateExecutiveAISummaryCache();
+    const { invalidateActiveLeadsMatchCache, notifyMatchingPropertiesForNewLead } = await import("@/lib/services/property-lead-alert");
+    await invalidateActiveLeadsMatchCache(targetTenantId);
+    after(async () => {
+      await notifyMatchingPropertiesForNewLead({
+        leadId: lead.id,
+        tenantId: targetTenantId,
+      }).catch((e) => console.warn("New-Lead TG match skip:", e?.message || e));
+    });
     revalidateTag("dashboard-charts", "seconds");
     revalidateTag("dashboard-performance", "seconds");
 
@@ -269,6 +279,7 @@ export const updateLeadAction = createSafeAction(
       min_size: updateData.min_size_sqm !== null && updateData.min_size_sqm !== undefined ? Number(updateData.min_size_sqm) : null,
       max_size: updateData.max_size_sqm !== null && updateData.max_size_sqm !== undefined ? Number(updateData.max_size_sqm) : null,
       occupants: updateData.num_occupants !== null && updateData.num_occupants !== undefined ? Number(updateData.num_occupants) : null,
+      lease_months: updateData.lease_months !== null && updateData.lease_months !== undefined && Number(updateData.lease_months) > 0 ? Number(updateData.lease_months) : null,
       has_pets: !!updateData.has_pets,
       need_company: !!updateData.need_company_registration,
       allow_airbnb: !!updateData.allow_airbnb,
@@ -310,6 +321,8 @@ export const updateLeadAction = createSafeAction(
     revalidateTag("dashboard-stats", "seconds");
     invalidateDashboardMetricsCache();
     invalidateExecutiveAISummaryCache();
+    const { invalidateActiveLeadsMatchCache } = await import("@/lib/services/property-lead-alert");
+    await invalidateActiveLeadsMatchCache(tenantId);
     return { id };
   },
 );
@@ -357,6 +370,8 @@ export const deleteLeadAction = createSafeAction(
     revalidateTag("dashboard-stats", "seconds");
     invalidateDashboardMetricsCache();
     invalidateExecutiveAISummaryCache();
+    const { invalidateActiveLeadsMatchCache } = await import("@/lib/services/property-lead-alert");
+    await invalidateActiveLeadsMatchCache(lead.tenant_id || tenantId);
     revalidateTag("dashboard-charts", "seconds");
     revalidateTag("dashboard-performance", "seconds");
     return { success: true };
@@ -1197,6 +1212,14 @@ export const transferLeadAction = createSafeAction(
     revalidateTag("dashboard-stats", "seconds");
     invalidateDashboardMetricsCache();
     invalidateExecutiveAISummaryCache();
+    const { invalidateActiveLeadsMatchCache, notifyMatchingPropertiesForNewLead } = await import("@/lib/services/property-lead-alert");
+    await invalidateActiveLeadsMatchCache(targetTenantId);
+    after(async () => {
+      await notifyMatchingPropertiesForNewLead({
+        leadId: lead.id,
+        tenantId: targetTenantId,
+      }).catch((e) => console.warn("New-Lead TG match skip:", e?.message || e));
+    });
     revalidateTag("dashboard-charts", "seconds");
     revalidateTag("dashboard-performance", "seconds");
 

@@ -50,6 +50,13 @@ export async function GET(request: Request) {
       rawParams["bedrooms"] = value === "ALL" ? undefined : Number(value);
     } else if (key === "unit_layout") {
       rawParams["unitLayout"] = value === "ALL" ? undefined : value.toUpperCase();
+    } else if (key === "max_contract") {
+      if (value !== "ALL") {
+        const parsed = Number(value);
+        if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 36) {
+          rawParams["maxContract"] = parsed;
+        }
+      }
     } else if (key === "listing_type") {
       rawParams["listingType"] = value === "ALL" ? "ALL" : value.toUpperCase();
     } else if (key === "property_type") {
@@ -84,9 +91,9 @@ export async function GET(request: Request) {
     // ⚡ Execute Optimized Server-Side Fetch
     const result = await getPublicProperties(options);
 
-    // Slim list/filter card payloads (keep full payload for ?ids= used by Compare & Favorites)
-    const isIdHydration = Array.isArray(options.ids) && options.ids.length > 0;
-    const responsePayload = isIdHydration
+    // Slim list/filter card payloads & compact ID hydration (keep full payload only for non-compact ?ids= used by Compare & Favorites)
+    const isFullIdFetch = Array.isArray(options.ids) && options.ids.length > 0 && !options.compact;
+    const responsePayload = isFullIdFetch
       ? result
       : {
           ...result,

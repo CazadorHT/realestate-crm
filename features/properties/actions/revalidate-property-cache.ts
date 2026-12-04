@@ -25,6 +25,11 @@ export const PROPERTY_PUBLIC_PATHS = [
   "/en/properties",
   "/zh/properties",
   "/ru/properties",
+  // Short-Term Rental SEO Hub
+  "/properties/short-term-rent",
+  "/en/properties/short-term-rent",
+  "/zh/properties/short-term-rent",
+  "/ru/properties/short-term-rent",
   // Interactive Map Explorer Hub
   "/map",
   "/en/map",
@@ -120,7 +125,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   invalidateExecutiveAISummaryCache();
   if (redis) {
     redis
-      .del("vcc_ext_active_props_v6:all", "vcc_ext_match_props_v1")
+      .del("vcc_ext_active_props_v6:all", "vcc_ext_match_props_v1", "vcc_ext_match_props_v2", "vcc_active_props_lead_match_v1")
       .catch((err) => console.warn("[Redis] Extension cache invalidation failed:", err));
   }
   const slug = cleanPathSegment(options?.slug);

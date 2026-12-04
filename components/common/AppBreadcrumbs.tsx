@@ -27,6 +27,7 @@ const routeLabels: Record<string, string> = {
   "pet-friendly-condo": "breadcrumb.pet_friendly_condo",
   "office-for-rent": "breadcrumb.office_for_rent",
   "luxury-villa": "breadcrumb.luxury_villa",
+  "short-term-rent": "breadcrumb.short_term_rent",
 
   // CRM / Protected (Fallback to nav if breadcrumb section doesn't have it)
   dashboard: "nav.dashboard",

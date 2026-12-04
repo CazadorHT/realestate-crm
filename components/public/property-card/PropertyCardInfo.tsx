@@ -146,7 +146,7 @@ export function PropertyCardInfo({
             e.stopPropagation();
             if (onCompareClick) onCompareClick(e);
           }}
-          className={`flex items-center gap-1.5 text-xs font-semibold px-2 py-1 rounded-lg border transition-all duration-200 cursor-pointer touch-manipulation min-h-[30px]! ${
+          className={`flex items-center gap-1.5 text-xs font-semibold px-2 py-1 rounded-lg border transition-all duration-200 cursor-pointer touch-manipulation min-h-[30px]! whitespace-nowrap shrink-0 ${
             isInCompare
               ? "bg-blue-50 border-blue-200/60 text-blue-600 font-bold"
               : "bg-transparent border-transparent text-slate-400 hover:text-slate-600"

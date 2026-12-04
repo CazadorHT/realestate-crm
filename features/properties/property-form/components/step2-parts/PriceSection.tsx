@@ -617,15 +617,15 @@ export function PriceSection({
                               {isEn ? "in months" : "ระบุเป็นเดือน"}
                             </span>
                           </FormLabel>
-                          <div className="flex gap-2">
-                            {[12, 24, 36].map((m) => (
+                          <div className="flex flex-wrap gap-2">
+                            {[1, 3, 6, 12].map((m) => (
                               <button
                                 key={m}
                                 type="button"
                                 onClick={() => field.onChange(m)}
                                 disabled={isReadOnly}
                                 className={`
-                                flex-1 h-11 rounded-lg border text-sm font-medium transition-all gap-2
+                                flex-1 min-w-[60px] h-11 rounded-lg border text-sm font-medium transition-all gap-2
                                 ${
                                   field.value === m
                                     ? "border-orange-600 bg-orange-600 text-white shadow-sm"

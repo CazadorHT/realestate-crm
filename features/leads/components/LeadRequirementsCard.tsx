@@ -12,6 +12,7 @@ import {
   Cigarette,
   Home,
   Building2,
+  CalendarClock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { type LeadPreferences } from "../types";
@@ -28,6 +29,7 @@ interface LeadRequirementsCardProps {
     min_size_sqm: number | null;
     max_size_sqm: number | null;
     num_occupants: number | null;
+    lease_months?: number | null;
     has_pets: boolean | null;
     preferred_property_types: string[] | null;
     need_company_registration: boolean | null;
@@ -181,8 +183,61 @@ export function LeadRequirementsCard({ lead }: LeadRequirementsCardProps) {
           </div>
 
           {/* Conditional Needs */}
-          {(lead.need_company_registration || lead.allow_airbnb) && (
+          {(lead.need_company_registration || lead.allow_airbnb || Boolean(lead.lease_months)) && (
              <div className="grid grid-cols-2 gap-4 pb-2">
+                {Boolean(lead.lease_months) && (() => {
+                  const m = Number(lead.lease_months);
+                  const isShort = m > 0 && m <= 6;
+                  const termText =
+                    m >= 12 && m % 12 === 0
+                      ? isEn
+                        ? `${m / 12} Year${m > 12 ? "s" : ""}`
+                        : `${m / 12} ปี`
+                      : isEn
+                        ? `${m} Month${m > 1 ? "s" : ""}`
+                        : `${m} เดือน`;
+                  return (
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={cn(
+                          "h-8 w-8 rounded-full flex items-center justify-center shrink-0 ring-1",
+                          isShort
+                            ? "bg-teal-50 ring-teal-200"
+                            : "bg-slate-50 ring-slate-200",
+                        )}
+                      >
+                        <CalendarClock
+                          className={cn(
+                            "h-3.5 w-3.5",
+                            isShort ? "text-teal-600" : "text-slate-500",
+                          )}
+                        />
+                      </div>
+                      <div className="space-y-0.5">
+                        <span
+                          className={cn(
+                            "text-[9px] font-semibold uppercase tracking-widest block leading-none",
+                            isShort ? "text-teal-500" : "text-slate-400",
+                          )}
+                        >
+                          {isEn ? "Lease Term" : "ระยะสัญญาเช่า"}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-[11px] font-semibold",
+                            isShort ? "text-teal-700" : "text-slate-700",
+                          )}
+                        >
+                          {isShort
+                            ? isEn
+                              ? `Short-Term (${termText})`
+                              : `ระยะสั้น (${termText})`
+                            : termText}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
                 {lead.need_company_registration && (
                   <div className="flex items-center gap-3">
                     <div className="h-8 w-8 rounded-full bg-indigo-50 flex items-center justify-center shrink-0 ring-1 ring-indigo-100">
