@@ -365,14 +365,34 @@ export async function getTransitStationsWithCountsAction() {
 
         if (stationsError) throw stationsError;
 
-        // 2. Fetch count of properties grouped by transit_station_name and nearby_transits from properties view
-        const { data: counts, error: countsError } = await publicClient
-          .from("properties")
-          .select("transit_station_name, nearby_transits")
+        // 2. Fetch transit metadata directly from indexed `properties_core` + `properties_details` (avoids heavy `properties` view)
+        const { data: coreTransitRows, error: countsError } = await publicClient
+          .from("properties_core")
+          .select("details:properties_details!inner(transit_info)")
           .is("deleted_at", null)
-          .eq("status", "ACTIVE"); // only active properties
+          .eq("status", 1); // 1 = ACTIVE
 
         if (countsError) throw countsError;
+
+        const counts = (coreTransitRows || []).map((row: any) => {
+          const detailsObj = Array.isArray(row.details) ? row.details[0] : row.details;
+          const ti = detailsObj?.transit_info;
+          const primaryName =
+            ti && typeof ti === "object" && !Array.isArray(ti)
+              ? ti.transit_station_name ?? null
+              : null;
+          const nearby = Array.isArray(ti)
+            ? ti
+            : Array.isArray(ti?.transits)
+              ? ti.transits
+              : Array.isArray(ti?.nearby_transits)
+                ? ti.nearby_transits
+                : [];
+          return {
+            transit_station_name: primaryName as string | null,
+            nearby_transits: nearby,
+          };
+        });
 
         // 3. Map counts by matching station credentials (code, label.th, label.en) against property attributes
         return (stations || []).map((station: any) => {

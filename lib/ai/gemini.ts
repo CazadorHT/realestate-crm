@@ -128,7 +128,7 @@ export type AiGenerationResult = {
 };
 
 /**
- * Generates an embedding vector (768 dimensions) for a given text
+ * Generates an embedding vector (1536 dimensions, matching pgvector(1536) columns) for a given text
  */
 export async function generateEmbedding(text: string): Promise<number[] | null> {
   if (!text || text.trim() === "") return null;
@@ -144,7 +144,7 @@ export async function generateEmbedding(text: string): Promise<number[] | null> 
     });
     const result = await model.embedContent({
       content: { role: "user", parts: [{ text: cleanText }] },
-      outputDimensionality: 768,
+      outputDimensionality: 1536,
     } as any);
     return result.embedding.values;
   } catch (error: any) {

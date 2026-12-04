@@ -341,7 +341,7 @@ export async function notifyMatchingLeadsForNewProperty(params: {
         address_info,
         pricing_details,
         amenities,
-        nearby_transits,
+        transit_info,
         meta_data
       ),
       projects (
@@ -414,11 +414,25 @@ export async function notifyMatchingLeadsForNewProperty(params: {
   if (propAmenities.transit_station_name) {
     propStations.push(String(propAmenities.transit_station_name).toLowerCase());
   }
-  if (Array.isArray(details.nearby_transits)) {
-    for (const tr of details.nearby_transits) {
-      if (tr?.station_name) propStations.push(String(tr.station_name).toLowerCase());
-      if (tr?.station_name_en) propStations.push(String(tr.station_name_en).toLowerCase());
+  const propTransitInfo = details.transit_info;
+  if (propTransitInfo && typeof propTransitInfo === "object" && !Array.isArray(propTransitInfo)) {
+    if (propTransitInfo.transit_station_name) {
+      propStations.push(String(propTransitInfo.transit_station_name).toLowerCase());
     }
+    if (propTransitInfo.transit_station_name_en) {
+      propStations.push(String(propTransitInfo.transit_station_name_en).toLowerCase());
+    }
+  }
+  const rawTransitList = Array.isArray(propTransitInfo)
+    ? propTransitInfo
+    : Array.isArray(propTransitInfo?.transits)
+      ? propTransitInfo.transits
+      : Array.isArray(propTransitInfo?.nearby_transits)
+        ? propTransitInfo.nearby_transits
+        : [];
+  for (const tr of rawTransitList) {
+    if (tr?.station_name) propStations.push(String(tr.station_name).toLowerCase());
+    if (tr?.station_name_en) propStations.push(String(tr.station_name_en).toLowerCase());
   }
 
   const propProjectNames = [projectNameTh, projectNameEn]

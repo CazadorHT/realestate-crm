@@ -197,7 +197,7 @@ export const processPropertyCreated = inngest.createFunction(
       }
     });
 
-    // 🧠 Step 4: Generate Semantic Embedding (Standard 768-dim)
+    // 🧠 Step 4: Generate Semantic Embedding (Standard 1536-dim matching pgvector(1536))
     const embedding = await step.run("generate-embedding", async () => {
       const textToEmbed = aiResult.search_summary || aiResult.th || "";
       if (!textToEmbed) return null;

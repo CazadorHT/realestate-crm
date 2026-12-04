@@ -931,14 +931,22 @@ export function PropertyForm({
 
     const { checkDuplicateProperties } = await import("./check-duplicate");
     const matches = await checkDuplicateProperties({
+      project_id: values.project_id || undefined,
+      property_type: values.property_type || undefined,
+      listing_type: values.listing_type || undefined,
       address_line1: values.address_line1 || undefined,
       district: values.district,
       province: values.province,
       postal_code: values.postal_code,
-      price: values.price ?? undefined,
+      price: values.price ?? values.original_price ?? undefined,
+      rental_price:
+        values.rental_price ?? values.original_rental_price ?? undefined,
       bedrooms: values.bedrooms ?? undefined,
       bathrooms: values.bathrooms ?? undefined,
       size_sqm: values.size_sqm ?? undefined,
+      land_size_sqwah: values.land_size_sqwah ?? undefined,
+      floor: values.floor ?? undefined,
+      owner_id: values.owner_id || undefined,
     });
 
     if (matches.length > 0) {

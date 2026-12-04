@@ -3,6 +3,11 @@ import { requireAuthContext, assertStaff } from "@/lib/authz";
 import { getSystemConfig } from "@/lib/actions/system-config";
 import { decrypt } from "@/lib/crypto";
 import { PropertyTableData, PropertyStatus, PropertyType, ListingType } from "../types";
+import {
+  PROPERTY_STATUS_DB_VALUE,
+  PROPERTY_TYPE_DB_VALUE,
+  LISTING_TYPE_DB_VALUE,
+} from "../labels";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
 import { cache } from "react";
 
@@ -172,15 +177,12 @@ export const getPropertiesTableData = cache(async (params: {
 
   // Pagination Config
   const PAGE_SIZE = 10;
-  const currentPage = Number(page) || 1;
+  const parsedPage = Number(page);
+  const currentPage = Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.floor(parsedPage) : 1;
   const from = (currentPage - 1) * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
 
-  // 1. Build Query
-  let query = supabase
-    .from("properties")
-    .select(
-      `
+  const TABLE_SELECT_COLUMNS = `
       id, slug, title, status, property_type, listing_type, 
       price, rental_price, original_price, original_rental_price, 
       updated_at, created_at, bedrooms, bathrooms, office_capacity, province, district, subdistrict, 
@@ -189,11 +191,127 @@ export const getPropertiesTableData = cache(async (params: {
       posted_to_line_at, posted_to_tiktok_at, assigned_to, created_by,
       agent:profiles(full_name, role, email),
       tenant_id, tenants(name), projects(name), requires_ai_review
-      `,
-      {
-        count: "exact",
-      },
-    )
+      `;
+
+  const CORE_SORT_MAP: Record<string, string> = {
+    created_at: "created_at",
+    updated_at: "updated_at",
+    price: "sale_price",
+    rental_price: "rent_price",
+    bedrooms: "bedrooms",
+    status: "status",
+    property_type: "property_type",
+  };
+
+  const canUseCoreFastPath =
+    !(q && q.trim()) &&
+    !province &&
+    !district &&
+    !popular_area &&
+    nearTransit !== "true" &&
+    petFriendly !== "true" &&
+    fullyFurnished !== "true" &&
+    params.needsAiReview !== "true" &&
+    !(minPrice && minPrice.trim() !== "") &&
+    !(maxPrice && maxPrice.trim() !== "") &&
+    sortBy in CORE_SORT_MAP;
+
+  let propertiesRaw: unknown[] | null = null;
+  let error: any = null;
+  let count: number | null = null;
+
+  if (canUseCoreFastPath) {
+    // ⚡ FAST PATH: Paginate + count directly on indexed `properties_core` (eliminates 2–7s full-view scan)
+    let coreQuery = supabase
+      .from("properties_core")
+      .select("id", { count: "exact" })
+      .is("deleted_at", null);
+
+    if (isMultiTenant && !(allBranches === "true" || tenantId === "ALL" || !tenantId)) {
+      coreQuery = coreQuery.eq("tenant_id", tenantId);
+    }
+
+    if (status && status !== "ALL") {
+      const dbStatus = PROPERTY_STATUS_DB_VALUE[status as PropertyStatus];
+      if (dbStatus !== undefined) coreQuery = coreQuery.eq("status", dbStatus);
+    }
+    if (type && type !== "ALL") {
+      const dbType = PROPERTY_TYPE_DB_VALUE[type as PropertyType];
+      if (dbType !== undefined) coreQuery = coreQuery.eq("property_type", dbType);
+    }
+    if (listing && listing !== "ALL") {
+      if (listing === "SALE") {
+        coreQuery = coreQuery.in("listing_type", [
+          LISTING_TYPE_DB_VALUE.SALE,
+          LISTING_TYPE_DB_VALUE.SALE_AND_RENT,
+        ]);
+      } else if (listing === "RENT") {
+        coreQuery = coreQuery.in("listing_type", [
+          LISTING_TYPE_DB_VALUE.RENT,
+          LISTING_TYPE_DB_VALUE.SALE_AND_RENT,
+        ]);
+      } else {
+        const dbListing = LISTING_TYPE_DB_VALUE[listing as ListingType];
+        if (dbListing !== undefined) coreQuery = coreQuery.eq("listing_type", dbListing);
+      }
+    }
+    if (bedrooms) {
+      if (bedrooms === "4+" || bedrooms === "4") {
+        coreQuery = coreQuery.gte("bedrooms", 4);
+      } else {
+        const bedsNum = Number(bedrooms);
+        if (Number.isFinite(bedsNum)) coreQuery = coreQuery.eq("bedrooms", bedsNum);
+      }
+    }
+    if (bathrooms) {
+      if (bathrooms === "4+" || bathrooms === "4") {
+        coreQuery = coreQuery.gte("bathrooms", 4);
+      } else {
+        const bathsNum = Number(bathrooms);
+        if (Number.isFinite(bathsNum)) coreQuery = coreQuery.eq("bathrooms", bathsNum);
+      }
+    }
+    if (params.assignedToMe === "true" && user?.id) {
+      coreQuery = coreQuery.or(
+        `assigned_to.eq.${user.id},and(assigned_to.is.null,created_by.eq.${user.id})`,
+      );
+    }
+
+    const coreSortField = CORE_SORT_MAP[sortBy] || "created_at";
+    const ascending = sortOrder === "asc";
+    const coreRes = await coreQuery
+      .order(coreSortField, { ascending, nullsFirst: false })
+      .range(from, to);
+
+    if (coreRes.error) {
+      error = coreRes.error;
+    } else {
+      count = coreRes.count ?? 0;
+      const pageIds = (coreRes.data || []).map((r: { id: string }) => r.id);
+      if (pageIds.length === 0) {
+        propertiesRaw = [];
+      } else {
+        const detailRes = await supabase
+          .from("properties")
+          .select(TABLE_SELECT_COLUMNS)
+          .in("id", pageIds);
+        error = detailRes.error;
+        if (!detailRes.error && detailRes.data) {
+          const orderMap = new Map(pageIds.map((id, idx) => [id, idx]));
+          propertiesRaw = [...detailRes.data].sort(
+            (a: any, b: any) =>
+              (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0),
+          );
+        }
+      }
+    }
+  } else {
+  // 1. Build Query (Full view path for text/detail filters)
+  let query = supabase
+    .from("properties")
+    .select(TABLE_SELECT_COLUMNS, {
+      count: "exact",
+    })
     .is("deleted_at", null);
 
   if (isMultiTenant) {
@@ -439,7 +557,12 @@ export const getPropertiesTableData = cache(async (params: {
 
   query = query.order(sortField, { ascending }).range(from, to);
 
-  const { data: propertiesRaw, error, count } = await query;
+  const viewRes = await query;
+  propertiesRaw = viewRes.data;
+  error = viewRes.error;
+  count = viewRes.count;
+  }
+
   const properties = propertiesRaw as unknown as TableQueryResult[];
 
   if (error || !properties) {

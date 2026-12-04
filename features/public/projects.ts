@@ -2,6 +2,7 @@
 import { unstable_cache } from "next/cache";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
+import { queryPublicPropertiesView } from "@/lib/supabase/public-list-view";
 import type { PublicPropertyNearStation } from "./stations";
 
 // ============================================================
@@ -413,40 +414,57 @@ export async function getPropertiesInProject(
       const limit = filters?.limit || 12;
       const offset = filters?.offset || 0;
 
-      let query = supabase
-        .from("properties")
-        .select(
-          "id, slug, title, title_en, title_cn, title_ru, images, main_image, price, rental_price, original_price, original_rental_price, price_per_sqm, rent_price_per_sqm, land_size_sqwah, bedrooms, bathrooms, size_sqm, property_type, listing_type, status, district, province, popular_area, popular_area_en, popular_area_cn, popular_area_ru, near_transit, transit_station_name, transit_station_name_en, transit_station_name_cn, transit_station_name_ru, transit_type, transit_distance_meters, nearby_transits, is_hot_deal, is_featured, currency, is_fully_furnished, is_pet_friendly, verified, created_at, updated_at, min_contract_months",
-          { count: "exact" }
-        )
-        .eq("project_id", projectId)
-        .eq("status_int", 1)
-        .is("deleted_at", null);
+      const { data, error, count } = await queryPublicPropertiesView<any[]>((viewName) => {
+        let query = (supabase.from(viewName) as any)
+          .select(
+            "id, slug, title, title_en, title_cn, title_ru, price, rental_price, original_price, original_rental_price, price_per_sqm, rent_price_per_sqm, land_size_sqwah, bedrooms, bathrooms, size_sqm, property_type, listing_type, status, district, province, popular_area, popular_area_en, popular_area_cn, popular_area_ru, near_transit, transit_station_name, transit_station_name_en, transit_station_name_cn, transit_station_name_ru, transit_type, transit_distance_meters, nearby_transits, is_hot_deal, is_featured, currency, is_fully_furnished, is_pet_friendly, verified, created_at, updated_at, min_contract_months",
+            { count: "exact" }
+          )
+          .eq("project_id", projectId)
+          .eq("status_int", 1)
+          .is("deleted_at", null);
 
-      if (filters?.listing_type && filters.listing_type !== "ALL") {
-        query = query.eq("listing_type", filters.listing_type);
-      }
-      if (filters?.property_type && filters.property_type !== "ALL") {
-        query = query.eq("property_type", filters.property_type);
-      }
+        if (filters?.listing_type && filters.listing_type !== "ALL") {
+          query = query.eq("listing_type", filters.listing_type);
+        }
+        if (filters?.property_type && filters.property_type !== "ALL") {
+          query = query.eq("property_type", filters.property_type);
+        }
 
-      query = query
-        .order("is_featured", { ascending: false })
-        .order("is_hot_deal", { ascending: false })
-        .order("created_at", { ascending: false })
-        .range(offset, offset + limit - 1);
-
-      const { data, error, count } = await query;
+        return query
+          .order("is_featured", { ascending: false })
+          .order("is_hot_deal", { ascending: false })
+          .order("created_at", { ascending: false })
+          .range(offset, offset + limit - 1);
+      });
 
       if (error) {
         console.error("Error fetching properties in project:", error.message);
         return { properties: [], total: 0 };
       }
 
+      const rows = data || [];
+      const coverMap = new Map<string, string>();
+      if (rows.length > 0) {
+        const ids = rows.map((p: any) => p.id);
+        const { data: mediaRows } = await supabase
+          .from("property_media_v3")
+          .select("property_id, url, storage_path, is_cover, sort_order")
+          .in("property_id", ids)
+          .order("is_cover", { ascending: false })
+          .order("sort_order", { ascending: true });
+        for (const m of mediaRows || []) {
+          if (m.property_id && !coverMap.has(m.property_id)) {
+            const url = getPublicImageUrl(m.url || m.storage_path);
+            if (url) coverMap.set(m.property_id, url);
+          }
+        }
+      }
+
       return {
-        properties: (data || []).map((p: any) => ({
+        properties: rows.map((p: any) => ({
           ...p,
-          image_url: getPublicImageUrl(p.main_image) || null,
+          image_url: coverMap.get(p.id) || null,
         })) as unknown as PublicPropertyNearStation[],
         total: count || 0,
       };

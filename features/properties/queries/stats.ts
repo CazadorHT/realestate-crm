@@ -1,16 +1,48 @@
 import { requireAuthContext, assertStaff } from "@/lib/authz";
 import { getSystemConfig } from "@/lib/actions/system-config";
 import { getScopedRevenueClient } from "@/features/deals/logic/scoped-client";
+import {
+  getStatusFromDb,
+  getPropertyTypeFromDb,
+  getListingTypeFromDb,
+} from "../labels";
 import { PropertyStats } from "./types";
 import { cache } from "react";
 
-// 🚀 In-Memory Cache for Dashboard Stats (60s TTL) to prevent Supabase Free-Tier Egress & CPU exhaustion
+// 🚀 In-Memory Cache for Dashboard Stats (3-min TTL) — invalidated on mutations via invalidateDashboardStatsCache()
 const statsMemoryCache = new Map<string, { stats: PropertyStats; timestamp: number }>();
-const STATS_CACHE_TTL_MS = 60 * 1000; // 60 seconds
+const STATS_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes
 
 export function invalidateDashboardStatsCache() {
   statsMemoryCache.clear();
 }
+
+function resolveEffectiveTenantId(
+  isMultiTenant: boolean,
+  role: string,
+  tenantId: string | null | undefined,
+  allBranches?: string,
+): string | null {
+  if (!isMultiTenant) return null;
+  const isSuperAdmin = role === "ADMIN";
+  const wantsAllBranches = allBranches === "true" || tenantId === "ALL" || !tenantId;
+  if (wantsAllBranches && isSuperAdmin) return null;
+  if (tenantId && tenantId !== "ALL") return tenantId;
+  return null;
+}
+
+type RpcDashboardStatsPayload = {
+  total: number;
+  available: number;
+  soldOrRented: number;
+  aiReviewCount: number;
+  totalValue: number;
+  totalSaleCommission: number;
+  totalRentCommission: number;
+  totalNetSaleCommission: number;
+  byType: { name: string; value: number }[];
+  byStatus: { name: string; value: number }[];
+};
 
 export const getPropertiesDashboardStatsQuery = cache(async (
   allBranches?: string,
@@ -28,84 +60,36 @@ export const getPropertiesDashboardStatsQuery = cache(async (
     return cached.stats;
   }
 
-  const buildBaseQuery = (columns = "id", options?: { count?: "exact" | "planned" | "estimated"; head?: boolean }) => {
-    let q = supabase.from("properties").select(columns, options).is("deleted_at", null);
-    if (isMultiTenant) {
-      const isSuperAdmin = role === "ADMIN";
-      const wantsAllBranches = allBranches === "true" || tenantId === "ALL" || !tenantId;
-      if (!(wantsAllBranches && isSuperAdmin) && tenantId && tenantId !== "ALL") {
-        q = q.eq("tenant_id", tenantId);
-      }
-    }
-    return q;
-  };
+  const effectiveTenantId = resolveEffectiveTenantId(
+    isMultiTenant,
+    role,
+    tenantId,
+    allBranches,
+  );
+  const scoped = getScopedRevenueClient(supabase, tenantId);
 
-  // [FREE-TIER HARDENED] 3 lean queries instead of 7 heavy roundtrips
-  const [
-    { count: aiReviewCount },
-    { data: statusAndTypeRaw },
-    { data: financialDataRaw }
-  ] = await Promise.all([
-    // Head query for zero egress
-    buildBaseQuery("id", { count: "exact", head: true }).eq("requires_ai_review", true),
-    // Consolidated status & property_type query
-    buildBaseQuery("status, property_type"),
-    // Financial aggregation (limited to ACTIVE/SOLD/RENTED)
-    buildBaseQuery("status, price, rental_price, original_price, original_rental_price, listing_type, commission_sale_percentage, commission_rent_months, co_agent_sale_commission_percent").in("status", ["ACTIVE", "SOLD", "RENTED"])
+  // 🚀 Execute lightweight SQL RPC + closed deals in parallel (avoids heavy `public.properties` view)
+  const [rpcRes, closedDealsRes] = await Promise.all([
+    (supabase as any).rpc("get_properties_dashboard_stats", {
+      p_tenant_id: effectiveTenantId,
+    }),
+    scoped
+      .deals()
+      .select("id, commission_total, commissions:crm_deal_commissions_v3(recipient_role, amount)")
+      .eq("status", "CLOSED_WIN"),
   ]);
 
-  const statusAndType = statusAndTypeRaw as { status: string | null; property_type: string | null }[] | null;
-  const financialData = financialDataRaw as { 
-    status: string | null; 
-    price: number | null; 
-    rental_price: number | null; 
-    original_price: number | null; 
-    original_rental_price: number | null; 
-    listing_type: string | null; 
-    commission_sale_percentage: number | null; 
-    commission_rent_months: number | null;
-    co_agent_sale_commission_percent: number | null;
-  }[] | null;
-
-  // Single-pass distribution & counts
-  const typeMap = new Map<string, number>();
-  const statusMap = new Map<string, number>();
-  let totalCount = 0;
-  let activeCount = 0;
-  let soldOrRentedCount = 0;
-
-  statusAndType?.forEach((p) => {
-    totalCount++;
-    const s = p.status || "Unknown";
-    statusMap.set(s, (statusMap.get(s) || 0) + 1);
-    if (s === "ACTIVE") activeCount++;
-    if (s === "SOLD" || s === "RENTED") soldOrRentedCount++;
-
-    const t = p.property_type || "Unknown";
-    typeMap.set(t, (typeMap.get(t) || 0) + 1);
-  });
-
-  // Financial calculations
-  let totalValue = 0;
-  let totalSaleCommission = 0;
-  let totalRentCommission = 0;
   let totalRealizedCommission = 0;
-  let totalNetSaleCommission = 0;
   let totalNetRealizedCommission = 0;
 
-  // Query actual CLOSED_WIN deals and their commissions to calculate true realized/net commissions
-  const scoped = getScopedRevenueClient(supabase, tenantId);
-  const { data: closedDeals } = (await scoped.deals()
-    .select("id, commission_total, commissions:crm_deal_commissions_v3(recipient_role, amount)")
-    .eq("status", "CLOSED_WIN")) as any;
-
+  const closedDeals = (closedDealsRes as any)?.data as any[] | null;
   closedDeals?.forEach((d: any) => {
     const gross = Number(d.commission_total) || 0;
     const commissions = (d as any).commissions || [];
     const coAgentSum = commissions
       .filter((c: any) => c.recipient_role === "CO_AGENT")
       .reduce((sum: number, c: any) => sum + (Number(c.amount) || 0), 0);
-    
+
     totalRealizedCommission += Math.max(0, gross - coAgentSum);
 
     const agencyComm = commissions.find((c: any) => c.recipient_role === "AGENCY");
@@ -119,23 +103,83 @@ export const getPropertiesDashboardStatsQuery = cache(async (
     }
   });
 
-  financialData?.forEach((p) => {
-    const salePrice = (p.price ?? 0) > 0 ? (p.price ?? 0) : (p.original_price ?? 0);
-    const rentPrice = (p.rental_price ?? 0) > 0 ? (p.rental_price ?? 0) : (p.original_rental_price ?? 0);
+  if (!rpcRes.error && rpcRes.data) {
+    const data = rpcRes.data as RpcDashboardStatsPayload;
+    const result: PropertyStats = {
+      total: Number(data.total) || 0,
+      available: Number(data.available) || 0,
+      soldOrRented: Number(data.soldOrRented) || 0,
+      totalValue: Number(data.totalValue) || 0,
+      totalSaleCommission: Number(data.totalSaleCommission) || 0,
+      totalRentCommission: Number(data.totalRentCommission) || 0,
+      totalRealizedCommission,
+      totalNetRealizedCommission,
+      totalNetSaleCommission: Number(data.totalNetSaleCommission) || 0,
+      byType: Array.isArray(data.byType) ? data.byType : [],
+      byStatus: Array.isArray(data.byStatus) ? data.byStatus : [],
+      aiReviewCount: Number(data.aiReviewCount) || 0,
+    };
 
-    const saleCommPercent = p.commission_sale_percentage || 3;
-    const coBrokerPercent = p.co_agent_sale_commission_percent || 0;
-    const netSaleCommPercent = Math.max(0, saleCommPercent - coBrokerPercent);
+    if (statsMemoryCache.size > 100) statsMemoryCache.clear();
+    statsMemoryCache.set(cacheKey, { stats: result, timestamp: now });
+    return result;
+  }
 
-    if (p.status === "ACTIVE") {
-      totalValue += (salePrice || 0);
-      if ((p.listing_type === "SALE" || p.listing_type === "SALE_AND_RENT") && salePrice > 0) {
-        totalSaleCommission += (salePrice * saleCommPercent) / 100;
-        totalNetSaleCommission += (salePrice * netSaleCommPercent) / 100;
+  // Fallback (before SQL RPC migration is applied): query lightweight `properties_core` directly
+  let coreQuery = supabase
+    .from("properties_core")
+    .select("status, property_type, listing_type, sale_price, rent_price")
+    .is("deleted_at", null);
+
+  let aiCountQuery = supabase
+    .from("properties_core")
+    .select("id, properties_details!inner(property_id)", { count: "exact", head: true })
+    .is("deleted_at", null)
+    .eq("properties_details.meta_data->>requires_ai_review", "true");
+
+  if (effectiveTenantId) {
+    coreQuery = coreQuery.eq("tenant_id", effectiveTenantId);
+    aiCountQuery = aiCountQuery.eq("tenant_id", effectiveTenantId);
+  }
+
+  const [{ data: coreRows }, { count: aiReviewCount }] = await Promise.all([
+    coreQuery,
+    aiCountQuery,
+  ]);
+
+  const typeMap = new Map<string, number>();
+  const statusMap = new Map<string, number>();
+  let totalCount = 0;
+  let activeCount = 0;
+  let soldOrRentedCount = 0;
+  let totalValue = 0;
+  let totalSaleCommission = 0;
+  let totalRentCommission = 0;
+  let totalNetSaleCommission = 0;
+
+  (coreRows || []).forEach((p: any) => {
+    totalCount++;
+    const statusStr = getStatusFromDb(p.status);
+    const typeStr = getPropertyTypeFromDb(p.property_type);
+    const listingStr = getListingTypeFromDb(p.listing_type);
+
+    statusMap.set(statusStr, (statusMap.get(statusStr) || 0) + 1);
+    typeMap.set(typeStr, (typeMap.get(typeStr) || 0) + 1);
+
+    if (statusStr === "ACTIVE") {
+      activeCount++;
+      const salePrice = Number(p.sale_price) || 0;
+      const rentPrice = Number(p.rent_price) || 0;
+      totalValue += salePrice;
+      if ((listingStr === "SALE" || listingStr === "SALE_AND_RENT") && salePrice > 0) {
+        totalSaleCommission += (salePrice * 3) / 100;
+        totalNetSaleCommission += (salePrice * 3) / 100;
       }
-      if ((p.listing_type === "RENT" || p.listing_type === "SALE_AND_RENT") && rentPrice > 0) {
-        totalRentCommission += rentPrice * (p.commission_rent_months || 1);
+      if ((listingStr === "RENT" || listingStr === "SALE_AND_RENT") && rentPrice > 0) {
+        totalRentCommission += rentPrice;
       }
+    } else if (statusStr === "SOLD" || statusStr === "RENTED") {
+      soldOrRentedCount++;
     }
   });
 
@@ -161,27 +205,25 @@ export const getPropertiesDashboardStatsQuery = cache(async (
 
 /**
  * ⚡ FAST COUNT: Returns only the total number of properties for the header.
- * Uses 'head: true' to minimize data transfer and DB load.
+ * Queries `properties_core` directly with `head: true` (0 bytes egress, <5ms).
  */
 export async function getPropertiesFastCountQuery(allBranches?: string): Promise<number> {
   const { supabase, role, tenantId } = await requireAuthContext();
   const config = await getSystemConfig();
-  const isMultiTenant = config.multi_tenant_enabled;
+  const effectiveTenantId = resolveEffectiveTenantId(
+    config.multi_tenant_enabled,
+    role,
+    tenantId,
+    allBranches,
+  );
 
   let query = supabase
-    .from("properties")
+    .from("properties_core")
     .select("id", { count: "exact", head: true })
     .is("deleted_at", null);
 
-  if (isMultiTenant) {
-    const isSuperAdmin = role === "ADMIN";
-    const wantsAllBranches = allBranches === "true" || tenantId === "ALL" || !tenantId;
-
-    if (!(wantsAllBranches && isSuperAdmin)) {
-      if (tenantId && tenantId !== "ALL") {
-        query = query.eq("tenant_id", tenantId);
-      }
-    }
+  if (effectiveTenantId) {
+    query = query.eq("tenant_id", effectiveTenantId);
   }
 
   const { count } = await query;
@@ -198,12 +240,11 @@ export function invalidateAiReviewCountCache() {
 
 /**
  * ⚡ FAST COUNT: Returns only the count of properties requiring AI review for sidebar badge.
- * Uses 'head: true' to minimize data transfer and DB load (0 bytes payload egress) + 3-min Memory Cache.
+ * Queries `properties_core` + `properties_details` directly with `head: true` (0 bytes egress).
  */
 export async function getAiReviewCountQuery(allBranches?: string): Promise<number> {
   const { supabase, role, tenantId } = await requireAuthContext();
   const config = await getSystemConfig();
-  const isMultiTenant = config.multi_tenant_enabled;
 
   const cacheKey = `${role}-${tenantId || "default"}-${allBranches || "false"}`;
   const now = Date.now();
@@ -212,21 +253,21 @@ export async function getAiReviewCountQuery(allBranches?: string): Promise<numbe
     return cached.count;
   }
 
+  const effectiveTenantId = resolveEffectiveTenantId(
+    config.multi_tenant_enabled,
+    role,
+    tenantId,
+    allBranches,
+  );
+
   let query = supabase
-    .from("properties")
-    .select("id", { count: "exact", head: true })
+    .from("properties_core")
+    .select("id, properties_details!inner(property_id)", { count: "exact", head: true })
     .is("deleted_at", null)
-    .eq("requires_ai_review", true);
+    .eq("properties_details.meta_data->>requires_ai_review", "true");
 
-  if (isMultiTenant) {
-    const isSuperAdmin = role === "ADMIN";
-    const wantsAllBranches = allBranches === "true" || tenantId === "ALL" || !tenantId;
-
-    if (!(wantsAllBranches && isSuperAdmin)) {
-      if (tenantId && tenantId !== "ALL") {
-        query = query.eq("tenant_id", tenantId);
-      }
-    }
+  if (effectiveTenantId) {
+    query = query.eq("tenant_id", effectiveTenantId);
   }
 
   const { count } = await query;
