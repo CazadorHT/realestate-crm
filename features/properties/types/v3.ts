@@ -281,3 +281,58 @@ export interface DealMetadataV3 {
   lease_term_months?: number;
   [key: string]: any; // Allow for other dynamic metadata
 }
+
+export interface RawPublicPropertyRow {
+  id: string;
+  slug: string | null;
+  status: number | null;
+  listing_type: number | null;
+  property_type: number | null;
+  sale_price: number | null;
+  rent_price: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  floor_area: number | null;
+  land_area: number | null;
+  is_hot_deal: boolean | null;
+  is_exclusive: boolean | null;
+  verified: boolean | null;
+  created_at: string | null;
+  updated_at: string | null;
+  created_by: string | null;
+  project_id: string | null;
+  floor_plan_url: string | null;
+  district?: string | null;
+  project?: {
+    id: string;
+    slug: string | null;
+    name: unknown;
+    latitude?: number | null;
+    longitude?: number | null;
+  } | null;
+  details?: unknown;
+  property_images?: Array<{
+    image_url?: string | null;
+    storage_path?: string | null;
+    is_cover?: boolean | null;
+    sort_order?: number | null;
+  }> | null;
+  assigned_agent?: {
+    id: string;
+    display_name?: string | null;
+    phone?: string | null;
+    avatar_url?: string | null;
+    line_id?: string | null;
+  } | null;
+  property_features?: Array<{
+    features?: {
+      id: string;
+      name?: string | null;
+      name_en?: string | null;
+      name_cn?: string | null;
+      name_ru?: string | null;
+      icon_key?: string | null;
+      category?: string | null;
+    } | null;
+  }> | null;
+}

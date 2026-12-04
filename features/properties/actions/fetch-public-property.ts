@@ -1,7 +1,7 @@
 "use server";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/server";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
 import { PropertyDetail, ListingType, PropertyType } from "../types";
 import { getListingTypeFromDb, getPropertyTypeFromDb } from "../labels";
@@ -12,7 +12,8 @@ import type {
   PropertyPricingV3,
   PropertyImageV3,
   PropertyMetaDataV3,
-  PropertyTransitV3
+  PropertyTransitV3,
+  RawPublicPropertyRow
 } from "../types/v3";
 import { getSiteSettings } from "@/features/site-settings/actions";
 import { getPopularAreasLookupMap } from "@/features/public/popular-areas";
@@ -30,11 +31,11 @@ export async function getPublicPropertyDetail(slugOrId: string): Promise<Propert
   // Note: intentionally not memoized via `cache()` to avoid stale server-memory
   // when properties are created/updated and revalidated. Revalidation is handled
   // via Next.js path/tag revalidation during write operations.
-  const supabase = await createClient();
+  const supabase = createPublicClient();
 
   let fallbackLineId = "@811slazm";
   try {
-    const settings = await getSiteSettings();
+    const settings = await getSiteSettings({ publicOnly: true });
     if (settings?.line_id) {
       fallbackLineId = settings.line_id;
     }
@@ -141,7 +142,8 @@ export async function getPublicPropertyDetail(slugOrId: string): Promise<Propert
     query = query.eq("id", resolvedId);
   }
 
-  const { data: rawData, error } = await query.maybeSingle();
+  const { data: rawRow, error } = await query.maybeSingle();
+  const rawData = rawRow as unknown as RawPublicPropertyRow | null;
   if (error || !rawData) return null;
 
   // Fetch active stations to resolve slugs for nearby transits (Cached 1 year)
