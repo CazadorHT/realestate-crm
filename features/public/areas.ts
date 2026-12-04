@@ -477,23 +477,30 @@ export async function getPopularAreas(limit = 6): Promise<any[]> {
         throw new Error(`Failed to fetch active property areas: ${propError.message}`);
       }
 
-      const result = [];
+      const dedupedByName = new Map<string, any>();
       for (const item of data) {
-        if (result.length >= limit) break;
-
         const nameObj = (item.name as Record<string, string> | null) || {};
         const nameTh = (item.name_th || nameObj.th || (typeof item.name === "string" ? item.name : "")).trim();
-
+        if (!nameTh) continue;
         if (activeAreaNames.size > 0 && !activeAreaNames.has(nameTh)) continue;
 
-        const imageUrl = item.image_url || areaImageMap.get(nameTh) || null;
+        const key = nameTh.toLowerCase();
+        const existing = dedupedByName.get(key);
+        if (existing) {
+          const existingNumericSlug = /-\d+$/.test(existing.slug || "");
+          const currentNumericSlug = /-\d+$/.test(item.slug || "");
+          if (!existingNumericSlug || currentNumericSlug) continue;
+        }
+
+        // Prioritize real active property cover image first; fallback to master image_url
+        const imageUrl = areaImageMap.get(nameTh) || item.image_url || null;
         const dict = LOCALE_DICTIONARY_FALLBACKS[nameTh] || {};
 
         const nameEn = (item.name_en || nameObj.en || dict.en || nameTh).trim();
         const nameCn = (item.name_cn || nameObj.cn || dict.cn || nameEn).trim();
         const nameRu = (item.name_ru || nameObj.ru || dict.ru || nameEn).trim();
 
-        result.push({
+        dedupedByName.set(key, {
           id: item.id,
           name: {
             th: nameTh,
@@ -507,9 +514,9 @@ export async function getPopularAreas(limit = 6): Promise<any[]> {
           count: areaCountMap.get(nameTh) || 0,
         });
       }
-      return result;
+      return Array.from(dedupedByName.values()).slice(0, limit);
     },
-    ["public-popular-areas-v3", String(limit)],
+    ["public-popular-areas-v4", String(limit)],
     { revalidate: 31536000, tags: ["popular-areas", "public-data"] }
   )();
 }
@@ -590,23 +597,28 @@ export async function getRelatedAreas(excludeId: string, limit = 50): Promise<an
 
       if (error || !data) return [];
 
-      const result = [];
+      const dedupedByName = new Map<string, any>();
       for (const item of data) {
-        if (result.length >= limit) break;
-
         const nameObj = (item.name as Record<string, string> | null) || {};
         const nameTh = (item.name_th || nameObj.th || (typeof item.name === "string" ? item.name : "")).trim();
+        if (!nameTh || !activeAreaNames.has(nameTh)) continue;
 
-        if (!activeAreaNames.has(nameTh)) continue;
+        const key = nameTh.toLowerCase();
+        const existing = dedupedByName.get(key);
+        if (existing) {
+          const existingNumericSlug = /-\d+$/.test(existing.slug || "");
+          const currentNumericSlug = /-\d+$/.test(item.slug || "");
+          if (!existingNumericSlug || currentNumericSlug) continue;
+        }
 
-        const imageUrl = item.image_url || areaImageMap.get(nameTh) || null;
+        const imageUrl = areaImageMap.get(nameTh) || item.image_url || null;
         const dict = LOCALE_DICTIONARY_FALLBACKS[nameTh] || {};
 
         const nameEn = (item.name_en || nameObj.en || dict.en || nameTh).trim();
         const nameCn = (item.name_cn || nameObj.cn || dict.cn || nameEn).trim();
         const nameRu = (item.name_ru || nameObj.ru || dict.ru || nameEn).trim();
 
-        result.push({
+        dedupedByName.set(key, {
           id: item.id,
           name: {
             th: nameTh,
@@ -620,9 +632,9 @@ export async function getRelatedAreas(excludeId: string, limit = 50): Promise<an
           count: areaCountMap.get(nameTh) || 0,
         });
       }
-      return result;
+      return Array.from(dedupedByName.values()).slice(0, limit);
     },
-    ["public-related-areas-v2", excludeId, String(limit)],
+    ["public-related-areas-v3", excludeId, String(limit)],
     { revalidate: 31536000, tags: ["popular-areas", "public-data"] }
   )();
 }
