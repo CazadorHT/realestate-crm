@@ -7,7 +7,7 @@ import {
   LEARNED_RULES_KEY,
   type LearningAggStore,
   type StoredLearnedRules,
-} from "@/app/api/extension/learning-feedback/route";
+} from "@/lib/extension-learning-types";
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

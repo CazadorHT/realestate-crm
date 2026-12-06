@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { redis } from "@/lib/redis";
 import { PROPERTY_TYPE_CONFIG } from "@/features/properties/labels";
 import { getTransitStationsAction } from "@/features/properties/actions/fetch-master-data";
-import { LEARNED_RULES_KEY, type StoredLearnedRules } from "@/app/api/extension/learning-feedback/route";
+import { LEARNED_RULES_KEY, type StoredLearnedRules } from "@/lib/extension-learning-types";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
