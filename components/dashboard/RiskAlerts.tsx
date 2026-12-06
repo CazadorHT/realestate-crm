@@ -91,14 +91,14 @@ export function RiskAlerts({ deals = [], role, view = "personal" }: RiskAlertsPr
                 <span className="text-sm font-medium truncate">
                   {deal.title}
                 </span>
-                <div className="flex justify-between items-center mt-1">
-                  <span className="text-xs text-muted-foreground">
+                <div className="flex items-start justify-between gap-2 mt-1.5">
+                  <span className="text-xs text-muted-foreground min-w-0 flex-1 leading-snug">
                     {isEn ? "Stage:" : "สถานะ:"} {getStageLabel(deal.stage)}
                     {isAdminView && (
-                      <span className="ml-1 text-slate-400 font-bold">• {isEn ? "Agent:" : "โดย:"} {deal.agentName || (isEn ? "Unassigned" : "ไม่ระบุ")}</span>
+                      <span className="ml-1 text-slate-400 font-bold break-all sm:break-normal">• {isEn ? "Agent:" : "โดย:"} {deal.agentName || (isEn ? "Unassigned" : "ไม่ระบุ")}</span>
                     )}
                   </span>
-                  <span className="text-xs font-bold text-red-600">
+                  <span className="text-xs font-bold text-red-600 whitespace-nowrap shrink-0">
                     {isEn ? `Stalled for ${deal.daysInStage} days` : `ค้าง ${deal.daysInStage} วัน`}
                   </span>
                 </div>

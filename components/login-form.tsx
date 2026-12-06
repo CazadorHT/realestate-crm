@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useForm, SubmitHandler } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -105,16 +105,6 @@ export function LoginForm({ defaultView = "login" }: LoginFormProps) {
     reset,
     getValues,
   } = form;
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const isDemoHost = window.location.hostname.startsWith("demo.") || window.location.search.includes("demo=true");
-      if (isDemoHost && view === "login") {
-        form.setValue("email", "demo@vccasset.com");
-        form.setValue("password", "Demo2026!");
-      }
-    }
-  }, [view, form]);
 
   const handleSetView = (newView: AuthView) => {
     const order: AuthView[] = ["forgot-password", "login", "signup"];
@@ -598,27 +588,6 @@ export function LoginForm({ defaultView = "login" }: LoginFormProps) {
                       </span>
                     )}
                   </Button>
-
-                  {isLogin && (
-                    <button
-                      type="button"
-                      disabled={isLoading}
-                      onClick={() => {
-                        form.setValue("email", "demo@vccasset.com");
-                        form.setValue("password", "Demo2026!");
-                        toast.success("Logging in to Sandbox Demo...");
-                        onFormSubmit({
-                          email: "demo@vccasset.com",
-                          password: "Demo2026!",
-                          rememberMe: true,
-                        });
-                      }}
-                      className="w-full mt-3 py-2.5 px-3 rounded-xl border border-dashed border-blue-300 hover:border-blue-500 bg-blue-50/70 hover:bg-blue-100 text-blue-700 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs disabled:opacity-50"
-                    >
-                      <span>🧪</span>
-                      <span>One-Click Sandbox Demo Login (demo@vccasset.com)</span>
-                    </button>
-                  )}
                 </div>
 
                 {/* Social Login Options - Hidden in Forgot View */}

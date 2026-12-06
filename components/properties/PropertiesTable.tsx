@@ -35,6 +35,10 @@ import {
   Sparkles,
   TrendingDown,
   Timer,
+  BedDouble,
+  Bath,
+  Maximize2,
+  Filter,
 } from "lucide-react";
 import {
   Tooltip,
@@ -649,7 +653,6 @@ export function PropertiesTable({
                 <TableHead className="w-[90px] px-2 text-[11px]">
                   <SortableHead label={isEn ? "Type" : "ชนิด"} sortKey="property_type" />
                 </TableHead>
-                <TableHead className="w-[140px] px-2 text-[11px]">{isEn ? "Location" : "ทำเล"}</TableHead>
                 <TableHead className="w-[111px] px-2 text-[11px]">
                   <SortableHead label={isEn ? "Price" : "ราคา"} sortKey="price" />
                 </TableHead>
@@ -660,11 +663,11 @@ export function PropertiesTable({
                 <TableHead className="w-[150px] px-2 text-[11px]">
                   {isEn ? "Agent" : "ดูแล"}
                 </TableHead>
-                <TableHead className="w-[90px] px-2 text-[11px]">
+                <TableHead className="w-[126px] min-w-[126px] px-2 text-[11px]">
                   <SortableHead label={isEn ? "Status" : "สถานะ"} sortKey="status" />
                 </TableHead>
-                <TableHead className="w-[90px] px-2 text-[11px]">Social</TableHead>
-                <TableHead className="w-[80px] px-2 text-right pr-4 text-[11px]">
+                <TableHead className="w-[100px] min-w-[100px] px-3 text-center text-[11px]">Social</TableHead>
+                <TableHead className="w-[148px] min-w-[148px] pl-3 pr-4 text-right text-[11px]">
                   {isEn ? "Actions" : "จัดการ"}
                 </TableHead>
               </TableRow>
@@ -792,73 +795,203 @@ export function PropertiesTable({
                         )}
                       </div>
                       <div className="flex flex-col gap-1 min-w-0 ">
-                        <div
-                          onClick={() => {
-                            setNavigatingId(property.id);
-                            router.push(`/protected/properties/${property.id}`);
-                          }}
-                          className="block font-semibold text-slate-900 hover:text-blue-600 transition-colors text-sm leading-snug cursor-pointer relative"
-                        >
-                          {navigatingId === property.id && (
-                            <Loader2 className="h-4 w-4 animate-spin text-blue-600 absolute -left-6 top-1/2 -translate-y-1/2" />
-                          )}
-                          <span className="line-clamp-1 overflow-hidden w-[310px] text-slate-900 font-semibold" title={property.title || (isEn ? "Untitled" : "ไม่ระบุชื่อ")}>
-                            {property.title || (isEn ? "Untitled" : "ไม่ระบุชื่อ")}
-                          </span>
-                        </div>
-                        {property.project_name || property.project_name_en ? (() => {
-                          const { cleanTh, cleanEn, hasEnglishLine } = parseBilingualProjectName(
-                            property.project_name,
-                            property.project_name_en
+                        {(() => {
+                          const hasProject = Boolean(property.project_name || property.project_name_en);
+                          const { cleanTh, cleanEn } = hasProject
+                            ? parseBilingualProjectName(property.project_name, property.project_name_en)
+                            : { cleanTh: "", cleanEn: "" };
+                          // Always prioritize EN project name as primary, TH as secondary
+                          const primaryProjectName =
+                            cleanEn || property.project_name_en || cleanTh || property.project_name || "";
+                          const secondaryProjectName =
+                            cleanTh && primaryProjectName && cleanTh.toLowerCase() !== primaryProjectName.toLowerCase()
+                              ? cleanTh
+                              : null;
+
+                          return hasProject ? (
+                            <>
+                              <div className="flex items-center gap-1 max-w-[310px] min-w-0">
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <div
+                                      onClick={() => {
+                                        setNavigatingId(property.id);
+                                        router.push(`/protected/properties/${property.id}`);
+                                      }}
+                                      className="flex items-center gap-1.5 text-sm leading-snug min-w-0 overflow-hidden cursor-pointer relative group/proj"
+                                    >
+                                      {navigatingId === property.id && (
+                                        <Loader2 className="h-4 w-4 animate-spin text-blue-600 absolute -left-6 top-1/2 -translate-y-1/2" />
+                                      )}
+                                      <Building2 className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                                      <span className="truncate">
+                                        <span className="font-bold text-slate-900 group-hover/proj:text-blue-600 transition-colors">
+                                          {primaryProjectName}
+                                        </span>
+                                        {secondaryProjectName && (
+                                          <span className="font-normal text-[11.5px] text-slate-400 ml-1.5">
+                                            ({secondaryProjectName})
+                                          </span>
+                                        )}
+                                      </span>
+                                    </div>
+                                  </TooltipTrigger>
+                                  <TooltipContent
+                                    side="top"
+                                    className="bg-slate-900 text-white border-slate-800 px-3 py-1.5 text-xs rounded-lg shadow-xl max-w-sm pointer-events-none"
+                                  >
+                                    <div className="flex flex-col gap-0.5 text-left">
+                                      <span className="font-semibold text-white">{primaryProjectName}</span>
+                                      {secondaryProjectName && (
+                                        <span className="text-[11px] text-slate-300 font-normal">
+                                          {secondaryProjectName}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </TooltipContent>
+                                </Tooltip>
+                                {property.project_id && (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          const params = new URLSearchParams(searchParams.toString());
+                                          params.set("projectId", property.project_id!);
+                                          params.set("q", primaryProjectName);
+                                          params.delete("page");
+                                          router.push(`/protected/properties?${params.toString()}#table`, { scroll: false });
+                                        }}
+                                        className="h-5 w-5 rounded-md flex items-center justify-center text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 transition-colors shrink-0 cursor-pointer"
+                                        aria-label={isEn ? `Filter by ${primaryProjectName}` : `กรองเฉพาะโครงการ ${primaryProjectName}`}
+                                      >
+                                        <Filter className="h-3 w-3" />
+                                      </button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top" className="bg-slate-900 text-white border-slate-800 px-2.5 py-1 text-[11px]">
+                                      {isEn ? "Show all units in this project" : "ดูห้องทั้งหมดในโครงการนี้"}
+                                    </TooltipContent>
+                                  </Tooltip>
+                                )}
+                              </div>
+                              <div
+                                onClick={() => {
+                                  setNavigatingId(property.id);
+                                  router.push(`/protected/properties/${property.id}`);
+                                }}
+                                className="text-[11.5px] text-slate-500 hover:text-blue-600 transition-colors line-clamp-1 max-w-[310px] cursor-pointer leading-tight"
+                                title={property.title || (isEn ? "Untitled" : "ไม่ระบุชื่อ")}
+                              >
+                                {property.title || (isEn ? "Untitled" : "ไม่ระบุชื่อ")}
+                              </div>
+                            </>
+                          ) : (
+                            <div
+                              onClick={() => {
+                                setNavigatingId(property.id);
+                                router.push(`/protected/properties/${property.id}`);
+                              }}
+                              className="block font-semibold text-slate-900 hover:text-blue-600 transition-colors text-sm leading-snug cursor-pointer relative"
+                            >
+                              {navigatingId === property.id && (
+                                <Loader2 className="h-4 w-4 animate-spin text-blue-600 absolute -left-6 top-1/2 -translate-y-1/2" />
+                              )}
+                              <span
+                                className="line-clamp-1 overflow-hidden w-[310px] text-slate-900 font-semibold"
+                                title={property.title || (isEn ? "Untitled" : "ไม่ระบุชื่อ")}
+                              >
+                                {property.title || (isEn ? "Untitled" : "ไม่ระบุชื่อ")}
+                              </span>
+                            </div>
                           );
-                          const primaryName = isEn
-                            ? (cleanEn || cleanTh || property.project_name || property.project_name_en)
-                            : (cleanTh || property.project_name || cleanEn);
-                          const secondaryName = isEn
-                            ? (cleanEn && cleanTh && cleanTh.toLowerCase() !== cleanEn.toLowerCase() ? cleanTh : null)
-                            : (hasEnglishLine && cleanEn ? cleanEn : null);
+                        })()}
+
+                        {/* Compact Location + Specs Row: Location • Bedrooms • Bathrooms • Area • Seats */}
+                        {(() => {
+                          const areaLabel = getDistrictName(
+                            property.popular_area || property.subdistrict || property.district || "",
+                            isEn ? "en" : "th",
+                          );
+                          const hasBeds = property.bedrooms != null && property.bedrooms > 0;
+                          const hasBaths = property.bathrooms != null && property.bathrooms > 0;
+                          const hasSqm = property.size_sqm != null && property.size_sqm > 0;
+                          const hasSqwah = !hasSqm && property.land_size_sqwah != null && property.land_size_sqwah > 0;
+                          const hasOfficeCap = property.office_capacity != null && property.office_capacity > 0;
+                          const hasSpecs = hasBeds || hasBaths || hasSqm || hasSqwah || hasOfficeCap;
+
+                          if (!areaLabel && !hasSpecs) {
+                            return (
+                              <span className="text-[11px] text-slate-400 line-clamp-1 leading-tight">
+                                {getProvinceName(property.province || "", isEn ? "en" : "th") || property.description || "-"}
+                              </span>
+                            );
+                          }
 
                           return (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <div
-                                  className="flex items-center gap-1 text-[11.5px] font-bold text-indigo-600 line-clamp-1 leading-tight max-w-[310px] overflow-hidden w-fit cursor-default"
+                            <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-slate-600 font-medium leading-tight max-w-[330px]">
+                              {areaLabel && (
+                                <span
+                                  className="inline-flex items-center gap-1 text-slate-500 max-w-[130px]"
+                                  title={areaLabel}
                                 >
-                                  <Building2 className="h-3 w-3 shrink-0 text-indigo-500" />
-                                  <span className="truncate">
-                                    <span>{primaryName}</span>
-                                    {secondaryName && (
-                                      <span className="font-normal text-slate-400 ml-1">
-                                        ({secondaryName})
-                                      </span>
-                                    )}
+                                  <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
+                                  <span className="truncate">{areaLabel}</span>
+                                </span>
+                              )}
+                              {hasBeds && (
+                                <span
+                                  className="inline-flex items-center gap-1"
+                                  title={isEn ? `${property.bedrooms} Bedrooms` : `${property.bedrooms} ห้องนอน`}
+                                >
+                                  <BedDouble className="h-3 w-3 text-slate-400 shrink-0" />
+                                  <span>{property.bedrooms}</span>
+                                </span>
+                              )}
+                              {hasBaths && (
+                                <span
+                                  className="inline-flex items-center gap-1"
+                                  title={isEn ? `${property.bathrooms} Bathrooms` : `${property.bathrooms} ห้องน้ำ`}
+                                >
+                                  <Bath className="h-3 w-3 text-slate-400 shrink-0" />
+                                  <span>{property.bathrooms}</span>
+                                </span>
+                              )}
+                              {hasSqm && (
+                                <span
+                                  className="inline-flex items-center gap-1"
+                                  title={isEn ? `${property.size_sqm} sqm` : `พื้นที่ ${property.size_sqm} ตร.ม.`}
+                                >
+                                  <Maximize2 className="h-3 w-3 text-slate-400 shrink-0" />
+                                  <span>
+                                    {Number(property.size_sqm).toLocaleString()}{" "}
+                                    {isEn ? "sqm" : "ตร.ม."}
                                   </span>
-                                </div>
-                              </TooltipTrigger>
-                              <TooltipContent
-                                side="top"
-                                className="bg-slate-900 text-white border-slate-800 px-3 py-1.5 text-xs rounded-lg shadow-xl max-w-sm pointer-events-none"
-                              >
-                                <div className="flex flex-col gap-0.5 text-left">
-                                  <span className="font-semibold text-white">{primaryName}</span>
-                                  {secondaryName && (
-                                    <span className="text-[11px] text-slate-300 font-normal">
-                                      {secondaryName}
-                                    </span>
-                                  )}
-                                </div>
-                              </TooltipContent>
-                            </Tooltip>
+                                </span>
+                              )}
+                              {hasSqwah && (
+                                <span
+                                  className="inline-flex items-center gap-1"
+                                  title={isEn ? `${property.land_size_sqwah} sq.wah` : `ที่ดิน ${property.land_size_sqwah} ตร.ว.`}
+                                >
+                                  <Maximize2 className="h-3 w-3 text-slate-400 shrink-0" />
+                                  <span>
+                                    {Number(property.land_size_sqwah).toLocaleString()}{" "}
+                                    {isEn ? "sq.wah" : "ตร.ว."}
+                                  </span>
+                                </span>
+                              )}
+                              {hasOfficeCap && (
+                                <span className="inline-flex items-center gap-1 text-blue-600 font-semibold">
+                                  <Users className="h-3 w-3 shrink-0" />
+                                  <span>
+                                    {property.office_capacity} {isEn ? "seats" : "ที่นั่ง"}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
                           );
-                        })() : null}
-                        <span className="text-[11px] text-slate-500 line-clamp-1 opacity-90 leading-tight">
-                          {[
-                            getDistrictName(property.popular_area || "", isEn ? "en" : "th"),
-                            getProvinceName(property.province || "", isEn ? "en" : "th"),
-                          ]
-                            .filter(Boolean)
-                            .join(" • ") || property.description || "-"}
-                        </span>
+                        })()}
                         <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                           <span className="text-[11px] text-slate-400 flex items-center gap-1 bg-slate-50 px-1 py-0.5 rounded border border-slate-100 shrink-0">
                             <Clock className="h-2.5 w-2.5" />
@@ -886,43 +1019,22 @@ export function PropertiesTable({
                   <TableCell className="px-2">
                     <div className="flex flex-col items-start gap-1">
                       <PropertyTypeBadge type={property.property_type} className="py-1 text-[11px] px-3" />
-                      <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 shrink-0">
+                      <span
+                        className={cn(
+                          "text-[11px] font-semibold px-2 py-0.5 rounded-md border shrink-0",
+                          property.listing_type === "RENT"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : property.listing_type === "SALE"
+                              ? "bg-orange-50 text-orange-700 border-orange-200"
+                              : "bg-purple-50 text-purple-700 border-purple-200",
+                        )}
+                      >
                         {property.listing_type === "SALE"
                           ? (isEn ? "Sale" : "ขาย")
                           : property.listing_type === "RENT"
                             ? (isEn ? "Rent" : "เช่า")
                             : (isEn ? "Sale/Rent" : "ขาย/เช่า")}
                       </span>
-                    </div>
-                  </TableCell>
-
-                  {/* LOCATION & ASSET INFO */}
-                  <TableCell className="px-2">
-                    <div className="flex flex-col gap-0.5">
-                      <div className="font-medium text-[11px] text-slate-700 line-clamp-1">
-                        {getDistrictName(
-                          property.popular_area || property.subdistrict || property.district || "",
-                          isEn ? "en" : "th"
-                        ) || "-"}
-                      </div>
-                      <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                        {property.size_sqm ? (
-                          <span className="shrink-0">{property.size_sqm} m²</span>
-                        ) : null}
-                        {property.land_size_sqwah ? (
-                          <span className="shrink-0">{property.land_size_sqwah} w²</span>
-                        ) : null}
-                      </div>
-                      <div className="text-[11px] text-slate-400 flex gap-1.5">
-                        {property.bedrooms ? <span>{property.bedrooms}{isEn ? " bd" : "น."}</span> : null}
-                        {property.bathrooms ? <span>{property.bathrooms}{isEn ? " ba" : "น้ำ"}</span> : null}
-                        {property.office_capacity ? (
-                          <span className="flex items-center gap-0.5 text-blue-600 font-bold">
-                            <Users className="h-2.5 w-2.5" />
-                            {property.office_capacity}{isEn ? " seats" : "ที่นั่ง"}
-                          </span>
-                        ) : null}
-                      </div>
                     </div>
                   </TableCell>
 
@@ -1091,21 +1203,23 @@ export function PropertiesTable({
                   </TableCell>
 
                   {/* SOCIAL */}
-                  <TableCell className="px-2">
-                    <SocialStatusBadges
-                      propertyId={property.id}
-                      propertyTitle={property.title}
-                      facebookAt={property.posted_to_facebook_at}
-                      instagramAt={property.posted_to_instagram_at}
-                      lineAt={property.posted_to_line_at}
-                      tiktokAt={property.posted_to_tiktok_at}
-                    />
+                  <TableCell className="px-3">
+                    <div className="flex justify-center">
+                      <SocialStatusBadges
+                        propertyId={property.id}
+                        propertyTitle={property.title}
+                        facebookAt={property.posted_to_facebook_at}
+                        instagramAt={property.posted_to_instagram_at}
+                        lineAt={property.posted_to_line_at}
+                        tiktokAt={property.posted_to_tiktok_at}
+                      />
+                    </div>
                   </TableCell>
 
                   {/* ACTIONS */}
-                  <TableCell className="text-right px-2 pr-4">
+                  <TableCell className="text-right pl-3 pr-4">
                     <TooltipProvider delayDuration={200}>
-                      <div className="flex justify-end items-center gap-0.5">
+                      <div className="flex justify-end items-center gap-1">
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button 
@@ -1313,22 +1427,88 @@ export function PropertiesTable({
                 {/* Property Details */}
                 <div className="p-3 min-[400px]:p-4 space-y-2.5 min-[400px]:space-y-3">
                   <div className="space-y-1">
-                    <div className="flex justify-between items-start gap-2 min-w-0">
-                      <div
-                        onClick={() => {
-                          setNavigatingId(`card-${property.id}`);
-                          router.push(`/protected/properties/${property.id}`);
-                        }}
-                        className="font-bold text-slate-900 text-sm min-[400px]:text-base leading-snug line-clamp-1 hover:text-blue-600 transition-colors cursor-pointer"
-                      >
-                        {property.title || (isEn ? "Untitled" : "ไม่ระบุชื่อ")}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 text-[10px] min-[400px]:text-xs text-slate-500">
-                      <MapPin className="h-3 w-3 min-[400px]:h-3.5 min-[400px]:w-3.5 shrink-0 text-slate-400" />
-                      <span className="truncate">
-                        {property.popular_area || "-"}
+                    {(() => {
+                      const hasProject = Boolean(property.project_name || property.project_name_en);
+                      const { cleanTh, cleanEn } = hasProject
+                        ? parseBilingualProjectName(property.project_name, property.project_name_en)
+                        : { cleanTh: "", cleanEn: "" };
+                      const primaryProjectName =
+                        cleanEn || property.project_name_en || cleanTh || property.project_name || "";
+                      const secondaryProjectName =
+                        cleanTh && primaryProjectName && cleanTh.toLowerCase() !== primaryProjectName.toLowerCase()
+                          ? cleanTh
+                          : null;
+
+                      return hasProject ? (
+                        <>
+                          <div
+                            onClick={() => {
+                              setNavigatingId(`card-${property.id}`);
+                              router.push(`/protected/properties/${property.id}`);
+                            }}
+                            className="flex items-center gap-1.5 text-sm min-[400px]:text-base leading-snug cursor-pointer"
+                          >
+                            <Building2 className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                            <span className="truncate">
+                              <span className="font-bold text-slate-900 hover:text-blue-600 transition-colors">
+                                {primaryProjectName}
+                              </span>
+                              {secondaryProjectName && (
+                                <span className="font-normal text-xs text-slate-400 ml-1">
+                                  ({secondaryProjectName})
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                          <div
+                            onClick={() => {
+                              setNavigatingId(`card-${property.id}`);
+                              router.push(`/protected/properties/${property.id}`);
+                            }}
+                            className="text-xs text-slate-500 line-clamp-1 hover:text-blue-600 transition-colors cursor-pointer"
+                          >
+                            {property.title || (isEn ? "Untitled" : "ไม่ระบุชื่อ")}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="flex justify-between items-start gap-2 min-w-0">
+                          <div
+                            onClick={() => {
+                              setNavigatingId(`card-${property.id}`);
+                              router.push(`/protected/properties/${property.id}`);
+                            }}
+                            className="font-bold text-slate-900 text-sm min-[400px]:text-base leading-snug line-clamp-1 hover:text-blue-600 transition-colors cursor-pointer"
+                          >
+                            {property.title || (isEn ? "Untitled" : "ไม่ระบุชื่อ")}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                    <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-[10px] min-[400px]:text-xs text-slate-500">
+                      <span className="inline-flex items-center gap-1 min-w-0">
+                        <MapPin className="h-3 w-3 min-[400px]:h-3.5 min-[400px]:w-3.5 shrink-0 text-slate-400" />
+                        <span className="truncate">
+                          {property.popular_area || "-"}
+                        </span>
                       </span>
+                      {property.bedrooms != null && property.bedrooms > 0 && (
+                        <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                          <BedDouble className="h-3 w-3 text-slate-400 shrink-0" />
+                          {property.bedrooms}
+                        </span>
+                      )}
+                      {property.bathrooms != null && property.bathrooms > 0 && (
+                        <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                          <Bath className="h-3 w-3 text-slate-400 shrink-0" />
+                          {property.bathrooms}
+                        </span>
+                      )}
+                      {property.size_sqm != null && property.size_sqm > 0 && (
+                        <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                          <Maximize2 className="h-3 w-3 text-slate-400 shrink-0" />
+                          {Number(property.size_sqm).toLocaleString()} {isEn ? "sqm" : "ตร.ม."}
+                        </span>
+                      )}
                     </div>
                   </div>
 

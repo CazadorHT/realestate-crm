@@ -69,16 +69,39 @@ export async function getActiveToken(options?: MetaAccountTargetOptions): Promis
 export async function getMetaUserProfile(
   psid: string,
   platform: MetaPlatform,
+  targetOptions?: MetaAccountTargetOptions,
 ): Promise<MetaUserProfile | null> {
-  const token = await getActiveToken();
+  const token = await getActiveToken(targetOptions);
   if (!token) return null;
 
   try {
-    // Messenger uses different fields than Instagram but basic name is common
-    const url = `${metaConfig.graphApiUrl}/${psid}?fields=name,first_name,last_name,profile_pic&access_token=${token}`;
+    // Instagram IGSID does not support first_name/last_name; it uses name, username, profile_pic
+    const fields =
+      platform === "INSTAGRAM"
+        ? "name,username,profile_pic"
+        : "name,first_name,last_name,profile_pic";
+    const url = `${metaConfig.graphApiUrl}/${psid}?fields=${fields}&access_token=${token}`;
     const response = await fetch(url);
-    if (!response.ok) return null;
-    return await response.json();
+    if (response.ok) {
+      return await response.json();
+    }
+
+    const errText = await response.text().catch(() => "");
+    console.warn(
+      `[getMetaUserProfile] ${platform} profile fetch failed (${response.status}):`,
+      errText,
+    );
+
+    // Fallback for Instagram: retry with minimal fields (name,username) in case profile_pic is restricted
+    if (platform === "INSTAGRAM") {
+      const fallbackUrl = `${metaConfig.graphApiUrl}/${psid}?fields=name,username&access_token=${token}`;
+      const fallbackRes = await fetch(fallbackUrl);
+      if (fallbackRes.ok) {
+        return await fallbackRes.json();
+      }
+    }
+
+    return null;
   } catch (err) {
     console.error(`Error fetching Meta profile for ${platform}:`, err);
     return null;

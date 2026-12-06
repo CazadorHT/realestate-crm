@@ -1312,14 +1312,7 @@ export function PropertyForm({
       {/* Step Rendering & History Tabs - Elite Segmented Control */}
       {mode === "edit" ? (
         <Tabs defaultValue="info" className="w-full">
-          <div
-            className={cn(
-              isKeyboardOpen
-                ? "relative mt-2"
-                : "sticky top-[108px] sm:top-[150px]",
-              "z-40 py-4 bg-white/80 backdrop-blur-md -mx-4 px-4 sm:mx-0 sm:px-0",
-            )}
-          >
+          <div className="relative py-2 mb-2">
             <TabsList className="grid w-full grid-cols-2 max-w-[440px] mx-auto h-12 rounded-full bg-slate-200/50 p-1 border border-slate-200/60 shadow-inner">
               <TabsTrigger
                 value="info"
@@ -1353,6 +1346,7 @@ export function PropertyForm({
                 mode={mode}
                 handleNext={handleNext}
                 form={form}
+                isKeyboardOpen={isKeyboardOpen}
               />
 
               <Form {...form}>
@@ -1440,6 +1434,7 @@ export function PropertyForm({
             mode={mode}
             handleNext={handleNext}
             form={form}
+            isKeyboardOpen={isKeyboardOpen}
           />
           {depositLeadBanner && currentStep === 1 && (
             <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-2xl bg-linear-to-r from-emerald-50 via-teal-50 to-blue-50 border border-emerald-200/80 shadow-sm text-emerald-900 animate-in fade-in slide-in-from-top-2">

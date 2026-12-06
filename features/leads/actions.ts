@@ -1434,105 +1434,218 @@ export async function cleanupDuplicateLeadsAction() {
   assertAdminOrManager(role);
 
   const { decrypt } = await import("@/lib/crypto");
-  const PLACEHOLDER_NAMES = ["Facebook User", "FB User", "IG User", "Line User", "Unknown", "LINE User", "FB Lead Ad User"];
+  const PLACEHOLDER_NAMES = new Set([
+    "facebook user",
+    "fb user",
+    "fb lead ad user",
+    "facebook contact",
+    "ig user",
+    "ig contact",
+    "instagram contact",
+    "instagram user",
+    "line user",
+    "line contact",
+    "unknown",
+  ]);
 
   // 1. Fetch all identities with role = 'LEAD' and their associated crm_leads_v3 records
   const { data: identities, error } = await supabase
     .from("identities_v3")
-    .select("id, display_name, social_links, created_at, crm_leads_v3(id, created_at)")
+    .select(
+      "id, display_name, social_links, avatar_url, phone, email, created_at, crm_leads_v3!crm_leads_v3_identity_id_fkey(id, created_at)",
+    )
     .eq("role", "LEAD");
 
   if (error || !identities) {
     return { success: false, message: error?.message || "ไม่สามารถดึงข้อมูลลีดได้" };
   }
 
-  // 2. Group identities by decrypted display name
-  const nameGroups = new Map<string, typeof identities>();
+  // 2. Group duplicate identities using Union-Find across social ID hashes & non-placeholder display names
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    let curr = id;
+    while (parent.get(curr) !== curr) {
+      curr = parent.get(curr)!;
+    }
+    let node = id;
+    while (parent.get(node) !== curr) {
+      const next = parent.get(node)!;
+      parent.set(node, curr);
+      node = next;
+    }
+    return curr;
+  };
+  const union = (a: string, b: string) => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent.set(rootB, rootA);
+  };
 
   for (const identity of identities) {
-    const rawName = identity.display_name;
-    const decName = (decrypt(rawName) || rawName || "").trim();
-    if (!decName || PLACEHOLDER_NAMES.includes(decName)) continue;
+    parent.set(identity.id, identity.id);
+  }
 
-    const normalizedKey = decName.toLowerCase();
-    const existingGroup = nameGroups.get(normalizedKey) || [];
-    existingGroup.push(identity);
-    nameGroups.set(normalizedKey, existingGroup);
+  const keyToIdentityId = new Map<string, string>();
+  const linkByKey = (key: string, identityId: string) => {
+    const existing = keyToIdentityId.get(key);
+    if (existing) {
+      union(existing, identityId);
+    } else {
+      keyToIdentityId.set(key, identityId);
+    }
+  };
+
+  for (const identity of identities) {
+    const social = (identity.social_links as Record<string, any>) || {};
+    if (social.facebook_psid_hash) linkByKey(`fb:${social.facebook_psid_hash}`, identity.id);
+    if (social.instagram_sid_hash) linkByKey(`ig:${social.instagram_sid_hash}`, identity.id);
+    if (social.line_id_hash) linkByKey(`line:${social.line_id_hash}`, identity.id);
+
+    const rawName = identity.display_name;
+    const decName = (decrypt(rawName) || rawName || "").replace(/^@/, "").trim().toLowerCase();
+    if (decName && !PLACEHOLDER_NAMES.has(decName)) {
+      linkByKey(`name:${decName}`, identity.id);
+    }
+  }
+
+  const groups = new Map<string, typeof identities>();
+  for (const identity of identities) {
+    const root = find(identity.id);
+    const list = groups.get(root) || [];
+    list.push(identity);
+    groups.set(root, list);
   }
 
   let mergedCount = 0;
 
-  // 3. For groups with duplicates, merge them into the earliest identity
-  for (const group of Array.from(nameGroups.values())) {
-    if (group.length <= 1) continue;
+  // 3. For groups with duplicate identities OR multiple leads on the same identity, merge into the earliest primary record
+  for (const group of Array.from(groups.values())) {
+    const getLeads = (idObj: any): Array<{ id: string; created_at?: string | null }> => {
+      if (!idObj?.crm_leads_v3) return [];
+      return Array.isArray(idObj.crm_leads_v3) ? idObj.crm_leads_v3 : [idObj.crm_leads_v3];
+    };
 
     // Sort by created_at ascending (earliest first)
-    group.sort((a: any, b: any) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    group.sort(
+      (a: any, b: any) =>
+        new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime(),
+    );
 
-    const primaryIdentity = group[0];
-    const primaryLead = (Array.isArray(primaryIdentity.crm_leads_v3) ? primaryIdentity.crm_leads_v3[0] : primaryIdentity.crm_leads_v3) as { id: string } | undefined;
-    if (!primaryLead || !primaryLead.id) continue;
+    const primaryIdentity = group.find((item) => getLeads(item).length > 0) || group[0];
+    const primaryLeads = getLeads(primaryIdentity).sort(
+      (a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime(),
+    );
+    const primaryLead = primaryLeads[0];
+    if (!primaryLead?.id) continue;
 
-    const duplicateIdentities = group.slice(1);
+    // Also merge any extra leads attached to the same primaryIdentity
+    for (const extraLead of primaryLeads.slice(1)) {
+      if (!extraLead?.id || extraLead.id === primaryLead.id) continue;
+      await (supabase as any)
+        .from("crm_deals_v3")
+        .update({ lead_id: primaryLead.id })
+        .eq("lead_id", extraLead.id);
+      await (supabase as any)
+        .from("property_search_sessions")
+        .update({ lead_id: primaryLead.id })
+        .eq("lead_id", extraLead.id);
+      const { error: delExtraErr } = await supabase
+        .from("crm_leads_v3")
+        .delete()
+        .eq("id", extraLead.id);
+      if (!delExtraErr) mergedCount++;
+    }
 
-    let combinedSocialLinks = { ...(primaryIdentity.social_links as Record<string, any> || {}) };
+    if (group.length <= 1) continue;
+
+    const duplicateIdentities = group.filter((item) => item.id !== primaryIdentity.id);
+
+    let combinedSocialLinks: Record<string, any> = {
+      ...((primaryIdentity.social_links as Record<string, any>) || {}),
+    };
+    let bestAvatarUrl = primaryIdentity.avatar_url;
+    let bestPhone = primaryIdentity.phone;
+    let bestEmail = primaryIdentity.email;
 
     for (const dupIdentity of duplicateIdentities) {
-      const dupLead = (Array.isArray(dupIdentity.crm_leads_v3) ? dupIdentity.crm_leads_v3[0] : dupIdentity.crm_leads_v3) as { id: string } | undefined;
+      const dupLeads = getLeads(dupIdentity);
       const dupSocial = (dupIdentity.social_links as Record<string, any>) || {};
 
-      // Merge social links
+      // Merge social links & profile fields (preferring primary when already set)
       combinedSocialLinks = { ...dupSocial, ...combinedSocialLinks };
+      if (!bestAvatarUrl && dupIdentity.avatar_url) bestAvatarUrl = dupIdentity.avatar_url;
+      if (!bestPhone && dupIdentity.phone) bestPhone = dupIdentity.phone;
+      if (!bestEmail && dupIdentity.email) bestEmail = dupIdentity.email;
 
-      if (dupLead) {
-        // Re-assign omni-channel messages to primary lead
-        await supabase
-          .from("omni_messages_v3")
+      // Re-assign all chat messages first; abort deleting this duplicate if message transfer fails
+      const { error: msgMoveErr } = await (supabase as any)
+        .from("communications_hub_v3")
+        .update({ identity_id: primaryIdentity.id })
+        .eq("identity_id", dupIdentity.id);
+      if (msgMoveErr) {
+        console.error(
+          `[cleanupDuplicateLeadsAction] Failed to move messages from ${dupIdentity.id} to ${primaryIdentity.id}:`,
+          msgMoveErr,
+        );
+        continue;
+      }
+
+      await (supabase as any)
+        .from("identity_sources_map")
+        .update({ master_identity_id: primaryIdentity.id })
+        .eq("master_identity_id", dupIdentity.id);
+
+      await (supabase as any)
+        .from("identity_match_logs")
+        .update({ matched_master_id: primaryIdentity.id })
+        .eq("matched_master_id", dupIdentity.id);
+
+      for (const dupLead of dupLeads) {
+        if (!dupLead?.id || dupLead.id === primaryLead.id) continue;
+
+        // Re-assign deals & search sessions to primary lead
+        await (supabase as any)
+          .from("crm_deals_v3")
           .update({ lead_id: primaryLead.id })
           .eq("lead_id", dupLead.id);
 
-        // Re-assign deals to primary lead
-        await supabase
-          .from("deals")
+        await (supabase as any)
+          .from("property_search_sessions")
           .update({ lead_id: primaryLead.id })
           .eq("lead_id", dupLead.id);
 
         // Delete duplicate lead record
-        await supabase
-          .from("crm_leads_v3")
-          .delete()
-          .eq("id", dupLead.id);
+        await supabase.from("crm_leads_v3").delete().eq("id", dupLead.id);
       }
 
-      // Delete duplicate identity secrets & identity
-      await supabase
-        .from("identity_secrets_v3")
-        .delete()
-        .eq("identity_id", dupIdentity.id);
-
-      await supabase
-        .from("identities_v3")
-        .delete()
-        .eq("id", dupIdentity.id);
+      // Delete duplicate identity (identity_secrets_v3 is cleaned up automatically via ON DELETE CASCADE)
+      await supabase.from("identities_v3").delete().eq("id", dupIdentity.id);
 
       mergedCount++;
     }
 
-    // Update primary identity with merged social links
+    // Update primary identity with merged social links & profile metadata
     await supabase
       .from("identities_v3")
-      .update({ social_links: combinedSocialLinks })
+      .update({
+        social_links: combinedSocialLinks,
+        avatar_url: bestAvatarUrl,
+        phone: bestPhone,
+        email: bestEmail,
+      })
       .eq("id", primaryIdentity.id);
   }
 
   const { revalidatePath } = await import("next/cache");
   revalidatePath("/protected/leads");
+  revalidatePath("/protected/inbox");
 
   return {
     success: true,
-    message: mergedCount > 0
-      ? `รวมลีดที่ซ้ำซ้อนเรียบร้อยแล้ว ${mergedCount} รายการ ✨`
-      : "ไม่พบลีดที่ซ้ำซ้อนในระบบเพิ่มเติม ✨",
+    message:
+      mergedCount > 0
+        ? `รวมลีดที่ซ้ำซ้อนเรียบร้อยแล้ว ${mergedCount} รายการ ✨`
+        : "ไม่พบลีดที่ซ้ำซ้อนในระบบเพิ่มเติม ✨",
   };
 }
 

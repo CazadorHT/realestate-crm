@@ -272,13 +272,19 @@ async function handleFollowEvent(event: LineEvent) {
     const lineIdHash = generateBlindIndex(userId);
     if (!lineIdHash) return;
 
-    const { data: identity } = await supabase
+    const { data: identityRows, error: identityLookupErr } = await supabase
       .from("identities_v3")
-      .select("id, crm_leads_v3(id)")
+      .select("id, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
       .eq("social_links->>line_id_hash", lineIdHash)
-      .maybeSingle();
+      .order("created_at", { ascending: true })
+      .limit(1);
+    if (identityLookupErr) {
+      console.error("[LINE Webhook] Error looking up identity in follow event:", identityLookupErr);
+    }
 
-    const lead = identity?.crm_leads_v3?.[0] as { id: string } | undefined;
+    const identity = identityRows?.[0];
+    const leads = identity?.crm_leads_v3;
+    const lead = (Array.isArray(leads) ? leads[0] : leads) as { id: string } | undefined;
 
     if (!lead) {
       const displayName = profile?.displayName || "LINE Contact";

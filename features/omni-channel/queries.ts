@@ -26,9 +26,6 @@ export async function getInboxConversationsQuery(): Promise<Conversation[]> {
       identity:identities_v3!crm_leads_v3_identity_id_fkey!inner (
         id,
         display_name,
-        line_id,
-        phone,
-        social_links,
         avatar_url,
         communications_hub_v3!inner (
           id,
@@ -54,8 +51,13 @@ export async function getInboxConversationsQuery(): Promise<Conversation[]> {
   }
 
   const { data, error } = await query
-    .order("created_at", { ascending: false })
-    .limit(50); // [OPTIMIZATION] Safeguard: Only load 50 active conversations initially for peak performance
+    .order("updated_at", { ascending: false, nullsFirst: false })
+    .order("created_at", {
+      referencedTable: "identity.communications_hub_v3",
+      ascending: false,
+    })
+    .limit(3, { referencedTable: "identity.communications_hub_v3" })
+    .limit(50); // [OPTIMIZATION] Load top 50 active conversations & at most 3 latest messages each to minimize Supabase egress
 
   if (error) {
     console.error("Error fetching inbox conversations:", error);
@@ -71,9 +73,6 @@ export async function getInboxConversationsQuery(): Promise<Conversation[]> {
     identity: {
       id: string;
       display_name: string | null;
-      line_id: string | null;
-      phone: string | null;
-      social_links: Json | null;
       avatar_url: string | null;
       communications_hub_v3: Array<{
         id: string;
@@ -90,56 +89,100 @@ export async function getInboxConversationsQuery(): Promise<Conversation[]> {
     } | null;
   }>;
 
-  return leadsData.map((lead): Conversation => {
-    const identity = lead.identity;
-    const rawDisplayName = identity?.display_name || "Unknown";
-    const rawNote = lead.ai_summary;
-    const utmData = (lead.utm_data as Record<string, unknown>) || {};
-    
-    // Filter out comments (only want direct messages / DMs)
-    const comms = (identity?.communications_hub_v3 || []).filter((m: any) => {
-      const payload = m.payload || {};
-      if (payload.field === "comments" || payload.type === "comment") return false;
-      if (payload.field === "feed" && payload.value?.item === "comment") return false;
-      if (typeof m.content === "string" && (m.content.startsWith("[FB Comment]:") || m.content.startsWith("[IG Comment]:"))) return false;
-      return true;
-    });
+  const conversations = leadsData
+    .map((lead): Conversation => {
+      const identity = lead.identity;
+      const rawDisplayName = identity?.display_name || "Unknown";
+      const rawNote = lead.ai_summary;
+      const utmData = (lead.utm_data as Record<string, unknown>) || {};
 
-    // Sort messages newest first
-    const sortedComms = [...comms].sort((a, b) => {
-      const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
-      const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
-      return timeB - timeA;
-    });
+      // Filter out comments (only want direct messages / DMs)
+      const comms = (identity?.communications_hub_v3 || []).filter((m: any) => {
+        const payload = m.payload || {};
+        if (payload.field === "comments" || payload.type === "comment") return false;
+        if (payload.field === "feed" && payload.value?.item === "comment") return false;
+        if (
+          typeof m.content === "string" &&
+          (m.content.startsWith("[FB Comment]:") || m.content.startsWith("[IG Comment]:"))
+        )
+          return false;
+        return true;
+      });
 
-    const omniMessages = sortedComms.map((m) => ({
-      id: m.id,
-      lead_id: lead.id,
-      tenant_id: lead.tenant_id,
-      content: m.content,
-      direction: m.direction === 0 ? "INCOMING" : "OUTGOING",
-      source: lead.source,
-      external_message_id: null,
-      is_read: m.is_read || false,
-      payload: (m.payload as any) || null,
-      created_at: m.created_at,
-      updated_at: m.created_at || new Date().toISOString(),
-    }));
+      // Sort messages newest first and keep only the single latest message for the sidebar list
+      const sortedComms = [...comms].sort((a, b) => {
+        const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+        return timeB - timeA;
+      });
 
-    return {
-      id: lead.id,
-      identity_id: identity?.id || "",
-      full_name: decrypt(rawDisplayName) || rawDisplayName,
-      avatar_url: identity?.avatar_url || null,
-      source: lead.source,
-      tenant_id: lead.tenant_id,
-      note: rawNote ? decrypt(rawNote) || rawNote : null,
-      communications_hub_v3: omniMessages,
-      preferences: (utmData.preferences as Record<string, unknown>) || {
-        category: utmData.category as any,
-      },
-      tenants: lead.tenants,
-    };
-  }).filter(conv => conv.communications_hub_v3.length > 0);
+      const latestMsg = sortedComms[0];
+      const latestPayload = (latestMsg?.payload as Record<string, any>) || null;
+      const compactPayload =
+        !identity?.avatar_url && (latestPayload?.profile?.pictureUrl || latestPayload?.pictureUrl)
+          ? {
+              ...(latestPayload?.profile?.pictureUrl
+                ? { profile: { pictureUrl: latestPayload.profile.pictureUrl } }
+                : {}),
+              ...(latestPayload?.pictureUrl ? { pictureUrl: latestPayload.pictureUrl } : {}),
+            }
+          : null;
+
+      const omniMessages = latestMsg
+        ? [
+            {
+              id: latestMsg.id,
+              lead_id: lead.id,
+              tenant_id: lead.tenant_id,
+              content: latestMsg.content,
+              direction: latestMsg.direction === 0 ? "INCOMING" : "OUTGOING",
+              source: lead.source,
+              external_message_id: null,
+              is_read: latestMsg.is_read || false,
+              payload: compactPayload,
+              created_at: latestMsg.created_at,
+              updated_at: latestMsg.created_at || new Date().toISOString(),
+            },
+          ]
+        : [];
+
+      return {
+        id: lead.id,
+        identity_id: identity?.id || "",
+        full_name: decrypt(rawDisplayName) || rawDisplayName,
+        avatar_url: identity?.avatar_url || null,
+        source: lead.source,
+        tenant_id: lead.tenant_id,
+        note: rawNote ? decrypt(rawNote) || rawNote : null,
+        communications_hub_v3: omniMessages,
+        preferences: (utmData.preferences as Record<string, unknown>) || {
+          category: utmData.category as any,
+        },
+        tenants: lead.tenants,
+      };
+    })
+    .filter((conv) => conv.communications_hub_v3.length > 0);
+
+  // Deduplicate by identity_id (in case multiple leads point to the same identity)
+  // and sort by latest message timestamp descending
+  const seenIdentityIds = new Set<string>();
+  const deduped = conversations.filter((conv) => {
+    if (!conv.identity_id) return true;
+    if (seenIdentityIds.has(conv.identity_id)) return false;
+    seenIdentityIds.add(conv.identity_id);
+    return true;
+  });
+
+  deduped.sort((a, b) => {
+    const timeA = a.communications_hub_v3[0]?.created_at
+      ? new Date(a.communications_hub_v3[0].created_at).getTime()
+      : 0;
+    const timeB = b.communications_hub_v3[0]?.created_at
+      ? new Date(b.communications_hub_v3[0].created_at).getTime()
+      : 0;
+    return timeB - timeA;
+  });
+
+  return deduped;
 }
     

@@ -5,6 +5,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
 import { logAudit } from "@/lib/audit";
 import { type MinimalAuditContext } from "@/lib/audit-utils";
+import { inngest } from "@/lib/inngest/client";
+import {
+  applyOwnerCheckAction,
+  buildOwnerCheckTelegramCard,
+  fetchDueOwnerCheckSummary,
+  fetchNextDueOwnerCheckItem,
+} from "@/lib/owner-availability-check";
 import { 
   formatPropertyDetail, 
   buildPropertyKeyboard, 
@@ -353,7 +360,77 @@ bot.command("broadcast", async (ctx) => {
   return ctx.reply(`✅ ส่งประกาศถึงเจ้าหน้าที่เรียบร้อยแล้ว (${successCount}/${staff?.length} ท่าน)`);
 });
 
-// 🖱️ Callback Query Handlers (Claim, Sold, Confirm)
+async function getSkippedOwnerCheckIds(userId: string): Promise<string[]> {
+  if (!redis) return [];
+  try {
+    const raw = await redis.get<string[] | string>(`tg:owner_check_skip:${userId}`);
+    if (Array.isArray(raw)) return raw.map(String);
+    if (typeof raw === "string") {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+async function addSkippedOwnerCheckId(userId: string, propertyId: string): Promise<string[]> {
+  const current = await getSkippedOwnerCheckIds(userId);
+  const next = Array.from(new Set([...current, propertyId])).slice(-50);
+  if (redis) {
+    try {
+      await redis.set(`tg:owner_check_skip:${userId}`, JSON.stringify(next), { ex: 12 * 60 * 60 });
+    } catch {
+      // Fail-open if Redis is unavailable
+    }
+  }
+  return next;
+}
+
+// 📋 Command: /checkrooms — On-demand Owner Availability Check Queue
+bot.command("checkrooms", async (ctx) => {
+  const profile = ctx.userProfile;
+  if (!profile) return;
+
+  try {
+    const summary = await fetchDueOwnerCheckSummary();
+    if (summary.totalDue === 0) {
+      return ctx.reply("✅ <b>ตอนนี้ไม่มีห้องถึงรอบเช็คครับ</b>\nทุกห้องยังอยู่ในรอบตรวจสอบ (เช่า 14 วัน / ขาย 30 วัน)", {
+        parse_mode: "HTML",
+      });
+    }
+
+    const breakdownParts: string[] = [];
+    if (summary.rentDue > 0) breakdownParts.push(`เช่า: ${summary.rentDue}`);
+    if (summary.saleAndRentDue > 0) breakdownParts.push(`ขาย+เช่า: ${summary.saleAndRentDue}`);
+    if (summary.saleOnlyDue > 0) breakdownParts.push(`ขาย: ${summary.saleOnlyDue}`);
+
+    const lines = [
+      `📋 <b>คิวเช็คห้องว่างกับเจ้าของ</b>`,
+      `มีทรัพย์ถึงรอบเช็คทั้งหมด <b>${summary.totalDue} ห้อง</b>`,
+      breakdownParts.length > 0 ? `• ${breakdownParts.join(" | ")}` : "",
+      summary.missingContactDue > 0
+        ? `⚠️ ขาดข้อมูลติดต่อเจ้าของ: ${summary.missingContactDue} ห้อง`
+        : "",
+      "",
+      `<i>กดปุ่มด้านล่างเพื่อดึงดูทีละห้อง พร้อมร่างข้อความก๊อปวางได้เลย</i>`,
+    ].filter((line) => line !== "");
+
+    return ctx.reply(lines.join("\n"), {
+      parse_mode: "HTML",
+      reply_markup: new InlineKeyboard().text(
+        `▶️ เริ่มเช็คทีละห้อง (${summary.totalDue} ห้อง)`,
+        "avail_start",
+      ),
+    });
+  } catch (err) {
+    console.error("[TG-BOT] /checkrooms error:", err);
+    return ctx.reply("❌ ดึงคิวเช็คห้องไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+  }
+});
+
+// 🖱️ Callback Query Handlers (Claim, Sold, Confirm, Owner Availability Check)
 bot.on("callback_query:data", async (ctx) => {
   const data = ctx.callbackQuery.data;
   const profile = ctx.userProfile;
@@ -368,6 +445,87 @@ bot.on("callback_query:data", async (ctx) => {
     supabase, 
     user: { id: profile.id } 
   };
+
+  // 🔔 Case: Owner Availability Check Queue (Start / Action / Skip)
+  if (
+    data === "avail_start" ||
+    data.startsWith("avail_ok:") ||
+    data.startsWith("avail_contacted:") ||
+    data.startsWith("avail_sale_only:") ||
+    data.startsWith("avail_archive:") ||
+    data.startsWith("avail_skip:")
+  ) {
+    let statusBanner: string | undefined;
+    let skippedIds = await getSkippedOwnerCheckIds(profile.id);
+
+    if (data !== "avail_start") {
+      const [prefix, propId] = data.split(":");
+      if (!propId) return ctx.answerCallbackQuery("❌ ไม่พบรหัสทรัพย์");
+
+      if (prefix === "avail_skip") {
+        skippedIds = await addSkippedOwnerCheckId(profile.id, propId);
+        statusBanner = "⏭ ข้ามห้องเมื่อกี้ไปก่อนแล้ว (12 ชม.)";
+      } else {
+        const actionMap: Record<string, "ok" | "contacted" | "sale_only" | "archive"> = {
+          avail_ok: "ok",
+          avail_contacted: "contacted",
+          avail_sale_only: "sale_only",
+          avail_archive: "archive",
+        };
+        const action = actionMap[prefix];
+        if (!action) return ctx.answerCallbackQuery("❌ คำสั่งไม่ถูกต้อง");
+
+        const result = await applyOwnerCheckAction(action, propId);
+        if (!result.ok) {
+          return ctx.answerCallbackQuery(result.summaryText || "❌ อัปเดตไม่สำเร็จ");
+        }
+        statusBanner = result.summaryText;
+
+        after(async () => {
+          const auditAction =
+            action === "archive"
+              ? "property.status.update"
+              : "property.update";
+          await logAudit(auditCtx, {
+            action: auditAction,
+            entity: "properties",
+            entityId: propId,
+            summary: `เจ้าหน้าที่ ${adminName} อัปเดตเช็คห้องว่าง (${action}): ${result.propertyTitle} ผ่าน Telegram`,
+          });
+
+          if (result.shouldPurgeCache) {
+            await inngest
+              .send({
+                name: "cache.purge.requested",
+                data: {
+                  paths: ["/", "/properties", `/properties/${result.slug}`],
+                  reason: `telegram_owner_check:${action}`,
+                },
+              })
+              .catch((err) => console.error("[TG-BOT] Cache purge event error:", err));
+          }
+        });
+      }
+    }
+
+    const { item, remainingCount } = await fetchNextDueOwnerCheckItem(skippedIds);
+    if (!item) {
+      const doneMsg = statusBanner
+        ? `${statusBanner}\n━━━━━━━━━━━━━━━━━━\n🎉 <b>เช็คครบทุกห้องในคิวแล้วครับ!</b>`
+        : `🎉 <b>เช็คครบทุกห้องในคิวแล้วครับ!</b>`;
+      await ctx.editMessageText(doneMsg, { parse_mode: "HTML" });
+      return ctx.answerCallbackQuery("เช็คครบคิวแล้วครับ 🎉");
+    }
+
+    const card = buildOwnerCheckTelegramCard(item, remainingCount, statusBanner);
+    await ctx.editMessageText(card.text, {
+      parse_mode: "HTML",
+      reply_markup: card.reply_markup,
+    });
+    return ctx.answerCallbackQuery(
+      data === "avail_start" ? `เริ่มเช็คห้อง (${remainingCount} ห้อง)` : "อัปเดตแล้ว → ห้องถัดไป",
+    );
+  }
 
   // 🙋‍♂️ Case: Claim Lead
   if (data.startsWith("claim_lead:")) {

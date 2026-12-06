@@ -27,6 +27,7 @@ import { getPropertiesFilterMetadataAction } from "@/features/properties/actions
 
 type Filters = {
   q: string;
+  projectId: string;
   status: string;
   type: string;
   listing: string;
@@ -49,6 +50,7 @@ type Filters = {
 
 const DEFAULT_FILTERS: Filters = {
   q: "",
+  projectId: "",
   status: "ALL",
   type: "ALL",
   listing: "ALL",
@@ -149,6 +151,7 @@ export function PropertyFilters({
 
   const [filters, setFilters] = useState<Filters>({
     q: searchParams.get("q") || "",
+    projectId: searchParams.get("projectId") || "",
     status: searchParams.get("status") || "ALL",
     type: searchParams.get("type") || "ALL",
     listing: searchParams.get("listing") || "ALL",
@@ -170,10 +173,11 @@ export function PropertyFilters({
   });
 
   const applyFilters = useMemo(() => {
-    return () => {
+    return (overrides?: Partial<Filters>) => {
+      const nextFilters = overrides ? { ...filters, ...overrides } : filters;
       const params = new URLSearchParams();
 
-      (Object.entries(filters) as [keyof Filters, string][]).forEach(
+      (Object.entries(nextFilters) as [keyof Filters, string][]).forEach(
         ([key, value]) => {
           const v = String(value ?? "").trim();
           if (!v) return;
@@ -209,6 +213,7 @@ export function PropertyFilters({
       if (k === "sortBy" && val === DEFAULT_FILTERS.sortBy) return false;
       if (k === "sortOrder" && val === DEFAULT_FILTERS.sortOrder) return false;
       if (k === "allBranches") return false; // Exclude allBranches as it is separate UI
+      if (k === "projectId" && filters.q.trim()) return false; // Avoid double-counting with q
       if (val === "ALL") return false;
 
       return true;
@@ -276,6 +281,7 @@ export function PropertyFilters({
     setFilters((prev) => ({
       ...prev,
       q: searchParams.get("q") || "",
+      projectId: searchParams.get("projectId") || "",
       status: searchParams.get("status") || "ALL",
       type: searchParams.get("type") || "ALL",
       listing: searchParams.get("listing") || "ALL",
@@ -370,6 +376,44 @@ export function PropertyFilters({
           })}
         </div>
         <div className="flex flex-wrap justify-between lg:justify-start items-center gap-2">
+          {/* 🏷️ 1-Click Rent / Sale Quick Filter */}
+          <div className="inline-flex items-center p-0.5 bg-slate-100/90 rounded-full border border-slate-200/80 h-9">
+            {[
+              { id: "ALL", label: isEn ? "All" : "ทั้งหมด", activeClass: "bg-white text-slate-800 shadow-xs" },
+              { id: "RENT", label: isEn ? "Rent" : "เช่า", activeClass: "bg-emerald-600 text-white shadow-xs" },
+              { id: "SALE", label: isEn ? "Sale" : "ขาย", activeClass: "bg-orange-600 text-white shadow-xs" },
+            ].map((opt) => {
+              const isActive = filters.listing === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setFilters((prev) => ({ ...prev, listing: opt.id }));
+                    const params = new URLSearchParams(searchParams.toString());
+                    if (opt.id === "ALL") params.delete("listing");
+                    else params.set("listing", opt.id);
+                    params.delete("page");
+                    startTransition(() => {
+                      router.push(
+                        `/protected/properties?${params.toString()}#table`,
+                        { scroll: false },
+                      );
+                    });
+                  }}
+                  className={cn(
+                    "px-3 h-full rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer",
+                    isActive
+                      ? opt.activeClass
+                      : "text-slate-500 hover:text-slate-800",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* ✨ Sentinel Quick Filter Chip */}
           <Tooltip>
             <TooltipTrigger asChild>
@@ -488,8 +532,13 @@ export function PropertyFilters({
         <div id="tour-property-search" className="w-full lg:flex-1">
           <QuickSearch
             value={filters.q}
-            onChange={(q) => setFilters({ ...filters, q })}
-            onSearch={applyFilters}
+            onChange={(q) => setFilters((prev) => ({ ...prev, q, projectId: "" }))}
+            onSearch={(qOverride, projectIdOverride) => {
+              const overrides: Partial<Filters> = {};
+              if (typeof qOverride === "string") overrides.q = qOverride;
+              if (typeof projectIdOverride === "string") overrides.projectId = projectIdOverride;
+              applyFilters(overrides);
+            }}
             isPending={isPending}
           />
         </div>

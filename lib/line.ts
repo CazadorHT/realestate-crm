@@ -403,6 +403,14 @@ export async function saveOmniMessage(data: {
     return null;
   }
 
+  // Keep crm_leads_v3.updated_at fresh so active conversations bubble to the top of Inbox
+  if (data.lead_id) {
+    await supabase
+      .from("crm_leads_v3")
+      .update({ updated_at: inserted?.created_at || new Date().toISOString() })
+      .eq("id", data.lead_id);
+  }
+
   return inserted;
 }
 

@@ -77,19 +77,19 @@ export function FollowUpInsights({ leads = [], role, view = "personal" }: Follow
             leads.map((lead) => (
               <div
                 key={lead.id}
-                className="flex items-center justify-between bg-white p-2 rounded border border-stone-200 shadow-sm"
+                className="flex items-start justify-between gap-2 bg-white p-2.5 rounded-lg border border-stone-200 shadow-sm"
               >
-                <div>
-                  <p className="text-sm font-medium">{lead.name}</p>
-                  <div className="flex items-center gap-2 mt-1">
-                    <Badge variant="secondary" className="text-[10px] h-5 px-1">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium truncate">{lead.name}</p>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5">
+                    <Badge variant="secondary" className="text-[10px] h-5 px-1.5 shrink-0">
                       {getStageLabel(lead.stage)}
                     </Badge>
-                    <span className="text-xs text-red-500 font-medium">
+                    <span className="text-xs text-red-500 font-medium whitespace-nowrap shrink-0">
                       {isEn ? `Inactive for ${lead.daysQuiet} days` : `หายไป ${lead.daysQuiet} วัน`}
                     </span>
                     {isAdminView && (
-                      <span className="text-[10px] text-slate-400 font-bold ml-1">
+                      <span className="text-[10px] text-slate-400 font-bold truncate max-w-full">
                         • {isEn ? "Agent:" : "โดย:"} {lead.agentName || (isEn ? "Unassigned" : "ไม่ระบุ")}
                       </span>
                     )}
@@ -98,7 +98,7 @@ export function FollowUpInsights({ leads = [], role, view = "personal" }: Follow
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="h-8 w-8 text-muted-foreground hover:text-primary"
+                  className="h-8 w-8 p-0! min-h-0! rounded-full shrink-0 text-muted-foreground hover:text-primary"
                   onClick={() => {
                     setNavigatingId(lead.id);
                     router.push(`/protected/leads/${lead.id}`);

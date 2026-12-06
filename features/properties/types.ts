@@ -162,6 +162,7 @@ export interface PropertyTableData {
   posted_to_tiktok_at?: string | null;
   tenant_id?: string | null;
   tenant_name?: string | null;
+  project_id?: string | null;
   project_name?: string | null;
   project_name_en?: string | null;
   version?: number;

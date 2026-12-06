@@ -188,12 +188,12 @@ export function SystemStatus() {
       {/* Header / Summary Bar */}
       <div
         onClick={() => setIsExpanded(!isExpanded)}
-        className="flex items-center justify-between cursor-pointer group select-none"
+        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 cursor-pointer group select-none"
       >
-        <div className="flex items-center gap-3.5">
+        <div className="flex items-center gap-3 min-w-0">
           <div
             className={cn(
-              "p-2.5 rounded-xl shadow-lg transition-all duration-500",
+              "p-2.5 rounded-xl shadow-lg transition-all duration-500 shrink-0",
               isExpanded
                 ? "bg-blue-600 shadow-blue-200"
                 : "bg-white border border-slate-200 shadow-none",
@@ -204,13 +204,13 @@ export function SystemStatus() {
               className={isExpanded ? "text-white" : "text-blue-600"}
             />
           </div>
-          <div>
-            <h3 className="text-lg font-semibold text-slate-900 tracking-tight flex items-center gap-2">
-              {isEn ? "System Status" : "สถานะระบบ"}
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
+              <span className="whitespace-nowrap">{isEn ? "System Status" : "สถานะระบบ"}</span>
               {!isExpanded && (
                 <span
                   className={cn(
-                    "text-[10px] px-2 py-0.5 rounded-full font-bold uppercase",
+                    "text-[10px] px-2 py-0.5 rounded-full font-bold uppercase whitespace-nowrap shrink-0",
                     healthPercentage > 80
                       ? "bg-emerald-100 text-emerald-800"
                       : "bg-amber-100 text-amber-800",
@@ -220,21 +220,21 @@ export function SystemStatus() {
                 </span>
               )}
             </h3>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">
+            <p className="text-xs text-slate-500 font-medium mt-0.5 line-clamp-2">
               {isEn ? "Infrastructure & integration connectivity monitor" : "ตรวจสอบการเชื่อมต่อและโครงสร้างพื้นฐาน"}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-4 bg-white px-5 py-2.5 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex flex-col items-end">
-              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest leading-none mb-1">
+        <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto shrink-0">
+          <div className="flex items-center justify-between sm:justify-start gap-3 sm:gap-4 bg-white px-4 sm:px-5 py-2 sm:py-2.5 rounded-2xl border border-slate-200 shadow-sm flex-1 sm:flex-initial">
+            <div className="flex flex-col items-start sm:items-end">
+              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest leading-none mb-1 whitespace-nowrap">
                 {isEn ? "Health Score" : "ความพร้อม"}
               </span>
               <span
                 className={cn(
-                  "text-xl font-bold tabular-nums leading-none",
+                  "text-lg sm:text-xl font-bold tabular-nums leading-none",
                   healthPercentage > 80
                     ? "text-emerald-700"
                     : healthPercentage > 50
@@ -245,8 +245,8 @@ export function SystemStatus() {
                 {healthPercentage}%
               </span>
             </div>
-            <div className="h-10 w-px bg-slate-200" />
-            <div className="flex -space-x-2">
+            <div className="h-8 sm:h-10 w-px bg-slate-200 shrink-0" />
+            <div className="flex -space-x-2 shrink-0">
               {[
                 status.supabase?.configured,
                 status.line?.configured,
@@ -267,7 +267,7 @@ export function SystemStatus() {
 
           <div
             className={cn(
-              "w-8 h-8 rounded-full flex items-center justify-center text-slate-400 group-hover:text-blue-600 group-hover:bg-blue-50 transition-all",
+              "w-8 h-8 rounded-full flex items-center justify-center text-slate-400 group-hover:text-blue-600 group-hover:bg-blue-50 transition-all shrink-0",
               isExpanded && "rotate-180 bg-blue-50 text-blue-600",
             )}
           >

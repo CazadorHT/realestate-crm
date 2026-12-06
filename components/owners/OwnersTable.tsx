@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useTransition, useState, useEffect } from "react";
-import { differenceInHours } from "date-fns";
+import { differenceInHours, format } from "date-fns";
+import { th as thLocale } from "date-fns/locale";
 import { useRouter } from "next/navigation";
 import {
   Table,
@@ -33,7 +34,7 @@ import {
 import { FaPhone, FaLine, FaFacebook, FaChevronRight } from "react-icons/fa6";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { m, AnimatePresence } from "framer-motion";
-import { cn } from "@/lib/utils";
+import { cn, formatDistanceToNowThai } from "@/lib/utils";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { OwnerRowActions } from "@/components/owners/OwnerRowActions";
@@ -114,13 +115,14 @@ export function OwnersTable({
   }, [ownerType]);
 
   const performSearch = (term: string, type: string) => {
-    const currentQ = searchParams.get("q") || "";
+    const trimmedTerm = term.trim();
+    const currentQ = (searchParams.get("q") || "").trim();
     const currentOwnerType = searchParams.get("owner_type") || "ALL";
 
-    if (term !== currentQ || type !== currentOwnerType) {
+    if (trimmedTerm !== currentQ || type !== currentOwnerType) {
       const params = new URLSearchParams(searchParams.toString());
-      if (term.trim()) {
-        params.set("q", term.trim());
+      if (trimmedTerm) {
+        params.set("q", trimmedTerm);
       } else {
         params.delete("q");
       }
@@ -137,14 +139,6 @@ export function OwnersTable({
       });
     }
   };
-
-  useEffect(() => {
-    const delayDebounceFn = setTimeout(() => {
-      performSearch(searchTerm, selectedOwnerType);
-    }, 700);
-
-    return () => clearTimeout(delayDebounceFn);
-  }, [searchTerm, selectedOwnerType]);
 
   const handleSelectAllGlobal = async () => {
     setIsGlobalLoading(true);
@@ -290,17 +284,13 @@ export function OwnersTable({
     <div className="space-y-4">
       {/* 🔍 Search & Filters Bar */}
       <div className="flex flex-col md:flex-row gap-3 items-center justify-between bg-slate-50/50 p-4 rounded-2xl border border-slate-200/60 shadow-xs animate-in fade-in duration-200">
-        <div className="relative w-full md:max-w-md group">
-          {isPending ? (
-            <Loader2 className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-indigo-500 animate-spin" />
-          ) : (
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
-          )}
+        <div className="relative flex items-center w-full md:max-w-lg h-11 rounded-xl border border-slate-200 bg-white shadow-xs transition-all duration-200 focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-500 pl-3.5 pr-1.5 group">
+          <Search className="h-4 w-4 text-slate-400 group-focus-within:text-indigo-500 transition-colors shrink-0 pointer-events-none" />
           <Input
             placeholder={
               isEn
-                ? "Search owner name, phone, LINE ID (Press Enter)..."
-                : "ค้นหาชื่อเจ้าของ, เบอร์โทร, LINE ID (กด Enter เพื่อค้นหาทันที)..."
+                ? "Search owner name, phone, LINE ID..."
+                : "ค้นหาชื่อเจ้าของ, เบอร์โทร, LINE ID..."
             }
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -310,24 +300,52 @@ export function OwnersTable({
                 performSearch(searchTerm, selectedOwnerType);
               }
             }}
-            className="pl-10 pr-10 h-11 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-150 focus-visible:border-indigo-500 transition-all duration-200 shadow-xs"
+            className="border-none shadow-none focus-visible:ring-0 h-full flex-1 min-w-0 bg-transparent text-sm font-semibold text-slate-800 placeholder:text-slate-400 placeholder:font-normal px-2.5"
           />
-          {searchTerm && (
+          <div className="flex items-center gap-1 shrink-0 h-full py-1.5">
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm("");
+                  performSearch("", selectedOwnerType);
+                }}
+                className="hover:bg-slate-100 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                title={isEn ? "Clear search" : "ล้างคำค้นหา"}
+                aria-label={isEn ? "Clear search" : "ล้างคำค้นหา"}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => {
-                setSearchTerm("");
-                performSearch("", selectedOwnerType);
-              }}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 hover:bg-slate-100 p-1 rounded-full text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+              onClick={() => performSearch(searchTerm, selectedOwnerType)}
+              disabled={isPending}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 px-3.5 h-full rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer shrink-0",
+                searchTerm.trim()
+                  ? "bg-linear-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 active:scale-95 text-white shadow-xs"
+                  : "bg-slate-100 hover:bg-slate-200/80 text-slate-600",
+              )}
             >
-              <X className="h-4 w-4" />
+              {isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Search className="h-3.5 w-3.5" />
+              )}
+              <span>{isEn ? "Search" : "ค้นหา"}</span>
             </button>
-          )}
+          </div>
         </div>
 
         <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
-          <Select value={selectedOwnerType} onValueChange={setSelectedOwnerType}>
+          <Select
+            value={selectedOwnerType}
+            onValueChange={(val) => {
+              setSelectedOwnerType(val);
+              performSearch(searchTerm, val);
+            }}
+          >
             <SelectTrigger className="w-full md:w-[180px] h-11 rounded-xl border-slate-200 bg-white text-sm font-semibold text-slate-700 shadow-xs cursor-pointer">
               <SelectValue placeholder={isEn ? "Owner Type" : "ประเภทเจ้าของ"} />
             </SelectTrigger>
@@ -435,6 +453,7 @@ export function OwnersTable({
                 <TableHead>LINE</TableHead>
                 <TableHead>Facebook</TableHead>
                 <TableHead>{isEn ? "Created By" : "ผู้บันทึก"}</TableHead>
+                <TableHead>{isEn ? "Created" : "วันที่สร้าง"}</TableHead>
                 <TableHead className="text-right">{isEn ? "Properties" : "จำนวนทรัพย์"}</TableHead>
                 <TableHead className="text-right">{isEn ? "Actions" : "จัดการ"}</TableHead>
               </TableRow>
@@ -443,7 +462,7 @@ export function OwnersTable({
               {owners.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={showBranch ? 10 : 9}
+                    colSpan={showBranch ? 11 : 10}
                     className="text-center py-12 text-slate-400 font-semibold text-sm bg-slate-50/20"
                   >
                     {isEn ? "No property owners match your filters" : "ไม่พบข้อมูลเจ้าของทรัพย์ที่ตรงตามตัวเลือก"}
@@ -549,6 +568,30 @@ export function OwnersTable({
                     {/* ผู้สร้างข้อมูล */}
                     <TableCell>
                       <span className="text-sm text-slate-500 font-medium">{owner.created_by_name || "-"}</span>
+                    </TableCell>
+                    {/* วันที่สร้าง */}
+                    <TableCell>
+                      {owner.created_at ? (
+                        <div
+                          className="flex flex-col leading-tight whitespace-nowrap"
+                          title={new Date(owner.created_at).toLocaleString(
+                            isEn ? "en-US" : "th-TH",
+                          )}
+                        >
+                          <span className="text-xs font-medium text-slate-700">
+                            {formatDistanceToNowThai(owner.created_at, isEn)}
+                          </span>
+                          <span className="text-[11px] text-slate-400 mt-0.5">
+                            {format(
+                              new Date(owner.created_at),
+                              "d MMM yy HH:mm",
+                              isEn ? undefined : { locale: thLocale },
+                            )}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">-</span>
+                      )}
                     </TableCell>
                     {/* จำนวนทรัพย์ */}
                     <TableCell className="text-right">

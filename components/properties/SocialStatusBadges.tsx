@@ -56,7 +56,7 @@ export function SocialStatusBadges({
 
   return (
     <>
-      <div className={cn("grid grid-cols-2 gap-1 w-fit", className)}>
+      <div className={cn("grid grid-cols-2 gap-1.5 w-fit", className)}>
         {/* Facebook */}
         <TooltipProvider>
           <Tooltip>
@@ -65,7 +65,7 @@ export function SocialStatusBadges({
                 type="button"
                 onClick={(e) => handleBadgeClick(e, "FACEBOOK")}
                 className={cn(
-                  "relative h-7 w-7 flex items-center justify-center rounded-lg border transition-all duration-200 outline-hidden cursor-pointer hover:scale-110 hover:shadow-xs active:scale-95",
+                  "relative h-8 w-8 sm:h-7 sm:w-7 p-0! min-h-0! flex items-center justify-center rounded-lg border transition-all duration-200 outline-hidden cursor-pointer hover:scale-110 hover:shadow-xs active:scale-95",
                   facebookAt
                     ? "bg-blue-50 border-blue-200 text-blue-600 hover:bg-blue-100/70"
                     : facebookError
@@ -74,7 +74,7 @@ export function SocialStatusBadges({
                 )}
                 aria-label={isEn ? "Share to Facebook" : "แชร์ไปยัง Facebook"}
               >
-                <FaFacebook className="h-5 w-5" />
+                <FaFacebook className="h-4 w-4" />
                 {facebookError && !facebookAt && (
                   <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white shadow-xs">
                     !
@@ -106,7 +106,7 @@ export function SocialStatusBadges({
                 type="button"
                 onClick={(e) => handleBadgeClick(e, "INSTAGRAM")}
                 className={cn(
-                  "relative h-7 w-7 flex items-center justify-center rounded-lg border transition-all duration-200 outline-hidden cursor-pointer hover:scale-110 hover:shadow-xs active:scale-95",
+                  "relative h-8 w-8 sm:h-7 sm:w-7 p-0! min-h-0! flex items-center justify-center rounded-lg border transition-all duration-200 outline-hidden cursor-pointer hover:scale-110 hover:shadow-xs active:scale-95",
                   instagramAt
                     ? "bg-pink-50 border-pink-200 text-pink-600 hover:bg-pink-100/70"
                     : instagramError
@@ -115,7 +115,7 @@ export function SocialStatusBadges({
                 )}
                 aria-label={isEn ? "Share to Instagram" : "แชร์ไปยัง Instagram"}
               >
-                <RiInstagramFill className="h-5 w-5" />
+                <RiInstagramFill className="h-4 w-4" />
                 {instagramError && !instagramAt && (
                   <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white shadow-xs">
                     !
@@ -147,7 +147,7 @@ export function SocialStatusBadges({
                 type="button"
                 onClick={(e) => handleBadgeClick(e, "LINE")}
                 className={cn(
-                  "relative h-7 w-7 flex items-center justify-center rounded-lg border transition-all duration-200 outline-hidden cursor-pointer hover:scale-110 hover:shadow-xs active:scale-95",
+                  "relative h-8 w-8 sm:h-7 sm:w-7 p-0! min-h-0! flex items-center justify-center rounded-lg border transition-all duration-200 outline-hidden cursor-pointer hover:scale-110 hover:shadow-xs active:scale-95",
                   lineAt
                     ? "bg-green-50 border-green-200 text-green-600 hover:bg-green-100/70"
                     : lineError
@@ -156,7 +156,7 @@ export function SocialStatusBadges({
                 )}
                 aria-label={isEn ? "Share to LINE" : "แชร์ไปยัง LINE"}
               >
-                <FaLine className="h-6 w-6" />
+                <FaLine className="h-4 w-4" />
                 {lineError && !lineAt && (
                   <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white shadow-xs">
                     !
@@ -188,7 +188,7 @@ export function SocialStatusBadges({
                 type="button"
                 onClick={(e) => handleBadgeClick(e, "TIKTOK")}
                 className={cn(
-                  "relative h-7 w-7 flex items-center justify-center rounded-lg border transition-all duration-200 outline-hidden cursor-pointer hover:scale-110 hover:shadow-xs active:scale-95",
+                  "relative h-8 w-8 sm:h-7 sm:w-7 p-0! min-h-0! flex items-center justify-center rounded-lg border transition-all duration-200 outline-hidden cursor-pointer hover:scale-110 hover:shadow-xs active:scale-95",
                   tiktokAt
                     ? "bg-slate-900 border-slate-700 text-white hover:bg-black"
                     : tiktokError
@@ -197,7 +197,7 @@ export function SocialStatusBadges({
                 )}
                 aria-label={isEn ? "Share to TikTok" : "แชร์ไปยัง TikTok"}
               >
-                <FaTiktok className="h-4 w-4" />
+                <FaTiktok className="h-3.5 w-3.5" />
                 {tiktokError && !tiktokAt && (
                   <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white shadow-xs">
                     !

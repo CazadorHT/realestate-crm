@@ -5,6 +5,7 @@ import type { UseFormReturn } from "react-hook-form";
 import type { PropertyFormValues } from "@/features/properties/schema";
 import { toast } from "sonner";
 import { useLanguage } from "@/components/providers/LanguageProvider";
+import { cn } from "@/lib/utils";
 
 interface PropertyFormStepperProps {
   currentStep: number;
@@ -12,6 +13,7 @@ interface PropertyFormStepperProps {
   mode: "create" | "edit";
   handleNext: () => void;
   form: UseFormReturn<PropertyFormValues>;
+  isKeyboardOpen?: boolean;
 }
 
 // Logic similar to existing code but returning boolean per step
@@ -52,6 +54,7 @@ export function PropertyFormStepper({
   mode,
   handleNext,
   form,
+  isKeyboardOpen = false,
 }: PropertyFormStepperProps) {
   const { language } = useLanguage();
   const isEn = language === "en";
@@ -90,10 +93,16 @@ export function PropertyFormStepper({
   }, [currentStep]);
 
   return (
-    <div id="tour-property-form-stepper" className="bg-white py-4 sm:py-6 rounded-xl sm:rounded-2xl shadow-sm border border-slate-100 mb-6 px-2 sm:px-4 overflow-hidden">
+    <div
+      id="tour-property-form-stepper"
+      className={cn(
+        isKeyboardOpen ? "relative" : "sticky top-16 z-20",
+        "bg-white/95 backdrop-blur-md py-2 sm:py-3 rounded-xl sm:rounded-2xl shadow-sm border border-slate-100 mb-4 sm:mb-6 px-2 sm:px-4 overflow-hidden",
+      )}
+    >
       <div
         ref={scrollContainerRef}
-        className="relative w-full max-w-5xl mx-auto overflow-x-auto scrollbar-none py-4 sm:py-6 scroll-smooth"
+        className="relative w-full max-w-5xl mx-auto overflow-x-auto scrollbar-none py-2 sm:py-3 scroll-smooth"
       >
         <div className="min-w-[500px] sm:min-w-0 relative">
           {/* Background Line */}

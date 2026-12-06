@@ -2018,7 +2018,7 @@ export async function getBlogLeadAttributionStatsAction(): Promise<ActionRespons
 
     const supabase = await createClient();
     let query = supabase
-      .from("leads")
+      .from("crm_leads_v3")
       .select("utm_data")
       .filter("utm_data->>utm_source", "ilike", "blog:%")
       .limit(1000);

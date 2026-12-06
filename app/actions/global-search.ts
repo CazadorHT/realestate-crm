@@ -2,6 +2,8 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { requireAuthContext, assertStaff } from "@/lib/authz";
+import { buildFuzzyIlikePattern } from "@/lib/search-normalize";
+import { decrypt, generateBlindIndex } from "@/lib/crypto";
 
 export type SearchResult = {
   id: string;
@@ -30,10 +32,8 @@ export async function globalSearchAction(query: string): Promise<SearchResult[]>
   const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanQuery);
   const isREF = /^[0-9a-f]{8}$/i.test(cleanQuery);
 
-  const fuzzyQuery = cleanQuery
-    .replace(/([ก-ฮa-zA-Z])(\d)/g, '$1%$2')
-    .replace(/(\d)([ก-ฮa-zA-Z])/g, '$1%$2')
-    .replace(/\s+/g, "%");
+  const fuzzyQuery =
+    buildFuzzyIlikePattern(cleanQuery) || cleanQuery.replace(/\s+/g, "%");
 
   // Helper to build a base query with tenant scoping
   function getBaseQuery(table: "properties" | "leads" | "deals" | "owners", columns: string) {
@@ -74,10 +74,13 @@ export async function globalSearchAction(query: string): Promise<SearchResult[]>
       // Base Text Conditions
       let conditions = [
         `title.ilike.%${fuzzyQuery}%`,
+        `title_en.ilike.%${fuzzyQuery}%`,
         `popular_area.ilike.%${fuzzyQuery}%`,
+        `popular_area_en.ilike.%${fuzzyQuery}%`,
         `district.ilike.%${fuzzyQuery}%`,
         `province.ilike.%${fuzzyQuery}%`,
-        `address_line1.ilike.%${fuzzyQuery}%`
+        `address_line1.ilike.%${fuzzyQuery}%`,
+        `address_line1_en.ilike.%${fuzzyQuery}%`,
       ];
 
       // Project Search: match properties belonging to the searched project
@@ -158,12 +161,53 @@ export async function globalSearchAction(query: string): Promise<SearchResult[]>
       .or(`full_name.ilike.%${cleanQuery}%,email.ilike.%${cleanQuery}%,phone.ilike.%${cleanQuery}%`)
       .limit(5),
 
-    // 5. Owners (search by full_name or phone)
-    (isUUID 
-      ? getBaseQuery("owners", "id, full_name, phone").eq("id", cleanQuery)
-      : getBaseQuery("owners", "id, full_name, phone")
-          .or(`full_name.ilike.%${fuzzyQuery}%,phone.ilike.%${fuzzyQuery}%`)
-    ).limit(5),
+    // 5. Owners (identities_v3 OWNER with blindIndex for encrypted name/phone + LINE ID)
+    (() => {
+      let ownerQuery = supabase
+        .from("identities_v3")
+        .select("id, display_name, phone, line_id, social_links")
+        .eq("category", 2)
+        .eq("role", "OWNER");
+
+      if (!isAllTenants && tenantId) {
+        ownerQuery = ownerQuery.or(`tenant_id.eq.${tenantId},tenant_id.is.null`);
+      }
+
+      if (isUUID) {
+        return ownerQuery.eq("id", cleanQuery).limit(5);
+      }
+
+      const ownerConds: string[] = [];
+      const blindIndex = generateBlindIndex(cleanQuery);
+      if (blindIndex) {
+        ownerConds.push(`social_links->>full_name_hash.eq.${blindIndex}`);
+        ownerConds.push(`social_links->>phone_hash.eq.${blindIndex}`);
+      }
+
+      const cleanDigits = cleanQuery.replace(/[^0-9]/g, "");
+      if (cleanDigits.length >= 8) {
+        const digitVariants = new Set<string>([cleanDigits]);
+        if (cleanDigits.startsWith("66") && cleanDigits.length === 11) {
+          digitVariants.add(`0${cleanDigits.slice(2)}`);
+        }
+        digitVariants.forEach((digits) => {
+          const phoneHash = generateBlindIndex(digits);
+          if (phoneHash && phoneHash !== blindIndex) {
+            ownerConds.push(`social_links->>phone_hash.eq.${phoneHash}`);
+          }
+        });
+      }
+
+      ownerConds.push(`display_name.ilike.%${fuzzyQuery}%`);
+      ownerConds.push(`phone.ilike.%${fuzzyQuery}%`);
+      ownerConds.push(`line_id.ilike.%${fuzzyQuery}%`);
+
+      if (cleanDigits && cleanDigits !== cleanQuery) {
+        ownerConds.push(`phone.ilike.%${cleanDigits}%`);
+      }
+
+      return ownerQuery.or(ownerConds.join(",")).limit(5);
+    })(),
   ]);
 
   const results: SearchResult[] = [];
@@ -236,12 +280,20 @@ export async function globalSearchAction(query: string): Promise<SearchResult[]>
   }
 
   if (ownersRes.data) {
-    (ownersRes.data as unknown as OwnerMinimal[]).forEach((o: OwnerMinimal) => {
+    (ownersRes.data as any[]).forEach((o: any) => {
+      const fullName = decrypt(o.display_name) || o.display_name || "ไม่ระบุชื่อเจ้าของ";
+      const phone = decrypt(o.phone) || o.phone || "";
+      const lineId = decrypt(o.line_id) || o.line_id || "";
+      const subtitleParts = [
+        phone || null,
+        lineId ? `LINE: ${lineId}` : null,
+      ].filter(Boolean);
+
       results.push({
         id: o.id,
         type: "owner",
-        title: o.full_name || "ไม่ระบุชื่อเจ้าของ",
-        subtitle: o.phone || undefined,
+        title: fullName,
+        subtitle: subtitleParts.length > 0 ? subtitleParts.join(" • ") : undefined,
         url: `/protected/owners/${o.id}`,
       });
     });

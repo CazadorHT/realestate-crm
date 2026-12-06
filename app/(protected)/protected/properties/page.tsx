@@ -63,6 +63,7 @@ export default async function PropertiesPage({
 }: {
   searchParams: Promise<{
     q?: string;
+    projectId?: string;
     status?: string;
     type?: string;
     listing?: string;

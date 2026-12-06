@@ -9,6 +9,12 @@ import {
   LISTING_TYPE_DB_VALUE,
 } from "../labels";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
+import {
+  normalizeSearchKey,
+  compactSearchKey,
+  tokenizeSearchKey,
+  buildFuzzyIlikePattern,
+} from "@/lib/search-normalize";
 import { cache } from "react";
 
 interface TableQueryResult {
@@ -27,6 +33,8 @@ interface TableQueryResult {
   created_at: string;
   bedrooms: number | null;
   bathrooms: number | null;
+  size_sqm: number | null;
+  land_size_sqwah: number | null;
   office_capacity: number | null;
   province: string | null;
   district: string | null;
@@ -45,6 +53,7 @@ interface TableQueryResult {
   agent: { full_name: string | null; role: string | null; email: string | null }[] | { full_name: string | null; role: string | null; email: string | null } | null;
   tenant_id: string | null;
   tenants: { name: string } | null;
+  project_id: string | null;
   projects: { name: { th?: string; en?: string } | string | null } | null;
   requires_ai_review: boolean | null;
   near_transit?: boolean | null;
@@ -54,13 +63,29 @@ interface TableQueryResult {
 
 // ⚡ High-speed in-memory project & profile catalog cache (5 min TTL)
 // Avoids repeated network roundtrips to Supabase on every search keystroke
-let cachedProjects: { id: string; th: string; en: string; raw: string; slug: string }[] | null = null;
+interface CachedProjectEntry {
+  id: string;
+  th: string;
+  en: string;
+  raw: string;
+  slug: string;
+  normTh: string;
+  normEn: string;
+  normRaw: string;
+  normSlug: string;
+  compactTh: string;
+  compactEn: string;
+  compactRaw: string;
+  compactSlug: string;
+}
+
+let cachedProjects: CachedProjectEntry[] | null = null;
 let projectsCacheTime = 0;
 let cachedProfiles: { id: string; name: string }[] | null = null;
 let profilesCacheTime = 0;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
-async function getCachedProjects(supabase: any): Promise<{ id: string; th: string; en: string; raw: string; slug: string }[]> {
+async function getCachedProjects(supabase: any): Promise<CachedProjectEntry[]> {
   const now = Date.now();
   if (cachedProjects && now - projectsCacheTime < CACHE_TTL_MS) {
     return cachedProjects;
@@ -69,7 +94,7 @@ async function getCachedProjects(supabase: any): Promise<{ id: string; th: strin
     const { data } = await supabase
       .from("projects")
       .select("id, name, slug");
-    const mapped = (data || []).map((p: any) => {
+    const mapped: CachedProjectEntry[] = (data || []).map((p: any) => {
       let th = "";
       let en = "";
       let raw = "";
@@ -85,12 +110,21 @@ async function getCachedProjects(supabase: any): Promise<{ id: string; th: strin
           .join(" ")
           .toLowerCase();
       }
+      const slug = (p.slug || "").toLowerCase();
       return {
         id: p.id,
         th,
         en,
         raw,
-        slug: (p.slug || "").toLowerCase(),
+        slug,
+        normTh: normalizeSearchKey(th),
+        normEn: normalizeSearchKey(en),
+        normRaw: normalizeSearchKey(raw),
+        normSlug: normalizeSearchKey(slug),
+        compactTh: compactSearchKey(th),
+        compactEn: compactSearchKey(en),
+        compactRaw: compactSearchKey(raw),
+        compactSlug: compactSearchKey(slug),
       };
     });
     cachedProjects = mapped;
@@ -124,6 +158,7 @@ async function getCachedProfiles(supabase: any): Promise<{ id: string; name: str
 
 export const getPropertiesTableData = cache(async (params: {
   q?: string;
+  projectId?: string;
   status?: string;
   type?: string;
   listing?: string;
@@ -156,6 +191,7 @@ export const getPropertiesTableData = cache(async (params: {
 
   const {
     q,
+    projectId,
     status,
     type,
     listing,
@@ -185,12 +221,12 @@ export const getPropertiesTableData = cache(async (params: {
   const TABLE_SELECT_COLUMNS = `
       id, slug, title, status, property_type, listing_type, 
       price, rental_price, original_price, original_rental_price, 
-      updated_at, created_at, bedrooms, bathrooms, office_capacity, province, district, subdistrict, 
+      updated_at, created_at, bedrooms, bathrooms, size_sqm, land_size_sqwah, office_capacity, province, district, subdistrict, 
       popular_area, view_count, address_line1, total_units, 
       sold_units, posted_to_facebook_at, posted_to_instagram_at, 
       posted_to_line_at, posted_to_tiktok_at, assigned_to, created_by,
       agent:profiles(full_name, role, email),
-      tenant_id, tenants(name), projects(name), requires_ai_review
+      tenant_id, tenants(name), project_id, projects(name), requires_ai_review
       `;
 
   const CORE_SORT_MAP: Record<string, string> = {
@@ -203,8 +239,9 @@ export const getPropertiesTableData = cache(async (params: {
     property_type: "property_type",
   };
 
+  const cleanProjectId = projectId?.trim() || "";
   const canUseCoreFastPath =
-    !(q && q.trim()) &&
+    (Boolean(cleanProjectId) || !(q && q.trim())) &&
     !province &&
     !district &&
     !popular_area &&
@@ -229,6 +266,10 @@ export const getPropertiesTableData = cache(async (params: {
 
     if (isMultiTenant && !(allBranches === "true" || tenantId === "ALL" || !tenantId)) {
       coreQuery = coreQuery.eq("tenant_id", tenantId);
+    }
+
+    if (cleanProjectId) {
+      coreQuery = coreQuery.eq("project_id", cleanProjectId);
     }
 
     if (status && status !== "ALL") {
@@ -323,14 +364,13 @@ export const getPropertiesTableData = cache(async (params: {
     }
   }
 
-  // [SMART SEARCH HARDENING] - Token-based Logic Grouping
-  if (q && q.trim()) {
+  // [SMART SEARCH HARDENING] - Exact projectId fast filter OR Hyphen/Punctuation-tolerant TH/EN search
+  if (cleanProjectId) {
+    query = query.eq("project_id", cleanProjectId);
+  } else if (q && q.trim()) {
     const searchTerm = q.trim();
     const tokens = searchTerm.split(/\s+/).filter(t => t.length > 0);
-    const fuzzyQuery = searchTerm
-      .replace(/([ก-ฮa-zA-Z])(\d)/g, '$1%$2')
-      .replace(/(\d)([ก-ฮa-zA-Z])/g, '$1%$2')
-      .replace(/\s+/g, "%");
+    const fuzzyQuery = buildFuzzyIlikePattern(searchTerm) || searchTerm.replace(/\s+/g, "%");
     const isHexFragment = /^[0-9a-fA-F-]{4,}$/.test(searchTerm);
 
     // [LIGHTNING FAST PROJECT & AGENT LOOKUP]
@@ -341,42 +381,45 @@ export const getPropertiesTableData = cache(async (params: {
     ]);
 
     const termLower = searchTerm.toLowerCase();
-    const termNoSpace = termLower.replace(/\s+/g, "");
-    const cleanTokens = tokens.map((t) => t.toLowerCase());
+    const termNorm = normalizeSearchKey(searchTerm);
+    const termCompact = compactSearchKey(searchTerm);
+    const normTokens = tokenizeSearchKey(searchTerm);
 
     const matchingProjectIds = allProjects
       .filter((p) => {
-        const thNoSpace = p.th.replace(/\s+/g, "");
-        const enNoSpace = p.en.replace(/\s+/g, "");
-        const rawNoSpace = p.raw.replace(/\s+/g, "");
-
         if (
-          p.th.includes(termLower) ||
-          p.en.includes(termLower) ||
-          p.raw.includes(termLower) ||
-          p.slug.includes(termLower) ||
-          (termNoSpace.length >= 2 &&
-            (thNoSpace.includes(termNoSpace) ||
-              enNoSpace.includes(termNoSpace) ||
-              rawNoSpace.includes(termNoSpace)))
+          termNorm &&
+          (p.normTh.includes(termNorm) ||
+            p.normEn.includes(termNorm) ||
+            p.normRaw.includes(termNorm) ||
+            p.normSlug.includes(termNorm))
         ) {
           return true;
         }
         if (
-          cleanTokens.length > 1 &&
-          cleanTokens.every(
+          termCompact.length >= 2 &&
+          (p.compactTh.includes(termCompact) ||
+            p.compactEn.includes(termCompact) ||
+            p.compactRaw.includes(termCompact) ||
+            p.compactSlug.includes(termCompact))
+        ) {
+          return true;
+        }
+        if (
+          normTokens.length > 1 &&
+          normTokens.every(
             (tok) =>
-              p.th.includes(tok) ||
-              p.en.includes(tok) ||
-              p.raw.includes(tok) ||
-              p.slug.includes(tok),
+              p.normTh.includes(tok) ||
+              p.normEn.includes(tok) ||
+              p.normRaw.includes(tok) ||
+              p.normSlug.includes(tok),
           )
         ) {
           return true;
         }
         return false;
       })
-      .slice(0, 50)
+      .slice(0, 80)
       .map((p) => p.id);
 
     const matchingAgentIds = allProfiles
@@ -388,8 +431,11 @@ export const getPropertiesTableData = cache(async (params: {
     // Removed description.ilike (causes heavy TOAST uncompression full scan on PostgreSQL)
     const textConditions = [
       `title.ilike.%${fuzzyQuery}%`,
+      `title_en.ilike.%${fuzzyQuery}%`,
       `address_line1.ilike.%${fuzzyQuery}%`,
+      `address_line1_en.ilike.%${fuzzyQuery}%`,
       `popular_area.ilike.%${fuzzyQuery}%`,
+      `popular_area_en.ilike.%${fuzzyQuery}%`,
       `district.ilike.%${fuzzyQuery}%`,
       `province.ilike.%${fuzzyQuery}%`,
     ];
@@ -681,6 +727,10 @@ export const getPropertiesTableData = cache(async (params: {
       closed_lead_name: closedLeadNameMap.get(p.id) || null,
       original_price: p.original_price,
       original_rental_price: p.original_rental_price,
+      bedrooms: p.bedrooms,
+      bathrooms: p.bathrooms,
+      size_sqm: p.size_sqm,
+      land_size_sqwah: p.land_size_sqwah,
       office_capacity: p.office_capacity,
       is_new: isNew,
       view_count: p.view_count || 0,
@@ -703,6 +753,7 @@ export const getPropertiesTableData = cache(async (params: {
       created_by: (p as any).created_by || null,
       tenant_id: p.tenant_id,
       tenant_name: p.tenants?.name || null,
+      project_id: p.project_id || null,
       project_name: (() => {
         if (!p.projects?.name) return null;
         if (typeof p.projects.name === "string") return p.projects.name;

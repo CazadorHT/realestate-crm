@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { decrypt } from "@/lib/crypto";
 import { sendAdminNotification, telegramBot } from "@/lib/telegram";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
+import { buildOwnerCheckDraftMessage } from "@/lib/owner-availability-check";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -134,6 +135,8 @@ export async function POST(req: NextRequest) {
         id,
         slug,
         owner_id,
+        co_broker_id,
+        listing_type,
         rent_price,
         sale_price,
         bedrooms,
@@ -159,6 +162,8 @@ export async function POST(req: NextRequest) {
       id: string;
       slug?: string | null;
       owner_id?: string | null;
+      co_broker_id?: string | null;
+      listing_type?: number | null;
       rent_price?: number | null;
       sale_price?: number | null;
       bedrooms?: number | null;
@@ -229,6 +234,18 @@ export async function POST(req: NextRequest) {
     if (prop.rent_price) priceParts.push(`เช่า ฿${Number(prop.rent_price).toLocaleString()}/ด.`);
     if (prop.sale_price) priceParts.push(`ขาย ฿${Number(prop.sale_price).toLocaleString()}`);
 
+    const draftMessage = buildOwnerCheckDraftMessage({
+      title,
+      bedrooms: prop.bedrooms,
+      floorArea: prop.floor_area,
+      rentPrice: prop.rent_price,
+      salePrice: prop.sale_price,
+      listingType: prop.listing_type,
+      ownerName,
+      isCoBroker: Boolean(prop.co_broker_id && !prop.owner_id),
+      customerContext: body.customerContext,
+    });
+
     const lines: string[] = [
       `🔍 <b>เช็คห้องว่างกับเจ้าของด่วน</b> (โดย ${escapeHtml(body.agentName?.trim() || "VCC Team")})`,
       `🏠 <b>${escapeHtml(title)}</b>`,
@@ -244,9 +261,12 @@ export async function POST(req: NextRequest) {
       ownerFbUrl ? `📘 <b>FB เจ้าของ:</b> ${escapeHtml(ownerFbUrl)}` : "",
       propertySource ? `🔗 <b>ที่มาทรัพย์:</b> ${escapeHtml(propertySource)}` : "",
       body.customerContext?.trim()
-        ? `\n📝 <b>ลูกค้าสนใจ:</b> ${escapeHtml(body.customerContext.trim().slice(0, 300))}`
+        ? `\n📝 <b>ลูกค้าสนใจ:</b> ${escapeHtml(body.customerContext.trim().slice(0, 220))}`
         : "",
       body.note?.trim() ? `💡 <b>หมายเหตุ:</b> ${escapeHtml(body.note.trim())}` : "",
+      "",
+      `📋 <b>ร่างข้อความ (แตะเพื่อก๊อปไปวาง):</b>`,
+      `<pre>${escapeHtml(draftMessage)}</pre>`,
     ].filter(Boolean);
 
     const buttons: Array<Array<{ text: string; url: string }>> = [
@@ -283,20 +303,26 @@ export async function POST(req: NextRequest) {
     const coverUrl = coverRaw ? getPublicImageUrl(coverRaw) : "";
 
     const targetId = process.env.TELEGRAM_ADMIN_GROUP_ID;
-    const caption = lines.join("\n").slice(0, 1020);
+    const fullText = lines.join("\n");
 
-    if (telegramBot && targetId && coverUrl && /^https?:\/\//i.test(coverUrl)) {
+    if (telegramBot && targetId && coverUrl && /^https?:\/\//i.test(coverUrl) && fullText.length <= 1020) {
       try {
         await telegramBot.api.sendPhoto(targetId, coverUrl, {
-          caption,
+          caption: fullText,
           parse_mode: "HTML",
           reply_markup: { inline_keyboard: buttons },
         });
       } catch {
-        await sendAdminNotification(lines.join("\n"), { parseMode: "HTML" });
+        await sendAdminNotification(fullText, {
+          parseMode: "HTML",
+          replyMarkup: { inline_keyboard: buttons },
+        });
       }
     } else {
-      await sendAdminNotification(lines.join("\n"), { parseMode: "HTML" });
+      await sendAdminNotification(fullText, {
+        parseMode: "HTML",
+        replyMarkup: { inline_keyboard: buttons },
+      });
     }
 
     return NextResponse.json(

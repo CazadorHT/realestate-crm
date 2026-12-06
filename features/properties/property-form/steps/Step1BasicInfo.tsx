@@ -64,24 +64,22 @@ export function Step1BasicInfo({
           }}
         />
  
-        {/* Quick Info Section */}
-        {isQuickInfoOpen && (
-          <div id="quick-info-section" className="pt-2 col-span-1 md:col-span-2 scroll-mt-6">
-            <QuickInfoSection
-              popularAreas={popularAreas}
-              isAddingArea={isAddingArea}
-              newArea={newArea}
-              setNewAreaAction={setNewAreaAction}
-              newAreaEn={newAreaEn}
-              setNewAreaEnAction={setNewAreaEnAction}
-              newAreaCn={newAreaCn}
-              setNewAreaCnAction={setNewAreaCnAction}
-              newAreaRu={newAreaRu}
-              setNewAreaRuAction={setNewAreaRuAction}
-              onAddAreaAction={onAddAreaAction}
-            />
-          </div>
-        )}
+        {/* Quick Info Section (Always visible) */}
+        <div id="quick-info-section" className="pt-2 col-span-1 md:col-span-2 scroll-mt-6">
+          <QuickInfoSection
+            popularAreas={popularAreas}
+            isAddingArea={isAddingArea}
+            newArea={newArea}
+            setNewAreaAction={setNewAreaAction}
+            newAreaEn={newAreaEn}
+            setNewAreaEnAction={setNewAreaEnAction}
+            newAreaCn={newAreaCn}
+            setNewAreaCnAction={setNewAreaCnAction}
+            newAreaRu={newAreaRu}
+            setNewAreaRuAction={setNewAreaRuAction}
+            onAddAreaAction={onAddAreaAction}
+          />
+        </div>
       </section>
     </div>
   );

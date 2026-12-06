@@ -309,6 +309,19 @@ const PLACEHOLDER_NAMES = [
   "Instagram User",
 ];
 
+function isPlaceholderName(name?: string | null): boolean {
+  if (!name) return true;
+  const normalized = name.toLowerCase().trim();
+  return !normalized || PLACEHOLDER_NAMES.some((p) => p.toLowerCase() === normalized);
+}
+
+function extractFirstLead(identity: any): { id: string } | undefined {
+  if (!identity) return undefined;
+  const leads = identity.crm_leads_v3;
+  if (Array.isArray(leads)) return leads[0] as { id: string } | undefined;
+  return leads as { id: string } | undefined;
+}
+
 /**
  * Format phone number to international WhatsApp URL with prefilled greeting
  */
@@ -633,28 +646,34 @@ async function handleFacebookChange(change: any, pageId?: string) {
   const facebookPsidHash = generateBlindIndex(senderId);
 
   // 1. Find or Create Lead
-  const { data: identity } = await supabase
+  const { data: identityRows, error: fbIdentityErr } = await supabase
     .from("identities_v3")
-    .select("id, crm_leads_v3(id)")
+    .select("id, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
     .eq("social_links->>facebook_psid_hash", facebookPsidHash)
-    .maybeSingle();
+    .order("created_at", { ascending: true })
+    .limit(1);
+  if (fbIdentityErr) {
+    console.error("[Meta Webhook] Error looking up FB identity by PSID hash:", fbIdentityErr);
+  }
+  const identity = identityRows?.[0];
 
-  let lead = identity?.crm_leads_v3?.[0] as { id: string } | undefined;
+  let lead = extractFirstLead(identity);
 
   // Deduplicate request using Upstash Redis to prevent double leads from Meta Webhook retries
-  if (redis && senderId) {
+  if (!lead && redis && senderId) {
     const lockKey = `lead_create_lock:${senderId}`;
     const isLocked = await redis.set(lockKey, "1", { nx: true, ex: 5 });
     if (!isLocked) {
       console.warn(`[Meta Webhook] Duplicate lead creation lock hit for sender ${senderId}. Retrying lookup.`);
       // Wait 1 second and re-query
       await new Promise((r) => setTimeout(r, 1000));
-      const { data: retryIdentity } = await supabase
+      const { data: retryRows } = await supabase
         .from("identities_v3")
-        .select("id, crm_leads_v3(id)")
+        .select("id, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
         .eq("social_links->>facebook_psid_hash", facebookPsidHash)
-        .maybeSingle();
-      const retryLead = retryIdentity?.crm_leads_v3?.[0] as { id: string } | undefined;
+        .order("created_at", { ascending: true })
+        .limit(1);
+      const retryLead = extractFirstLead(retryRows?.[0]);
       if (retryLead) {
         lead = retryLead;
       }
@@ -663,22 +682,26 @@ async function handleFacebookChange(change: any, pageId?: string) {
 
   if (!lead) {
     // Check for duplicate Facebook lead by name
-    if (senderName && !PLACEHOLDER_NAMES.includes(senderName)) {
+    if (senderName && !isPlaceholderName(senderName)) {
       const normalizedName = senderName.toLowerCase().trim();
       const fullNameHash = generateBlindIndex(normalizedName);
-      let { data: existingIdentity } = await supabase
+      const { data: existingIdentityRows } = await supabase
         .from("identities_v3")
-        .select("id, social_links, crm_leads_v3(id)")
+        .select("id, social_links, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
         .eq("social_links->>full_name_hash", fullNameHash)
         .eq("role", "LEAD")
-        .maybeSingle();
+        .order("created_at", { ascending: true })
+        .limit(1);
+      let existingIdentity = existingIdentityRows?.[0];
 
-      // Fallback: If hash search missed, scan identities directly by decrypting display_name
+      // Fallback: If hash search missed, scan recent identities by display_name only (avoid fetching social_links for all rows)
       if (!existingIdentity) {
         const { data: allLeadIdentities } = await supabase
           .from("identities_v3")
-          .select("id, display_name, social_links, crm_leads_v3(id)")
-          .eq("role", "LEAD");
+          .select("id, display_name, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
+          .eq("role", "LEAD")
+          .order("created_at", { ascending: false })
+          .limit(100);
 
         if (allLeadIdentities) {
           const matched = allLeadIdentities.find((i: any) => {
@@ -686,7 +709,12 @@ async function handleFacebookChange(change: any, pageId?: string) {
             return decName === normalizedName;
           });
           if (matched) {
-            existingIdentity = matched;
+            const { data: matchedFull } = await supabase
+              .from("identities_v3")
+              .select("id, social_links, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
+              .eq("id", matched.id)
+              .single();
+            if (matchedFull) existingIdentity = matchedFull;
           }
         }
       }
@@ -695,14 +723,15 @@ async function handleFacebookChange(change: any, pageId?: string) {
       if (!existingIdentity && customerPhone) {
         const cleanPhone = customerPhone.replace(/[\s-]/g, "");
         const phoneHash = generateBlindIndex(cleanPhone);
-        const { data: phoneIdentity } = await supabase
+        const { data: phoneIdentityRows } = await supabase
           .from("identities_v3")
-          .select("id, social_links, crm_leads_v3(id)")
+          .select("id, social_links, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
           .eq("social_links->>phone_hash", phoneHash)
           .eq("role", "LEAD")
-          .maybeSingle();
-        if (phoneIdentity) {
-          existingIdentity = phoneIdentity;
+          .order("created_at", { ascending: true })
+          .limit(1);
+        if (phoneIdentityRows?.[0]) {
+          existingIdentity = phoneIdentityRows[0];
         }
       }
 
@@ -710,19 +739,21 @@ async function handleFacebookChange(change: any, pageId?: string) {
       if (!existingIdentity && customerEmail) {
         const cleanEmail = customerEmail.trim().toLowerCase();
         const emailHash = generateBlindIndex(cleanEmail);
-        const { data: emailIdentity } = await supabase
+        const { data: emailIdentityRows } = await supabase
           .from("identities_v3")
-          .select("id, social_links, crm_leads_v3(id)")
+          .select("id, social_links, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
           .eq("social_links->>email_hash", emailHash)
           .eq("role", "LEAD")
-          .maybeSingle();
-        if (emailIdentity) {
-          existingIdentity = emailIdentity;
+          .order("created_at", { ascending: true })
+          .limit(1);
+        if (emailIdentityRows?.[0]) {
+          existingIdentity = emailIdentityRows[0];
         }
       }
 
-      if (existingIdentity?.crm_leads_v3?.[0]) {
-        lead = existingIdentity.crm_leads_v3[0] as { id: string };
+      const existingLead = extractFirstLead(existingIdentity);
+      if (existingIdentity && existingLead) {
+        lead = existingLead;
 
         // Bind the new Facebook PSID/LEADGEN ID to the existing identity
         const currentSocialLinks = (existingIdentity.social_links as Record<string, any>) || {};
@@ -854,35 +885,119 @@ async function handleMetaMessage(event: any, source: MetaPlatform, traceId?: str
     }
   }
 
-  const { data: identity } = await supabase
-    .from("identities_v3")
-    .select("id, display_name, crm_leads_v3(id)")
-    .eq(`social_links->>${hashKey}`, senderIdHash)
-    .maybeSingle();
+  const profileTargetOptions = entryId
+    ? source === "INSTAGRAM"
+      ? { instagramBusinessId: entryId }
+      : { pageId: entryId }
+    : undefined;
 
-  let lead = identity?.crm_leads_v3?.[0] as { id: string } | undefined;
+  const { data: identityRows, error: msgIdentityErr } = await supabase
+    .from("identities_v3")
+    .select("id, display_name, social_links, avatar_url, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
+    .eq(`social_links->>${hashKey}`, senderIdHash)
+    .order("created_at", { ascending: true })
+    .limit(1);
+  if (msgIdentityErr) {
+    console.error(`[Meta Webhook] Error looking up ${source} identity by ${hashKey}:`, msgIdentityErr);
+  }
+  const identity = identityRows?.[0];
+
+  let lead = extractFirstLead(identity);
+
+  // Auto-refresh placeholder display names (e.g. "INSTAGRAM Contact") with 24h cooldown to avoid repeated DB/API calls
+  if (identity && lead) {
+    const currentDecryptedName = (decrypt(identity.display_name) || identity.display_name || "").trim();
+    if (isPlaceholderName(currentDecryptedName)) {
+      const refreshCooldownKey = `meta_profile_refresh_cooldown:${identity.id}`;
+      const onCooldown = await safeRedisGet(refreshCooldownKey);
+      if (!onCooldown) {
+        await safeRedisSet(refreshCooldownKey, "1", 86400);
+        const refreshedProfile = await getMetaUserProfile(senderId, source, profileTargetOptions);
+        const refreshedName = (refreshedProfile?.name || refreshedProfile?.username || "")
+          .replace(/^@/, "")
+          .trim();
+        if (refreshedName && !isPlaceholderName(refreshedName)) {
+          const encryptedRefreshedName = encrypt(refreshedName);
+          const currentSocialLinks = (identity.social_links as Record<string, any>) || {};
+          await supabase
+            .from("identities_v3")
+            .update({
+              display_name: encryptedRefreshedName,
+              avatar_url: identity.avatar_url || refreshedProfile?.profile_pic || null,
+              social_links: {
+                ...currentSocialLinks,
+                full_name_hash: generateBlindIndex(refreshedName.toLowerCase()),
+                ...(refreshedProfile?.username ? { instagram_username: refreshedProfile.username } : {}),
+              },
+            })
+            .eq("id", identity.id);
+
+          await supabase
+            .from("identity_secrets_v3")
+            .update({
+              full_name_encrypted: encryptedRefreshedName,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("identity_id", identity.id);
+        }
+      }
+    }
+  }
+
+  // Edge case: identity already exists by senderIdHash, but has no crm_leads_v3 row yet — attach lead to existing identity
+  if (identity && !lead) {
+    const { data: tenant } = await supabase
+      .from("tenants_v3")
+      .select("id")
+      .limit(1)
+      .single();
+    const { data: attachedLead, error: attachErr } = await supabase
+      .from("crm_leads_v3")
+      .insert({
+        tenant_id: tenant?.id || null,
+        identity_id: identity.id,
+        status: "ACTIVE",
+        stage: "NEW",
+        source: source,
+        utm_data: {
+          utm_source: source.toLowerCase(),
+          ad_id: referralData?.ad_id || null,
+          campaign_id: referralData?.campaign_id || null,
+          referral_source: referralData?.source || (isStoryReply ? "STORY" : null),
+          referral_type: referralData?.type || null,
+          ref: referralData?.ref || null,
+        },
+      })
+      .select("id")
+      .single();
+    if (!attachErr && attachedLead) {
+      lead = attachedLead as { id: string };
+    }
+  }
 
   if (!lead) {
-    const profile = await getMetaUserProfile(senderId, source);
+    const profile = await getMetaUserProfile(senderId, source, profileTargetOptions);
     const rawDisplayName = (profile?.name || profile?.username || `${source} Contact`).trim();
     const cleanAccountName = rawDisplayName.replace(/^@/, "").trim();
 
     // Check for duplicate lead by clean display name / username
     let existingLead = null;
-    if (cleanAccountName && !PLACEHOLDER_NAMES.includes(cleanAccountName)) {
+    if (cleanAccountName && !isPlaceholderName(cleanAccountName)) {
       const fullNameHash = generateBlindIndex(cleanAccountName.toLowerCase());
-      let { data: existingIdentity } = await supabase
+      const { data: existingIdentityRows } = await supabase
         .from("identities_v3")
-        .select("id, display_name, social_links, crm_leads_v3(id)")
+        .select("id, display_name, social_links, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
         .eq("social_links->>full_name_hash", fullNameHash)
         .eq("role", "LEAD")
-        .maybeSingle();
+        .order("created_at", { ascending: true })
+        .limit(1);
+      let existingIdentity = existingIdentityRows?.[0];
 
-      // Fallback: scan identities directly by decrypting display_name
+      // Fallback: scan recent identities by display_name only (avoid fetching social_links for all rows)
       if (!existingIdentity) {
         const { data: allLeadIdentities } = await supabase
           .from("identities_v3")
-          .select("id, display_name, social_links, crm_leads_v3(id)")
+          .select("id, display_name, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
           .eq("role", "LEAD")
           .order("created_at", { ascending: false })
           .limit(100);
@@ -893,13 +1008,19 @@ async function handleMetaMessage(event: any, source: MetaPlatform, traceId?: str
             return decName.toLowerCase() === cleanAccountName.toLowerCase();
           });
           if (matched) {
-            existingIdentity = matched;
+            const { data: matchedFull } = await supabase
+              .from("identities_v3")
+              .select("id, display_name, social_links, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
+              .eq("id", matched.id)
+              .single();
+            if (matchedFull) existingIdentity = matchedFull;
           }
         }
       }
 
-      if (existingIdentity?.crm_leads_v3?.[0]) {
-        existingLead = existingIdentity.crm_leads_v3[0] as { id: string };
+      const matchedLead = extractFirstLead(existingIdentity);
+      if (existingIdentity && matchedLead) {
+        existingLead = matchedLead;
 
         // Bind the new PSID/SID to the existing identity
         const currentSocialLinks = (existingIdentity.social_links as Record<string, any>) || {};
@@ -1495,28 +1616,34 @@ async function handleInstagramChange(change: any, entryId?: string) {
   // 1. Find or Create Lead
   const instagramSidHash = generateBlindIndex(senderId);
 
-  const { data: identity } = await supabase
+  const { data: igIdentityRows, error: igIdentityErr } = await supabase
     .from("identities_v3")
-    .select("id, crm_leads_v3(id)")
+    .select("id, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
     .eq("social_links->>instagram_sid_hash", instagramSidHash)
-    .maybeSingle();
+    .order("created_at", { ascending: true })
+    .limit(1);
+  if (igIdentityErr) {
+    console.error("[Meta Webhook] Error looking up IG identity by SID hash:", igIdentityErr);
+  }
+  const identity = igIdentityRows?.[0];
 
-  let lead = identity?.crm_leads_v3?.[0] as { id: string } | undefined;
+  let lead = extractFirstLead(identity);
 
   // Deduplicate request using Upstash Redis to prevent double leads from Meta Webhook retries
-  if (redis && senderId) {
+  if (!lead && redis && senderId) {
     const lockKey = `lead_create_lock:${senderId}`;
     const isLocked = await redis.set(lockKey, "1", { nx: true, ex: 5 });
     if (!isLocked) {
       console.warn(`[Meta Webhook] Duplicate Instagram lead creation lock hit for sender ${senderId}. Retrying lookup.`);
       // Wait 1 second and re-query
       await new Promise((r) => setTimeout(r, 1000));
-      const { data: retryIdentity } = await supabase
+      const { data: retryRows } = await supabase
         .from("identities_v3")
-        .select("id, crm_leads_v3(id)")
+        .select("id, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
         .eq("social_links->>instagram_sid_hash", instagramSidHash)
-        .maybeSingle();
-      const retryLead = retryIdentity?.crm_leads_v3?.[0] as { id: string } | undefined;
+        .order("created_at", { ascending: true })
+        .limit(1);
+      const retryLead = extractFirstLead(retryRows?.[0]);
       if (retryLead) {
         lead = retryLead;
       }
@@ -1525,17 +1652,20 @@ async function handleInstagramChange(change: any, entryId?: string) {
 
   if (!lead) {
     // Check for duplicate Instagram lead by username/name
-    if (senderName && !PLACEHOLDER_NAMES.includes(senderName)) {
+    if (senderName && !isPlaceholderName(senderName)) {
       const fullNameHash = generateBlindIndex(senderName.toLowerCase().trim());
-      const { data: existingIdentity } = await supabase
+      const { data: existingIdentityRows } = await supabase
         .from("identities_v3")
-        .select("id, social_links, crm_leads_v3(id)")
+        .select("id, social_links, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
         .eq("social_links->>full_name_hash", fullNameHash)
         .eq("role", "LEAD")
-        .maybeSingle();
+        .order("created_at", { ascending: true })
+        .limit(1);
+      const existingIdentity = existingIdentityRows?.[0];
 
-      if (existingIdentity?.crm_leads_v3?.[0]) {
-        lead = existingIdentity.crm_leads_v3[0] as { id: string };
+      const existingLead = extractFirstLead(existingIdentity);
+      if (existingIdentity && existingLead) {
+        lead = existingLead;
 
         // Bind the new Instagram SID to the existing identity
         const currentSocialLinks = (existingIdentity.social_links as Record<string, any>) || {};
@@ -1647,13 +1777,18 @@ async function handleWhatsAppWebhook(message: any, contact: any) {
   // 1. Find or Create Lead by Phone
   const phoneHash = generateBlindIndex(from);
 
-  const { data: identity } = await supabase
+  const { data: waIdentityRows, error: waIdentityErr } = await supabase
     .from("identities_v3")
-    .select("id, crm_leads_v3(id)")
+    .select("id, crm_leads_v3!crm_leads_v3_identity_id_fkey(id)")
     .eq("social_links->>phone_hash", phoneHash)
-    .maybeSingle();
+    .order("created_at", { ascending: true })
+    .limit(1);
+  if (waIdentityErr) {
+    console.error("[Meta Webhook] Error looking up WA identity by phone hash:", waIdentityErr);
+  }
+  const identity = waIdentityRows?.[0];
 
-  let lead = identity?.crm_leads_v3?.[0] as { id: string } | undefined;
+  let lead = extractFirstLead(identity);
 
   if (!lead) {
     const { data: tenant } = await supabase
