@@ -389,6 +389,23 @@ export async function GET(req: NextRequest) {
           .filter((x): x is string => Boolean(x))
           .slice(0, 3);
 
+        const transitHighlightsEn = rawTransits
+          .map((t) => {
+            if (!t) return null;
+            const prefix = (t.type || t.transit_type || "").toUpperCase();
+            const label = (t.station_name_en || "").trim();
+            if (!label) return null;
+            const dist =
+              typeof t.distance_meters === "number" && t.distance_meters > 0
+                ? t.distance_meters >= 1000
+                  ? ` ${(t.distance_meters / 1000).toFixed(1)} km`
+                  : ` ${t.distance_meters} m`
+                : "";
+            return `${prefix ? `${prefix} ` : ""}${label}${dist}`.trim();
+          })
+          .filter((x): x is string => Boolean(x))
+          .slice(0, 3);
+
         const rawPlaces =
           !Array.isArray(details.transit_info) && Array.isArray(details.transit_info?.places)
             ? details.transit_info.places
@@ -588,6 +605,7 @@ export async function GET(req: NextRequest) {
           popularAreaCn: details.address_info?.popular_area_cn || undefined,
           transitStationsCn: transitStationsCn.length > 0 ? transitStationsCn : undefined,
           transitHighlights: transitHighlights.length > 0 ? transitHighlights : undefined,
+          transitHighlightsEn: transitHighlightsEn.length > 0 ? transitHighlightsEn : undefined,
           nearbyPlaces: nearbyPlaces.length > 0 ? nearbyPlaces : undefined,
           images,
           thumbnailUrl,
