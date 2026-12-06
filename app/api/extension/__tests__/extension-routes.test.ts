@@ -151,7 +151,7 @@ describe("CRM Extension API Routes", () => {
       ownerPhone: "0812345678",
       ownerLine: "somchai.line",
       ownerFacebookUrl: "https://www.facebook.com/somchai.owner",
-      sourceUrl: "https://www.facebook.com/groups/123/posts/456",
+      sourceUrl: "https://www.facebook.com/groups/123/permalink/456/",
       availabilityStatus: "OCCUPIED",
       availableFrom: "2026-12-20",
     });
@@ -192,7 +192,8 @@ describe("CRM Extension API Routes", () => {
           title: { th: "Ideo Rama 9" },
           address_info: { popular_area: "พระราม 9" },
           meta_data: {
-            property_source: "https://www.facebook.com/groups/999/posts/111",
+            property_source:
+              "https://www.facebook.com/groups/144508440973862/?multi_permalinks=1670411055050252",
             available_from: "พร้อมเข้าอยู่",
           },
         },
@@ -202,7 +203,10 @@ describe("CRM Extension API Routes", () => {
         display_name: "enc:พี่เอ",
         phone: "enc:0899998888",
         line_id: "enc:ae_owner",
-        social_links: { facebook_url: "enc:https://www.facebook.com/ae.owner" },
+        social_links: {
+          facebook_url:
+            "enc:https://www.facebook.com/groups/144508440973862/user/100001235673394/",
+        },
       },
     };
 
@@ -221,12 +225,24 @@ describe("CRM Extension API Routes", () => {
     expect(json200.ok).toBe(true);
     expect(json200.ownerName).toBe("พี่เอ");
     expect(json200.ownerPhone).toBe("0899998888");
+    expect(json200.ownerFacebookUrl).toBe("https://www.facebook.com/profile.php?id=100001235673394");
+    expect(json200.source).toBe(
+      "https://www.facebook.com/groups/144508440973862/permalink/1670411055050252/",
+    );
     expect(mockSendPhoto).toHaveBeenCalledTimes(1);
     const [, photoUrl, opts] = mockSendPhoto.mock.calls[0];
     expect(photoUrl).toBe("https://cdn.vccasset.com/cover.jpg");
     expect(opts.caption).toContain("พี่เอ");
     expect(opts.caption).toContain("0899998888");
-    expect(opts.caption).toContain("https://www.facebook.com/groups/999/posts/111");
+    expect(opts.caption).toContain(
+      "https://www.facebook.com/groups/144508440973862/permalink/1670411055050252/",
+    );
+    expect(opts.caption).toContain("https://www.facebook.com/profile.php?id=100001235673394");
+    const allButtons = (opts.reply_markup?.inline_keyboard || []).flat();
+    expect(allButtons).toContainEqual({
+      text: "💬 เปิด LINE เจ้าของ",
+      url: "https://line.me/ti/p/~ae_owner",
+    });
   });
 
   it("active-inquiries filters out OWNER/archived leads and supports 304 ETag", async () => {

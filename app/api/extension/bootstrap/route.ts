@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { redis } from "@/lib/redis";
 import { PROPERTY_TYPE_CONFIG } from "@/features/properties/labels";
 import { getTransitStationsAction } from "@/features/properties/actions/fetch-master-data";
+import { LEARNED_RULES_KEY, type StoredLearnedRules } from "@/app/api/extension/learning-feedback/route";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -54,6 +55,7 @@ interface BootstrapPayload {
   propertyTypes: Record<string, { th: string; en: string; cn: string }>;
   agents: CompactAgentContact[];
   projects: CompactProject[];
+  learnedRules?: StoredLearnedRules;
 }
 
 const getCachedPopularAreasForExt = unstable_cache(
@@ -236,11 +238,14 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const [popularAreas, rawStations, agents, projects] = await Promise.all([
+    const [popularAreas, rawStations, agents, projects, learnedRules] = await Promise.all([
       getCachedPopularAreasForExt(),
       getTransitStationsAction().catch(() => []),
       getCachedAgentContactsForExt().catch(() => []),
       getCachedProjectsForExt().catch(() => []),
+      redis
+        ? redis.get<StoredLearnedRules>(LEARNED_RULES_KEY).catch(() => null)
+        : Promise.resolve(null),
     ]);
 
     const transitStations: CompactStation[] = (rawStations || [])
@@ -279,6 +284,7 @@ export async function GET(req: NextRequest) {
       stations: transitStations,
       agents,
       projects,
+      lr: learnedRules?.updatedAt || "",
     });
     const version = crypto.createHash("sha1").update(hashSource).digest("hex").slice(0, 12);
 
@@ -290,6 +296,7 @@ export async function GET(req: NextRequest) {
       propertyTypes,
       agents,
       projects,
+      ...(learnedRules ? { learnedRules } : {}),
     };
 
     if (redis) {

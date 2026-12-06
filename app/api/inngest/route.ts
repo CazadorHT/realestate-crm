@@ -27,6 +27,7 @@ import {
   queuedInstagramPostWorker,
   queuedTikTokPostWorker,
 } from "@/lib/inngest/functions/social-queue";
+import { weeklyExtensionLearningDistillCron } from "@/lib/inngest/functions/extension-learning-cron";
 
 // ✅ Export the Inngest API route handler
 export const maxDuration = 300; // 5 minutes max duration for Vercel functions
@@ -57,6 +58,7 @@ export const { GET, POST, PUT } = serve({
     queuedFacebookPostWorker,
     queuedInstagramPostWorker,
     queuedTikTokPostWorker,
+    weeklyExtensionLearningDistillCron,
   ],
 });
 

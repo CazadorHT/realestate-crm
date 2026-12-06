@@ -51,6 +51,46 @@ function stripHtml(html: unknown): string {
     .trim();
 }
 
+function normalizeFbPostUrlForMobile(raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return trimmed;
+  try {
+    const u = new URL(trimmed);
+    if (!/(^|\.)facebook\.com$/i.test(u.hostname)) return trimmed;
+    const multi = u.searchParams.get("multi_permalinks");
+    const groupMatch = u.pathname.match(/^\/groups\/([^/]+)\/?$/i);
+    if (multi && groupMatch?.[1]) {
+      const firstPostId = multi.split(",")[0]?.replace(/\D/g, "");
+      if (firstPostId) {
+        return `https://www.facebook.com/groups/${groupMatch[1]}/permalink/${firstPostId}/`;
+      }
+    }
+    const postsMatch = u.pathname.match(/^\/groups\/([^/]+)\/posts\/(\d+)\/?/i);
+    if (postsMatch?.[1] && postsMatch?.[2]) {
+      return `https://www.facebook.com/groups/${postsMatch[1]}/permalink/${postsMatch[2]}/`;
+    }
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+function normalizeFbProfileUrlForMobile(raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return trimmed;
+  try {
+    const u = new URL(trimmed);
+    if (!/(^|\.)facebook\.com$/i.test(u.hostname)) return trimmed;
+    const groupUserMatch = u.pathname.match(/^\/groups\/[^/]+\/user\/(\d+)\/?/i);
+    if (groupUserMatch?.[1]) {
+      return `https://www.facebook.com/profile.php?id=${groupUserMatch[1]}`;
+    }
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -195,7 +235,7 @@ export async function GET(req: NextRequest) {
           const phone = (decrypt(o.phone) || o.phone || "").trim();
           const line = (decrypt(o.line_id) || o.line_id || "").trim();
           const fbRaw = typeof o.fb_url === "string" ? o.fb_url : "";
-          const facebookUrl = (decrypt(fbRaw) || fbRaw || "").trim();
+          const facebookUrl = normalizeFbProfileUrlForMobile((decrypt(fbRaw) || fbRaw || "").trim());
           ownerMap.set(o.id, {
             ...(name ? { name } : {}),
             ...(phone ? { phone } : {}),
@@ -484,7 +524,9 @@ export async function GET(req: NextRequest) {
           typeof details.meta_data?.property_source === "string"
             ? details.meta_data.property_source.trim()
             : "";
-        const sourceUrl = /^https?:\/\//i.test(rawSource) ? rawSource : undefined;
+        const sourceUrl = /^https?:\/\//i.test(rawSource)
+          ? normalizeFbPostUrlForMobile(rawSource)
+          : undefined;
         const sourceLabel = rawSource && !sourceUrl ? rawSource : undefined;
         const availabilityStatus =
           typeof details.meta_data?.availability_status === "string" &&
