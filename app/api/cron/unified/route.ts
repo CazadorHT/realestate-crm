@@ -92,6 +92,11 @@ async function handleCron(req: NextRequest) {
     // ═══════════════════════════════════════════════
     results.marketAlerts = await runMarketAlerts();
 
+    // ═══════════════════════════════════════════════
+    // TASK 5: Temp Social/TikTok Storage Cleanup (>7 days)
+    // ═══════════════════════════════════════════════
+    results.tempMediaCleanup = await runTempMediaCleanup(startTime);
+
     const duration = performance.now() - startTime;
     return NextResponse.json({
       success: true,
@@ -101,6 +106,12 @@ async function handleCron(req: NextRequest) {
         trashCleanup: results.trashCleanup ? { deleted: (results.trashCleanup as any).deleted_count } : null,
         rentNotifications: results.rentNotifications ? { sent: (results.rentNotifications as any).sent } : null,
         marketAlerts: results.marketAlerts ? { alerts: (results.marketAlerts as any).alerts_count } : null,
+        tempMediaCleanup: results.tempMediaCleanup
+          ? {
+              deleted: (results.tempMediaCleanup as any).deleted_count,
+              freed_mb: (results.tempMediaCleanup as any).freed_mb,
+            }
+          : null,
       }
     });
   } catch (error: unknown) {
@@ -674,6 +685,132 @@ async function runMarketAlerts() {
     };
   } catch (error: unknown) {
     console.error("Market alerts error:", error);
+    return { error: error instanceof Error ? error.message : "Unknown error" };
+  }
+}
+
+// ═══════════════════════════════════════════════
+// TASK 5: Temp Social/TikTok Media Cleanup (>7 days)
+// Prevents unbounded Storage growth from social-covers/, tiktok-cache/, tiktok-temp/
+// ═══════════════════════════════════════════════
+async function runTempMediaCleanup(startTime: number) {
+  const TEMP_FOLDERS = ["social-covers", "tiktok-cache", "tiktok-temp"] as const;
+  const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+  const REMOVE_BATCH_SIZE = 100;
+
+  try {
+    const supabase = createAdminClient();
+    const cutoffMs = Date.now() - RETENTION_MS;
+    const toDelete: string[] = [];
+    let freedBytes = 0;
+
+    for (const rootFolder of TEMP_FOLDERS) {
+      if (performance.now() - startTime > MAX_RUNTIME_MS) break;
+
+      const { data: entries, error } = await supabase.storage
+        .from("property-images")
+        .list(rootFolder, { limit: 1000, offset: 0 });
+
+      if (error || !entries) continue;
+
+      for (const entry of entries) {
+        if (performance.now() - startTime > MAX_RUNTIME_MS) break;
+
+        if (entry.id) {
+          const ts = new Date(entry.updated_at || entry.created_at || 0).getTime();
+          if (ts > 0 && ts < cutoffMs) {
+            toDelete.push(`${rootFolder}/${entry.name}`);
+            freedBytes += Number((entry.metadata as { size?: number } | null)?.size || 0);
+          }
+          continue;
+        }
+
+        // Nested subfolder (e.g. social-covers/{propertyId}/cover_*.jpg)
+        const subPath = `${rootFolder}/${entry.name}`;
+        const { data: subFiles } = await supabase.storage
+          .from("property-images")
+          .list(subPath, { limit: 1000, offset: 0 });
+
+        for (const file of subFiles || []) {
+          if (!file.id) continue;
+          const ts = new Date(file.updated_at || file.created_at || 0).getTime();
+          if (ts > 0 && ts < cutoffMs) {
+            toDelete.push(`${subPath}/${file.name}`);
+            freedBytes += Number((file.metadata as { size?: number } | null)?.size || 0);
+          }
+        }
+      }
+    }
+
+    let deletedCount = 0;
+    for (let i = 0; i < toDelete.length; i += REMOVE_BATCH_SIZE) {
+      if (performance.now() - startTime > MAX_RUNTIME_MS) break;
+      const chunk = toDelete.slice(i, i + REMOVE_BATCH_SIZE);
+      const { error: rmErr } = await supabase.storage
+        .from("property-images")
+        .remove(chunk);
+      if (rmErr) {
+        console.error("[TempMediaCleanup] Batch remove error:", rmErr.message);
+      } else {
+        deletedCount += chunk.length;
+      }
+    }
+
+    // Part B: Stale abandoned property_image_uploads (status = 'TEMP' older than 24h)
+    // Catches images left behind when users close the browser tab / refresh / lose network during property creation
+    let staleTempRowsDeleted = 0;
+    if (performance.now() - startTime <= MAX_RUNTIME_MS) {
+      const cutoff24hIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { data: staleRows, error: staleErr } = await supabase
+        .from("property_image_uploads")
+        .select("id, storage_path")
+        .eq("status", "TEMP")
+        .lt("created_at", cutoff24hIso)
+        .limit(500);
+
+      if (!staleErr && staleRows && staleRows.length > 0) {
+        const stalePaths = staleRows
+          .map((r) => r.storage_path)
+          .filter((p): p is string => typeof p === "string" && p.length > 0)
+          .flatMap((p) =>
+            p.endsWith(".webp") && !p.endsWith("-thumb.webp")
+              ? [p, p.replace(/\.webp$/i, "-thumb.webp")]
+              : [p]
+          );
+
+        for (let i = 0; i < stalePaths.length; i += REMOVE_BATCH_SIZE) {
+          if (performance.now() - startTime > MAX_RUNTIME_MS) break;
+          const chunk = stalePaths.slice(i, i + REMOVE_BATCH_SIZE);
+          const { error: rmErr } = await supabase.storage
+            .from("property-images")
+            .remove(chunk);
+          if (rmErr) {
+            console.error("[TempMediaCleanup] Stale TEMP storage remove error:", rmErr.message);
+          } else {
+            deletedCount += chunk.length;
+          }
+        }
+
+        const staleIds = staleRows.map((r) => r.id);
+        const { error: updErr } = await supabase
+          .from("property_image_uploads")
+          .update({ status: "DELETED" })
+          .in("id", staleIds);
+
+        if (!updErr) {
+          staleTempRowsDeleted = staleIds.length;
+        }
+      }
+    }
+
+    return {
+      success: true,
+      deleted_count: deletedCount,
+      stale_temp_uploads_cleaned: staleTempRowsDeleted,
+      freed_mb: Number((freedBytes / (1024 * 1024)).toFixed(2)),
+    };
+  } catch (error: unknown) {
+    console.error("Temp media cleanup error:", error);
     return { error: error instanceof Error ? error.message : "Unknown error" };
   }
 }

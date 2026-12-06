@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { 
-  Search, Edit2, Loader2, AlertCircle, ExternalLink, Plus, ArrowUpDown, RotateCcw, X
+  Search, Edit2, Loader2, AlertCircle, ExternalLink, Plus, ArrowUpDown, RotateCcw, X,
+  Sparkles, Link2, ChevronDown, Square
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,8 +16,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { 
-  getTransitStationsWithCountsAction, 
+  getTransitStationsWithCountsAction,
+  bulkGenerateStationSlugsAction,
+  generateAndSaveStationSeoAction,
+  revalidateTransitStationsCacheAction,
 } from "@/features/properties/actions/fetch-master-data";
 import { StationEditDialog } from "./components/StationEditDialog";
 import { LOGO_PATHS } from "@/components/public/near-station/helpers/station-selector-helpers";
@@ -113,6 +125,38 @@ export default function TransitStationsAdminPage() {
   const [isEditOpen, setIsEditOpen] = React.useState(false);
   const [dialogMode, setDialogMode] = React.useState<"add" | "edit">("edit");
   const [currentStation, setCurrentStation] = React.useState<StationItem | null>(null);
+
+  // Bulk Slug / AI SEO state
+  const [isBulkRunning, setIsBulkRunning] = React.useState(false);
+  const [bulkProgress, setBulkProgress] = React.useState<{
+    mode: "slug" | "ai";
+    current: number;
+    total: number;
+    succeeded: number;
+    failed: number;
+    currentName: string;
+  } | null>(null);
+  const stopBulkRef = React.useRef(false);
+
+  const isStationIncomplete = React.useCallback((st: StationItem) => {
+    const meta = st.metadata || {};
+    const hasSlug = Boolean(meta.slug?.trim());
+    const hasTitle = Boolean(meta.seo_title?.trim());
+    const hasMetaDesc = Boolean(meta.seo_description?.trim());
+    const hasContent = Boolean(meta.description?.th?.trim() || meta.description?.en?.trim());
+    return !hasSlug || !hasTitle || !hasMetaDesc || !hasContent;
+  }, []);
+
+  const { missingSlugStations, missingSeoWithProps, missingSeoAll } = React.useMemo(() => {
+    const noSlug = stations.filter((st) => !st.metadata?.slug?.trim());
+    const incompleteAll = stations.filter(isStationIncomplete);
+    const incompleteWithProps = incompleteAll.filter((st) => (st.property_count || 0) > 0);
+    return {
+      missingSlugStations: noSlug,
+      missingSeoWithProps: incompleteWithProps,
+      missingSeoAll: incompleteAll,
+    };
+  }, [stations, isStationIncomplete]);
 
   const loadStations = React.useCallback(async () => {
     setIsLoading(true);
@@ -233,6 +277,144 @@ export default function TransitStationsAdminPage() {
     return result;
   }, [stations, searchQuery, lineFilter, propertyFilter, sortBy, isEn]);
 
+  const handleBulkGenerateSlugs = async () => {
+    if (isBulkRunning) return;
+    if (missingSlugStations.length === 0) {
+      toast.info(isEn ? "All stations already have URL slugs!" : "ทุกสถานีมี URL Slug ครบแล้วครับ");
+      return;
+    }
+
+    setIsBulkRunning(true);
+    setBulkProgress({
+      mode: "slug",
+      current: 0,
+      total: missingSlugStations.length,
+      succeeded: 0,
+      failed: 0,
+      currentName: isEn ? "Generating URL slugs..." : "กำลังสร้าง URL Slug ทั้งหมด...",
+    });
+
+    const toastId = toast.loading(
+      isEn
+        ? `Generating URL slugs for ${missingSlugStations.length} stations...`
+        : `กำลังสร้าง URL Slug ให้ ${missingSlugStations.length} สถานี...`
+    );
+
+    try {
+      const res = await bulkGenerateStationSlugsAction();
+      if (!res.success) {
+        throw new Error(res.message || "Failed to generate slugs");
+      }
+      toast.success(
+        isEn
+          ? `Generated URL slugs for ${res.updatedCount} stations! ✨`
+          : `สร้าง URL Slug สำเร็จ ${res.updatedCount} สถานี! ✨`,
+        { id: toastId }
+      );
+      await loadStations();
+    } catch (err: any) {
+      toast.error(err?.message || (isEn ? "Failed to generate slugs" : "สร้าง Slug ไม่สำเร็จ"), { id: toastId });
+    } finally {
+      setIsBulkRunning(false);
+      setBulkProgress(null);
+    }
+  };
+
+  const handleBulkGenerateAiSeo = async (targets: StationItem[]) => {
+    if (isBulkRunning) return;
+    if (targets.length === 0) {
+      toast.info(isEn ? "All target stations already have complete SEO!" : "สถานีที่เลือกมีข้อมูล SEO ครบหมดแล้วครับ");
+      return;
+    }
+
+    stopBulkRef.current = false;
+    setIsBulkRunning(true);
+
+    let succeeded = 0;
+    let failed = 0;
+    let processed = 0;
+
+    setBulkProgress({
+      mode: "ai",
+      current: 0,
+      total: targets.length,
+      succeeded: 0,
+      failed: 0,
+      currentName: targets[0]?.label?.th || targets[0]?.code || "",
+    });
+
+    const CONCURRENCY = 2;
+    try {
+      for (let i = 0; i < targets.length; i += CONCURRENCY) {
+        if (stopBulkRef.current) break;
+
+        const batch = targets.slice(i, i + CONCURRENCY);
+        const batchNames = batch
+          .map((s) => (isEn ? s.label?.en || s.label?.th : s.label?.th || s.label?.en))
+          .join(", ");
+
+        setBulkProgress({
+          mode: "ai",
+          current: processed,
+          total: targets.length,
+          succeeded,
+          failed,
+          currentName: batchNames,
+        });
+
+        const settled = await Promise.all(
+          batch.map((st) => generateAndSaveStationSeoAction(st.code))
+        );
+
+        for (const r of settled) {
+          processed += 1;
+          if (r.success) succeeded += 1;
+          else failed += 1;
+        }
+
+        setBulkProgress({
+          mode: "ai",
+          current: processed,
+          total: targets.length,
+          succeeded,
+          failed,
+          currentName: batchNames,
+        });
+      }
+
+      if (succeeded > 0) {
+        await revalidateTransitStationsCacheAction();
+        await loadStations();
+      }
+
+      if (stopBulkRef.current) {
+        toast.info(
+          isEn
+            ? `Stopped: generated ${succeeded}/${targets.length} stations (saved).`
+            : `หยุดแล้ว: เจนสำเร็จ ${succeeded}/${targets.length} สถานี (บันทึกแล้ว)`
+        );
+      } else if (failed === 0) {
+        toast.success(
+          isEn
+            ? `AI SEO generated for all ${succeeded} stations! ✨`
+            : `เจน Slug + AI SEO สำเร็จครบ ${succeeded} สถานี! ✨`
+        );
+      } else {
+        toast.warning(
+          isEn
+            ? `Completed: ${succeeded} succeeded, ${failed} failed.`
+            : `เสร็จสิ้น: สำเร็จ ${succeeded} สถานี, ล้มเหลว ${failed} สถานี`
+        );
+      }
+    } catch (err: any) {
+      toast.error(err?.message || (isEn ? "Bulk AI SEO failed" : "เกิดข้อผิดพลาดในการเจน AI SEO"));
+    } finally {
+      setIsBulkRunning(false);
+      setBulkProgress(null);
+      stopBulkRef.current = false;
+    }
+  };
+
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-7xl mx-auto pb-16">
       {/* Header */}
@@ -252,16 +434,154 @@ export default function TransitStationsAdminPage() {
             </p>
           </div>
 
-          <Button
-            type="button"
-            onClick={handleOpenAdd}
-            className="h-12 px-6 rounded-2xl bg-indigo-500 hover:bg-indigo-600 text-white font-semibold shadow-lg shadow-indigo-500/25 transition-all duration-300 hover:scale-105 flex items-center gap-2 self-start md:self-auto shrink-0 cursor-pointer"
-          >
-            <Plus className="h-5 w-5" />
-            {isEn ? "Add New Station" : "เพิ่มสถานีรถไฟฟ้าใหม่"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3 self-start md:self-auto shrink-0">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  disabled={isBulkRunning || isLoading}
+                  className="h-12 px-5 rounded-2xl bg-white/15 hover:bg-white/25 text-white border border-white/25 font-semibold backdrop-blur-sm transition-all duration-300 flex items-center gap-2 cursor-pointer"
+                >
+                  {isBulkRunning ? (
+                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4.5 w-4.5 text-amber-300" />
+                  )}
+                  {isEn ? "Auto-Generate SEO" : "เจน Slug / AI SEO ทั้งหมด"}
+                  <ChevronDown className="h-4 w-4 opacity-80" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-80 rounded-2xl p-2 shadow-xl border-slate-200">
+                <DropdownMenuLabel className="text-xs font-bold text-slate-500 px-2.5 py-1.5">
+                  {isEn ? "Bulk Generation Options" : "เลือกโหมดเจนข้อมูลสถานีอัตโนมัติ"}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={handleBulkGenerateSlugs}
+                  disabled={missingSlugStations.length === 0}
+                  className="rounded-xl p-2.5 cursor-pointer flex items-start gap-2.5"
+                >
+                  <Link2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-slate-800">
+                      {isEn
+                        ? `Generate Missing URL Slugs (${missingSlugStations.length})`
+                        : `เจนเฉพาะ URL Slug ที่ยังว่าง (${missingSlugStations.length} สถานี)`}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {isEn
+                        ? "Instant & free (no AI tokens used)"
+                        : "ฟรี ไม่ใช้ AI • เสร็จภายใน 1 วินาที"}
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => handleBulkGenerateAiSeo(missingSeoWithProps)}
+                  disabled={missingSeoWithProps.length === 0}
+                  className="rounded-xl p-2.5 cursor-pointer flex items-start gap-2.5"
+                >
+                  <Sparkles className="h-4 w-4 text-indigo-600 mt-0.5 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-slate-800">
+                      {isEn
+                        ? `AI SEO for Stations with Listings (${missingSeoWithProps.length})`
+                        : `เจน Slug + AI SEO เฉพาะสถานีที่มีทรัพย์ (${missingSeoWithProps.length} สถานี)`}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {isEn
+                        ? "Recommended: saves AI tokens & prioritizes active pages"
+                        : "แนะนำ: ประหยัด token ทำหน้าที่มีประกาศก่อน"}
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => handleBulkGenerateAiSeo(missingSeoAll)}
+                  disabled={missingSeoAll.length === 0}
+                  className="rounded-xl p-2.5 cursor-pointer flex items-start gap-2.5"
+                >
+                  <Sparkles className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-slate-800">
+                      {isEn
+                        ? `AI SEO for All Incomplete Stations (${missingSeoAll.length})`
+                        : `เจน Slug + AI SEO ทุกสถานีที่ยังขาด (${missingSeoAll.length} สถานี)`}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {isEn
+                        ? "Fills Slug, Title, Meta Desc & 4-lang Content (can stop anytime)"
+                        : "เติมครบ Slug, Title, Meta Desc, Content 4 ภาษา (กดหยุดได้ตลอด)"}
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <Button
+              type="button"
+              onClick={handleOpenAdd}
+              className="h-12 px-6 rounded-2xl bg-indigo-500 hover:bg-indigo-600 text-white font-semibold shadow-lg shadow-indigo-500/25 transition-all duration-300 hover:scale-105 flex items-center gap-2 cursor-pointer"
+            >
+              <Plus className="h-5 w-5" />
+              {isEn ? "Add New Station" : "เพิ่มสถานีรถไฟฟ้าใหม่"}
+            </Button>
+          </div>
         </div>
       </div>
+
+      {/* Live Bulk Generation Progress Banner */}
+      {bulkProgress && (
+        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Loader2 className="h-4.5 w-4.5 animate-spin text-indigo-600 shrink-0" />
+              <div className="text-sm font-bold text-indigo-950">
+                {bulkProgress.mode === "slug"
+                  ? (isEn ? "Generating URL Slugs..." : "กำลังสร้าง URL Slug...")
+                  : (isEn
+                      ? `Generating AI SEO: ${bulkProgress.current} / ${bulkProgress.total} stations`
+                      : `กำลังเจน AI SEO: ${bulkProgress.current} / ${bulkProgress.total} สถานี`)}
+              </div>
+              {bulkProgress.mode === "ai" && (
+                <span className="text-xs font-medium text-indigo-700 bg-white px-2.5 py-0.5 rounded-full border border-indigo-200">
+                  {isEn
+                    ? `✓ ${bulkProgress.succeeded} saved${bulkProgress.failed > 0 ? ` • ✕ ${bulkProgress.failed} failed` : ""}`
+                    : `✓ สำเร็จ ${bulkProgress.succeeded}${bulkProgress.failed > 0 ? ` • ✕ พลาด ${bulkProgress.failed}` : ""}`}
+                </span>
+              )}
+            </div>
+            {bulkProgress.mode === "ai" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  stopBulkRef.current = true;
+                  toast.info(isEn ? "Stopping after current batch..." : "กำลังหยุดหลังจบชุดปัจจุบัน...");
+                }}
+                className="h-8 px-3 rounded-xl border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                {isEn ? "Stop" : "หยุด"}
+              </Button>
+            )}
+          </div>
+          <div className="w-full h-2 bg-indigo-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-indigo-600 transition-all duration-300 rounded-full"
+              style={{
+                width: `${bulkProgress.total > 0 ? Math.max(4, Math.round((bulkProgress.current / bulkProgress.total) * 100)) : 100}%`,
+              }}
+            />
+          </div>
+          {bulkProgress.currentName && (
+            <div className="text-xs text-indigo-700/80 truncate">
+              {isEn ? "Processing: " : "กำลังทำ: "}
+              <span className="font-semibold text-indigo-900">{bulkProgress.currentName}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Filter and Search controls */}
       <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-xs space-y-4">

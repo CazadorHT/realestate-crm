@@ -344,6 +344,206 @@ Return ONLY the raw JSON string. Do not include markdown code block syntax (like
   }
 }
 
+function buildStationSlug(
+  code: string,
+  labelEn?: string | null,
+  transitType?: string | null,
+): string {
+  const fromCode = (code || "")
+    .toLowerCase()
+    .trim()
+    .replace(/_/g, "-")
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+
+  if (fromCode) return fromCode;
+
+  const prefix = (transitType || "bts")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const namePart = (labelEn || "station")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `${prefix}-${namePart}`.replace(/-+/g, "-");
+}
+
+export async function revalidateTransitStationsCacheAction() {
+  const ctx = await requireAuthContext();
+  assertStaff(ctx.role);
+
+  revalidateTag("master-data", "seconds");
+  revalidateTag("transit-types", "seconds");
+  revalidateTag("transit-stations", "seconds");
+  revalidateTag("public-data", "seconds");
+
+  revalidatePath("/protected/admin/transit-stations");
+  revalidatePath("/(public)/near-station", "layout");
+  revalidatePath("/(public)/properties", "layout");
+
+  const { purgeCloudflareCache } = await import("@/lib/cloudflare");
+  purgeCloudflareCache(["/near-station", "/en/near-station", "/zh/near-station", "/ru/near-station"]).catch((e) =>
+    console.error("[Cloudflare] Transit stations purge failed:", e)
+  );
+
+  return { success: true };
+}
+
+/**
+ * Bulk-generate URL slugs (no AI, instant & free) for all transit stations missing a slug.
+ */
+export async function bulkGenerateStationSlugsAction() {
+  try {
+    const ctx = await requireAuthContext();
+    assertStaff(ctx.role);
+
+    const { data: rows, error } = await ctx.supabase
+      .from("ref_master_data")
+      .select("code, label, metadata")
+      .eq("type", "TRANSIT_STATION")
+      .order("sort_order", { ascending: true });
+
+    if (error) throw error;
+
+    const usedSlugs = new Set<string>();
+    for (const r of rows || []) {
+      const existing = ((r.metadata as Record<string, any> | null)?.slug || "").trim().toLowerCase();
+      if (existing) usedSlugs.add(existing);
+    }
+
+    const updates: Array<{ code: string; metadata: Record<string, any> }> = [];
+    for (const r of rows || []) {
+      const meta = ((r.metadata as Record<string, any> | null) || {});
+      if (typeof meta.slug === "string" && meta.slug.trim()) continue;
+
+      const labelObj = (r.label as Record<string, string> | null) || {};
+      const baseSlug = buildStationSlug(r.code, labelObj.en || labelObj.th, meta.transit_type);
+      let candidate = baseSlug;
+      let suffix = 2;
+      while (usedSlugs.has(candidate)) {
+        candidate = `${baseSlug}-${suffix++}`;
+      }
+      usedSlugs.add(candidate);
+
+      updates.push({
+        code: r.code,
+        metadata: { ...meta, slug: candidate },
+      });
+    }
+
+    const CHUNK_SIZE = 20;
+    for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
+      const chunk = updates.slice(i, i + CHUNK_SIZE);
+      await Promise.all(
+        chunk.map((item) =>
+          ctx.supabase
+            .from("ref_master_data")
+            .update({ metadata: item.metadata })
+            .eq("type", "TRANSIT_STATION")
+            .eq("code", item.code)
+        )
+      );
+    }
+
+    if (updates.length > 0) {
+      await revalidateTransitStationsCacheAction();
+    }
+
+    return {
+      success: true,
+      updatedCount: updates.length,
+      totalCount: (rows || []).length,
+    };
+  } catch (err: any) {
+    console.error("bulkGenerateStationSlugsAction error:", err);
+    return {
+      success: false,
+      updatedCount: 0,
+      totalCount: 0,
+      message: err.message || "ล้มเหลวในการสร้าง Slug อัตโนมัติ",
+    };
+  }
+}
+
+/**
+ * Generate & save Slug + AI SEO (Title, Meta Desc, 4-language Content) for a single station.
+ * Used by the bulk progress runner so each call is fast, resumable, and never hits serverless timeouts.
+ */
+export async function generateAndSaveStationSeoAction(stationCode: string) {
+  try {
+    const ctx = await requireAuthContext();
+    assertStaff(ctx.role);
+
+    const { data: station, error } = await ctx.supabase
+      .from("ref_master_data")
+      .select("code, label, metadata")
+      .eq("type", "TRANSIT_STATION")
+      .eq("code", stationCode)
+      .single();
+
+    if (error || !station) {
+      throw new Error(error?.message || `ไม่พบสถานี ${stationCode}`);
+    }
+
+    const labelObj = (station.label as Record<string, string> | null) || {};
+    const meta = (station.metadata as Record<string, any> | null) || {};
+    const labelTh = labelObj.th || labelObj.en || station.code;
+    const labelEn = labelObj.en || labelTh;
+    const transitType = meta.transit_type || "BTS";
+
+    const slug = (typeof meta.slug === "string" && meta.slug.trim())
+      ? meta.slug.trim().toLowerCase()
+      : buildStationSlug(station.code, labelEn, transitType);
+
+    const existingDesc = (meta.description as Record<string, string> | null) || {};
+    const hasTitle = Boolean(meta.seo_title?.trim());
+    const hasMetaDesc = Boolean(meta.seo_description?.trim());
+    const hasContent = Boolean(existingDesc.th?.trim() || existingDesc.en?.trim());
+
+    let nextMeta: Record<string, any> = { ...meta, slug };
+
+    // Only call Gemini if any SEO field is missing
+    if (!hasTitle || !hasMetaDesc || !hasContent) {
+      const aiRes = await generateAIStationDataAction(labelTh, labelEn, transitType);
+      if (!aiRes.success || !aiRes.data) {
+        throw new Error(aiRes.message || "AI generation failed");
+      }
+      const d = aiRes.data;
+      nextMeta = {
+        ...nextMeta,
+        seo_title: hasTitle ? meta.seo_title : (d.seoTitle || "").trim(),
+        seo_description: hasMetaDesc ? meta.seo_description : (d.seoDescription || "").trim(),
+        description: {
+          th: existingDesc.th?.trim() || d.descriptionTh?.trim() || undefined,
+          en: existingDesc.en?.trim() || d.descriptionEn?.trim() || undefined,
+          cn: existingDesc.cn?.trim() || d.descriptionCn?.trim() || undefined,
+          ru: existingDesc.ru?.trim() || d.descriptionRu?.trim() || undefined,
+        },
+      };
+    }
+
+    const { error: saveErr } = await ctx.supabase
+      .from("ref_master_data")
+      .update({ metadata: nextMeta })
+      .eq("type", "TRANSIT_STATION")
+      .eq("code", station.code);
+
+    if (saveErr) throw saveErr;
+
+    return { success: true, code: station.code, slug };
+  } catch (err: any) {
+    console.error(`generateAndSaveStationSeoAction(${stationCode}) error:`, err);
+    return {
+      success: false,
+      code: stationCode,
+      message: err.message || "ล้มเหลวในการเจนข้อมูล SEO สถานี",
+    };
+  }
+}
+
 /**
  * Fetch all transit stations with the count of active properties near them
  */
@@ -463,6 +663,22 @@ export async function getProvincePropertyCountsAction(): Promise<Record<string, 
     return await unstable_cache(
       async () => {
         const supabase = createPublicClient();
+        const rpcRes =
+          typeof (supabase as any).rpc === "function"
+            ? await (supabase as any).rpc("get_public_province_counts")
+            : { data: null, error: { message: "rpc unavailable" } };
+
+        if (!rpcRes?.error && Array.isArray(rpcRes?.data)) {
+          const counts: Record<string, number> = {};
+          for (const row of rpcRes.data) {
+            if (row?.province) {
+              counts[row.province] = Number(row.property_count) || 0;
+            }
+          }
+          return counts;
+        }
+
+        // Fallback before SQL migration is pushed
         const { data, error } = await supabase
           .from("properties_details")
           .select("province:address_info->>province")

@@ -1,4 +1,4 @@
-import { getDeletedBlogPostsAction } from "@/features/blog/actions";
+import { getDeletedBlogPostsAction, getBlogLeadAttributionStatsAction } from "@/features/blog/actions";
 import { BlogsPageView } from "@/features/blog/components/BlogsPageView";
 import { SuccessAnimation } from "@/components/settings/SuccessAnimation";
 import { getAllBlogPosts, BlogPost } from "@/lib/services/blog";
@@ -13,6 +13,11 @@ export default async function BlogsPage(props: {
   
   let posts: BlogPost[] = [];
   let totalPosts = 0;
+
+  const leadStatsRes = tab !== "trash"
+    ? await getBlogLeadAttributionStatsAction().catch(() => null)
+    : null;
+  const blogLeadStats = leadStatsRes?.data || { totalBlogLeads: 0, leadsBySlug: {} };
 
   if (tab === "trash") {
     const result = await getDeletedBlogPostsAction();
@@ -32,6 +37,7 @@ export default async function BlogsPage(props: {
         totalPosts={totalPosts}
         page={page}
         tab={tab}
+        blogLeadStats={blogLeadStats}
       />
     </div>
   );

@@ -6,15 +6,18 @@ import {
   AlertCircle,
   Clock,
   TrendingUp,
+  Users,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { BlogLeadAttributionStats } from "@/features/blog/types";
 
 interface BlogStatsProps {
   posts: any[];
+  blogLeadStats?: BlogLeadAttributionStats;
 }
 
-export function BlogStats({ posts }: BlogStatsProps) {
+export function BlogStats({ posts, blogLeadStats }: BlogStatsProps) {
   const { language } = useLanguage();
   const isEn = language === "en";
 
@@ -37,7 +40,7 @@ export function BlogStats({ posts }: BlogStatsProps) {
   ).length;
 
   return (
-    <div className="grid gap-4 grid-cols-2 lg:grid-cols-5">
+    <div className="grid gap-4 grid-cols-2 lg:grid-cols-6">
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
           <CardTitle className="text-sm font-medium">
@@ -115,6 +118,23 @@ export function BlogStats({ posts }: BlogStatsProps) {
           </div>
           <p className="text-xs text-slate-500 mt-1">
             {isEn ? "Past 7 days" : "ในรอบ 7 วันที่ผ่านมา"}
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card className="border-emerald-200/70 bg-emerald-50/30">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+          <CardTitle className="text-sm font-medium text-emerald-900">
+            {isEn ? "Blog Leads (ROI)" : "Lead จากบทความ"}
+          </CardTitle>
+          <Users className="h-4 w-4 text-emerald-600" />
+        </CardHeader>
+        <CardContent>
+          <div className="text-2xl font-bold text-emerald-700">
+            {blogLeadStats?.totalBlogLeads ?? 0}
+          </div>
+          <p className="text-xs text-emerald-700/80 mt-1">
+            {isEn ? "Attributed inquiries" : "ลูกค้าทักจากหน้าบทความ"}
           </p>
         </CardContent>
       </Card>

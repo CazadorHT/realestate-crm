@@ -61,6 +61,30 @@ export function BlogDetailContent({
   );
 
   const [isExpanded, setIsExpanded] = useState(false);
+  const [blogSlug, setBlogSlug] = useState<string>("");
+  const [refAgentId, setRefAgentId] = useState<string>("");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    const blogIdx = parts.indexOf("blog");
+    const detectedSlug = blogIdx >= 0 && parts[blogIdx + 1] ? parts[blogIdx + 1] : "";
+    const detectedRef = new URLSearchParams(window.location.search).get("ref") || "";
+
+    setBlogSlug(detectedSlug);
+    setRefAgentId(detectedRef);
+
+    if (detectedSlug || detectedRef) {
+      try {
+        sessionStorage.setItem(
+          "vcc_blog_attribution",
+          JSON.stringify({ blogSlug: detectedSlug, refAgentId: detectedRef, ts: Date.now() }),
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, []);
   const [isTooLong, setIsTooLong] = useState(false);
   const [currentUrl, setCurrentUrl] = useState("");
   const MAX_HEIGHT = 800;
@@ -291,6 +315,8 @@ export function BlogDetailContent({
         onOpenChange={setContactOpen}
         propertyTitle={`[Blog Inquiry] ${title}`}
         defaultMessage={`${t("blog.contact_agent_msg")}: ${title}`}
+        sourceBlogSlug={blogSlug}
+        referralAgentId={refAgentId}
       />
     </div>
   );

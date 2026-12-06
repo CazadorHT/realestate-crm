@@ -250,8 +250,8 @@ export function constructLeadRequirementText(lead: {
 
 /**
  * Generates an image using Google's Gemini Image Models REST API
- * Primary: gemini-2.5-flash-image (Nano Banana)
- * Fallback: gemini-3.1-flash-image (Nano Banana 2)
+ * Primary: gemini-3.1-flash-image (Nano Banana 2)
+ * Fallback: gemini-2.5-flash-image (Nano Banana)
  */
 export async function generateImagenImage(
   prompt: string,
@@ -264,7 +264,7 @@ export async function generateImagenImage(
     return null;
   }
 
-  const model = useFallbackModel ? "gemini-3.1-flash-image" : "gemini-2.5-flash-image";
+  const model = useFallbackModel ? "gemini-2.5-flash-image" : "gemini-3.1-flash-image";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
   const payload = {
@@ -328,7 +328,7 @@ export async function generateImagenImage(
     
     // If we haven't tried the fallback model yet, try it now!
     if (!useFallbackModel) {
-      console.log("🔄 Falling back to model: gemini-3.1-flash-image (Nano Banana 2)...");
+      console.log("🔄 Falling back to model: gemini-2.5-flash-image (Nano Banana)...");
       return generateImagenImage(prompt, retryCount, true);
     }
     

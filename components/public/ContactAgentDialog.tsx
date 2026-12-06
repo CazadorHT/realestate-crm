@@ -71,6 +71,8 @@ interface ContactAgentDialogProps {
   defaultMessage?: string;
   initialIntent?: IntentKey;
   language?: Language;
+  sourceBlogSlug?: string;
+  referralAgentId?: string;
 }
 
 interface IntentConfig {
@@ -379,6 +381,8 @@ export function ContactAgentDialog({
   defaultMessage = "",
   initialIntent,
   language: customLanguage,
+  sourceBlogSlug,
+  referralAgentId,
 }: ContactAgentDialogProps) {
   const { language: globalLanguage, t: globalT } = useLanguage();
   const language = (customLanguage || globalLanguage) as Language;
@@ -547,9 +551,47 @@ export function ContactAgentDialog({
 
     // Build compound message with selected intent
     const baseIntentText = currentIntentObj.defaultMessage[language] || currentIntentObj.defaultMessage.th;
-    const finalMessage = customNote.trim() 
+    let finalMessage = customNote.trim() 
       ? `[${currentIntentObj.title[language] || currentIntentObj.title.th}] ${customNote.trim()}`
       : baseIntentText;
+
+    // Blog-to-Lead Attribution & Agent Referral Tracking
+    let resolvedBlogSlug = sourceBlogSlug || "";
+    let resolvedRefAgent = referralAgentId || "";
+    if (!resolvedBlogSlug && typeof window !== "undefined") {
+      try {
+        const rawAttr = sessionStorage.getItem("vcc_blog_attribution");
+        if (rawAttr) {
+          const parsed = JSON.parse(rawAttr);
+          if (parsed?.ts && Date.now() - parsed.ts < 24 * 60 * 60 * 1000) {
+            resolvedBlogSlug = parsed.blogSlug || "";
+            resolvedRefAgent = resolvedRefAgent || parsed.refAgentId || "";
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    if (resolvedBlogSlug || resolvedRefAgent) {
+      const existingAttr = formData.get("marketing_attribution")?.toString() || "";
+      if (!existingAttr) {
+        const attrValue = [
+          resolvedBlogSlug ? `blog:${resolvedBlogSlug}` : "",
+          resolvedRefAgent ? `ref:${resolvedRefAgent}` : "",
+        ]
+          .filter(Boolean)
+          .join(":");
+        formData.set("marketing_attribution", attrValue);
+      }
+      const attrTags = [
+        resolvedBlogSlug ? `Blog: ${resolvedBlogSlug}` : "",
+        resolvedRefAgent ? `Ref Agent: ${resolvedRefAgent}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+      finalMessage = `${finalMessage} [${attrTags}]`;
+    }
 
     formData.set("message", finalMessage);
     formData.set("preferred_contact_method", contactMethods.join(", "));

@@ -101,26 +101,50 @@ export async function getPublicProjects(): Promise<PublicProject[]> {
         }
       });
 
-      // ดึงข้อมูลยูนิตและรูปปก (is_cover=true) จากตารางหลักโดยตรง (~500ms เร็วกว่า view properties 6x และไม่ timeout ตอน parallel build)
-      const [corePropsRes, coverMediaRes] = await Promise.all([
-        supabase
-          .from("properties_core")
-          .select("id, project_id, sale_price, rent_price, updated_at, created_at")
-          .eq("status", 1)
-          .is("deleted_at", null)
-          .not("project_id", "is", null)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("property_media_v3")
-          .select("property_id, url, storage_path, is_cover, sort_order")
-          .eq("is_cover", true),
-      ]);
+      // ดึงข้อมูลยูนิตที่มี project_id ก่อน แล้วค่อยดึงรูปปกเฉพาะ property_id ตัวแทนของแต่ละโครงการ (สูงสุด 2 ยูนิต/โครงการ)
+      // เพื่อหลีกเลี่ยง full-table scan บน property_media_v3?is_cover=eq.true ที่ทำให้เกิด 57014 timeout
+      const corePropsRes = await supabase
+        .from("properties_core")
+        .select("id, project_id, sale_price, rent_price, updated_at, created_at")
+        .eq("status", 1)
+        .is("deleted_at", null)
+        .not("project_id", "is", null)
+        .order("created_at", { ascending: false });
+
+      const sampleIdsByProj = new Map<string, string[]>();
+      for (const p of corePropsRes.data || []) {
+        if (!p.project_id) continue;
+        const list = sampleIdsByProj.get(p.project_id) || [];
+        if (list.length < 2) {
+          list.push(p.id);
+          sampleIdsByProj.set(p.project_id, list);
+        }
+      }
+      const candidatePropIds = Array.from(new Set(Array.from(sampleIdsByProj.values()).flat()));
 
       const coverByPropId = new Map<string, string>();
-      for (const m of coverMediaRes.data || []) {
-        const img = m.url || m.storage_path;
-        if (m.property_id && img && !coverByPropId.has(m.property_id)) {
-          coverByPropId.set(m.property_id, img);
+      if (candidatePropIds.length > 0) {
+        const CHUNK_SIZE = 100;
+        const chunks: string[][] = [];
+        for (let i = 0; i < candidatePropIds.length; i += CHUNK_SIZE) {
+          chunks.push(candidatePropIds.slice(i, i + CHUNK_SIZE));
+        }
+        const mediaResults = await Promise.all(
+          chunks.map((chunk) =>
+            supabase
+              .from("property_media_v3")
+              .select("property_id, url, storage_path, is_cover, sort_order")
+              .in("property_id", chunk)
+              .eq("is_cover", true)
+          )
+        );
+        for (const res of mediaResults) {
+          for (const m of res.data || []) {
+            const img = m.url || m.storage_path;
+            if (m.property_id && img && !coverByPropId.has(m.property_id)) {
+              coverByPropId.set(m.property_id, img);
+            }
+          }
         }
       }
 

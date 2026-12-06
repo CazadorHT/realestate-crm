@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useDropzone } from "react-dropzone";
-import { Upload, X, Loader2, Image as ImageIcon } from "lucide-react";
+import { Upload, X, Loader2, Image as ImageIcon, ClipboardPaste } from "lucide-react";
 import Image from "next/image";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,10 @@ export function BlogImageUploader({
   const [isUploading, setIsUploading] = useState(false);
   const [preview, setPreview] = useState(value || "");
 
+  useEffect(() => {
+    setPreview(value || "");
+  }, [value]);
+
   // Cropping State
   const [imageToCrop, setImageToCrop] = useState<string | null>(null);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
@@ -62,6 +66,86 @@ export function BlogImageUploader({
     },
     [disabled],
   );
+
+  const handlePasteEvent = useCallback(
+    (e: ClipboardEvent | React.ClipboardEvent) => {
+      if (disabled || isUploading || isCropping) return;
+
+      const target = e.target as HTMLElement | null;
+      const isDirectDropzonePaste = "nativeEvent" in e;
+      if (!isDirectDropzonePaste && target) {
+        const tag = target.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          target.isContentEditable ||
+          target.closest("[contenteditable='true']")
+        ) {
+          return;
+        }
+      }
+
+      const clipboardData = e.clipboardData;
+      if (!clipboardData) return;
+
+      let imageFile: File | null = null;
+      if (clipboardData.items) {
+        for (let i = 0; i < clipboardData.items.length; i++) {
+          const item = clipboardData.items[i];
+          if (item.type.startsWith("image/")) {
+            imageFile = item.getAsFile();
+            break;
+          }
+        }
+      }
+      if (!imageFile && clipboardData.files && clipboardData.files.length > 0) {
+        const first = clipboardData.files[0];
+        if (first.type.startsWith("image/")) {
+          imageFile = first;
+        }
+      }
+
+      if (imageFile) {
+        e.preventDefault();
+        e.stopPropagation();
+        onDrop([imageFile]);
+      }
+    },
+    [disabled, isUploading, isCropping, onDrop],
+  );
+
+  useEffect(() => {
+    const onWindowPaste = (e: ClipboardEvent) => handlePasteEvent(e);
+    window.addEventListener("paste", onWindowPaste);
+    return () => window.removeEventListener("paste", onWindowPaste);
+  }, [handlePasteEvent]);
+
+  const handlePasteButtonClick = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (disabled || isUploading) return;
+
+    if (!navigator.clipboard?.read) {
+      toast.info("กด ⌘V (Mac) หรือ Ctrl+V (Windows) เพื่อวางรูปได้เลยครับ");
+      return;
+    }
+
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imageType = item.types.find((t) => t.startsWith("image/"));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          const ext = imageType.split("/")[1] || "png";
+          const file = new File([blob], `pasted-cover.${ext}`, { type: imageType });
+          onDrop([file]);
+          return;
+        }
+      }
+      toast.error("ไม่พบรูปภาพใน Clipboard กรุณาก๊อปปี้รูปก่อนวางครับ");
+    } catch {
+      toast.info("กด ⌘V (Mac) หรือ Ctrl+V (Windows) เพื่อวางรูปได้เลยครับ");
+    }
+  };
 
   const onCropComplete = useCallback((_area: Area, pixels: Area) => {
     setCroppedAreaPixels(pixels);
@@ -132,8 +216,10 @@ export function BlogImageUploader({
     <>
       <div
         {...getRootProps()}
+        onPaste={handlePasteEvent}
+        tabIndex={0}
         className={cn(
-          "relative border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors min-h-[200px] flex flex-col items-center justify-center bg-muted/20 hover:bg-muted/40",
+          "relative border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors min-h-[200px] flex flex-col items-center justify-center bg-muted/20 hover:bg-muted/40 focus:outline-none focus:ring-2 focus:ring-primary/30",
           isDragActive && "border-primary bg-primary/5",
           disabled && "opacity-50 cursor-not-allowed",
           preview ? "border-solid p-0 overflow-hidden bg-background" : "",
@@ -193,13 +279,28 @@ export function BlogImageUploader({
                 <ImageIcon className="h-8 w-8 text-muted-foreground" />
               </div>
             )}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <p className="text-sm font-medium">
-                {isUploading ? "Uploading..." : "Click or drag to upload cover"}
+                {isUploading ? "Uploading..." : "Click, drag, or paste (⌘V / Ctrl+V) to upload cover"}
               </p>
               <p className="text-xs text-muted-foreground">
                 Supports JPG, PNG, WebP (Max 10MB)
               </p>
+              {!isUploading && (
+                <div className="pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handlePasteButtonClick}
+                    disabled={disabled}
+                    className="h-7 px-2.5 text-xs gap-1.5"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5" />
+                    Paste from Clipboard
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         )}

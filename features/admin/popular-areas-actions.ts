@@ -13,6 +13,7 @@ import { logAudit } from "@/lib/audit";
 import { type SupabaseClient } from "@supabase/supabase-js";
 
 import { isCbdProperty } from "@/lib/property-utils";
+import { getPublicImageUrl } from "@/features/properties/image-utils";
 
 /** Row shape returned by the get_popular_areas_with_counts RPC.
  *  Defined here because the Supabase generated types lag behind the DB schema
@@ -126,19 +127,39 @@ export async function getPopularAreas({
 
     if (error) throw error;
 
-    // Cast to our explicit type and map is_cbd dynamically
-    const areas = ((rawAreas ?? []) as unknown as PopularAreaRpcRow[]).map(
-      (area) => {
-        const isCbd =
-          (area.description as any)?.is_cbd !== undefined
-            ? Boolean((area.description as any).is_cbd)
-            : isCbdProperty(area);
-        return {
-          ...area,
-          is_cbd: isCbd,
-        };
+    const typedRawAreas = (rawAreas ?? []) as unknown as PopularAreaRpcRow[];
+
+    // Fallback cover image from newest active property in each area when master `image_url` is empty
+    const coverByArea = new Map<string, string>();
+    const hasMissingCover = typedRawAreas.some((a) => !a.image_url);
+    if (hasMissingCover && typeof (supabase as any).rpc === "function") {
+      const { data: areaStats } = await (supabase as any).rpc("get_public_area_stats", {
+        p_provinces: null,
+      });
+      if (Array.isArray(areaStats)) {
+        for (const row of areaStats) {
+          const key = (row?.popular_area as string)?.trim().toLowerCase();
+          if (key && row?.cover_image && !coverByArea.has(key)) {
+            coverByArea.set(key, row.cover_image);
+          }
+        }
       }
-    );
+    }
+
+    // Cast to our explicit type and map is_cbd + fallback cover image dynamically
+    const areas = typedRawAreas.map((area) => {
+      const isCbd =
+        (area.description as any)?.is_cbd !== undefined
+          ? Boolean((area.description as any).is_cbd)
+          : isCbdProperty(area);
+      const areaKey = (area.name || "").trim().toLowerCase();
+      const resolvedImage = area.image_url || coverByArea.get(areaKey) || null;
+      return {
+        ...area,
+        image_url: resolvedImage ? getPublicImageUrl(resolvedImage) || resolvedImage : null,
+        is_cbd: isCbd,
+      };
+    });
 
     return {
       success: true,

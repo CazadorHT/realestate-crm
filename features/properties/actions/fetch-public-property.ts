@@ -86,18 +86,20 @@ export async function getPublicPropertyDetail(slugOrId: string): Promise<Propert
   } else {
     let resolvedId: string | null = null;
 
-    // Search by slug in properties_details.address_info.slug
-    const { data: byAddress } = await supabase
-      .from("properties_details")
-      .select("property_id")
-      .contains("address_info", { slug: slugOrId })
+    // 1. Primary fast lookup: indexed `properties_core.slug` column (B-tree partial index)
+    const { data: coreBySlug } = await supabase
+      .from("properties_core")
+      .select("id")
+      .eq("slug", slugOrId)
+      .eq("status", 1)
+      .is("deleted_at", null)
       .maybeSingle();
 
-    if (byAddress?.property_id) {
-      resolvedId = byAddress.property_id;
+    if (coreBySlug?.id) {
+      resolvedId = coreBySlug.id;
     }
 
-    // Fallback: slug stored in meta_data.slug
+    // 2. Fallback: slug stored in `meta_data->>slug` (expression B-tree index)
     if (!resolvedId) {
       const { data: byMeta } = await supabase
         .from("properties_details")
@@ -109,15 +111,15 @@ export async function getPublicPropertyDetail(slugOrId: string): Promise<Propert
       }
     }
 
-    // Final fallback: legacy `properties_core.slug` column
+    // 3. Fallback: slug stored in `address_info.slug` (GIN index)
     if (!resolvedId) {
-      const { data: coreBySlug } = await supabase
-        .from("properties_core")
-        .select("id")
-        .eq("slug", slugOrId)
+      const { data: byAddress } = await supabase
+        .from("properties_details")
+        .select("property_id")
+        .contains("address_info", { slug: slugOrId })
         .maybeSingle();
-      if (coreBySlug?.id) {
-        resolvedId = coreBySlug.id;
+      if (byAddress?.property_id) {
+        resolvedId = byAddress.property_id;
       }
     }
 

@@ -43,6 +43,7 @@ const aiBlogResponseSchema = z.object({
   content_en: z.string().optional(),
   content_cn: z.string().optional(),
   content_ru: z.string().optional(),
+  cover_image_prompt: z.string().optional(),
   category: z.string().optional(),
   tags: z.string().optional(),
   seo_score: z.number().optional(),
@@ -197,7 +198,7 @@ export async function generateBlogPost(
 
   const categoriesInstruction = categoriesList.length > 0
     ? `${categoriesList.map(c => `"${c}"`).join(", ")}`
-    : `"คู่มือซื้อขายบ้าน", "การลงทุนอสังหาฯ", "เทรนด์และสถิติตลาด", "ไลฟ์สไตล์และการแต่งบ้าน", "รีวิวโครงการและทำเล"`;
+    : `"คู่มือซื้อขายบ้าน", "คู่มือเช่าอสังหาฯ", "การลงทุนอสังหาฯ", "เทรนด์และสถิติตลาด", "รีวิวทำเลและโครงการ", "สินเชื่อและการเงิน", "กฎหมายและภาษี", "ออฟฟิศและเชิงพาณิชย์", "ไลฟ์สไตล์และการแต่งบ้าน"`;
 
   let lengthInstruction = "";
   let minWords = "";
@@ -280,7 +281,7 @@ export async function generateBlogPost(
          * Checklist 3-4 ข้อที่ต้องตรวจให้ดีก่อนทำสัญญา
     3. Interactive Elements: 
        - ตาราง HTML (<table>) ${tableCount}
-       - ใส่ [Infographic Ideas: ...] แทรกระหว่างเนื้อหาเพื่อบอกว่าจุดนี้ควรมีรูปอะไรประกอบ
+       - ใส่ [Infographic Ideas: ...] แทรกระหว่างเนื้อหา (2-3 จุด) โดยบรรยายเป็น **ฉากภาพถ่ายจริงภาษาอังกฤษล้วน** (Pure Visual Scene) เช่น [Infographic Ideas: Bright modern Bangkok condominium living room with panoramic city skyline view in warm morning sunlight] — **ห้ามมีคำว่า chart, diagram, text, table, checklist หรือตัวหนังสือ/ตัวเลขในคำอธิบายภาพเด็ดขาด**
     4. Link Strategy (Mandatory SEO Rule):
        - EXTERNAL: หากมีการอ้างอิงข้อมูลสถิติหรือหน่วยงาน ให้ระบุชื่อหน่วยงานชัดเจน (เช่น ธนาคารแห่งประเทศไทย https://www.bot.or.th, ศูนย์ข้อมูลอสังหาริมทรัพย์ https://www.reic.or.th, สภาพัฒน์ https://www.nesdc.go.th) โดยใช้ Root URL ที่มีอยู่จริงเท่านั้น (ห้ามสร้างหรือกุ Deep URL หรือ Path ย่อยปลอมขึ้นมาเด็ดขาด เพื่อป้องกัน 404 Outbound Link เสียคะแนน SEO)
        - INTERNAL: ${internalLinksPrompt}
@@ -306,6 +307,7 @@ export async function generateBlogPost(
       "excerpt_cn": "...",
       "excerpt_ru": "...",
       "content": "Full HTML Content (TH) including Table, FAQ, Infographic Ideas, and CTAs",
+      "cover_image_prompt": "English-only pure architectural or lifestyle photography scene description matching the article topic, warm natural lighting, shot on full-frame camera, strictly no text, no signs, no numbers",
       "category": "เลือกจากรายการนี้เท่านั้น: ${categoriesInstruction}",
       "tags": "tag1, tag2, tag3",
       "seo_score": 95,
@@ -366,7 +368,11 @@ export async function generateBlogPost(
     };
 
     if (imageStyle) {
-      const imagePrompt = `Professional real estate photography of ${keyword}, ${imageStyle} style, high resolution, architecture`;
+      const coverBasePrompt =
+        finalBlogData.cover_image_prompt ||
+        finalBlogData.title_en ||
+        `Modern luxury Bangkok real estate architecture related to ${keyword}`;
+      const imagePrompt = sanitizeVisualImagePrompt(coverBasePrompt, imageStyle);
       const imageUrl = await generateAndUploadAiImage(imagePrompt);
       if (imageUrl) {
         finalBlogData.cover_image = imageUrl;
@@ -510,7 +516,7 @@ async function replaceInfographicPlaceholders(
 
   for (const item of placeholders) {
     try {
-      const detailedPrompt = `${item.prompt}, ${imageStyle} style, high resolution, professional real estate photography`;
+      const detailedPrompt = sanitizeVisualImagePrompt(item.prompt, imageStyle);
       console.log(`[AI-BLOG-IMAGE] Generating inline image for: "${detailedPrompt}"`);
       const imageUrl = await generateAndUploadAiImage(detailedPrompt);
       
@@ -534,14 +540,32 @@ async function replaceInfographicPlaceholders(
 }
 
 /**
- * Helper to generate image via Google Imagen 4 (or Pollinations fallback) and upload to Supabase.
+ * Sanitizes an image prompt so it describes a pure architectural/lifestyle photograph
+ * without text-inducing keywords (e.g. infographic, chart, diagram, checklist).
+ */
+export function sanitizeVisualImagePrompt(rawPrompt: string, imageStyle: string = "Realistic"): string {
+  const cleaned = rawPrompt
+    .replace(/\b(infographic|chart|charts|diagram|diagrams|graph|graphs|table|tables|checklist|text|words|letters|typography|label|labels|caption|captions|watermark|logo|logos|signage|banner)\b/gi, "")
+    .replace(/(ตาราง|กราฟ|แผนภูมิ|ข้อความ|ตัวหนังสือ|ตัวอักษร|เช็กลิสต์|ป้าย)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  const subject = cleaned.length >= 8
+    ? cleaned
+    : "Modern luxury Bangkok condominium architecture and interior living space";
+
+  return `Editorial real estate photography of ${subject}, ${imageStyle} style, natural golden hour lighting, ultra sharp, clean composition, strictly no text, no words, no numbers, no signs`;
+}
+
+/**
+ * Helper to generate image via Google Gemini Image (or Pollinations fallback) and upload to Supabase.
  */
 export async function generateAndUploadAiImage(
   prompt: string,
   width: number = 1280,
   height: number = 720,
 ): Promise<string | null> {
-  const cleanPrompt = `${prompt}, clean image without any text, no writing, no typography, no lettering, no words, no captions, no labels`;
+  const cleanPrompt = `${prompt}, clean photograph without any text, no writing, no typography, no lettering, no words, no numbers, no captions, no labels, no watermarks`;
   const maxRetries = 3;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {

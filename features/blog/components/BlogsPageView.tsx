@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/dashboard/PageHeader";
 import { BlogStats } from "./BlogStats";
 import { TableFooterStats } from "@/components/dashboard/TableFooterStats";
 import { BlogPost } from "@/lib/services/blog";
+import { BlogLeadAttributionStats } from "@/features/blog/types";
 import { useLanguage } from "@/lib/i18n/language-context";
 
 interface BlogsPageViewProps {
@@ -15,6 +16,7 @@ interface BlogsPageViewProps {
   totalPosts: number;
   page: number;
   tab: string;
+  blogLeadStats?: BlogLeadAttributionStats;
 }
 
 export function BlogsPageView({
@@ -22,6 +24,7 @@ export function BlogsPageView({
   totalPosts,
   page,
   tab,
+  blogLeadStats,
 }: BlogsPageViewProps) {
   const { language } = useLanguage();
   const isEn = language === "en";
@@ -71,9 +74,14 @@ export function BlogsPageView({
       />
 
       {/* Statistics Cards */}
-      {!isTrash && <BlogStats posts={posts} />}
+      {!isTrash && <BlogStats posts={posts} blogLeadStats={blogLeadStats} />}
 
-      <BlogsTable posts={posts} totalCount={totalPosts} currentPage={page} />
+      <BlogsTable
+        posts={posts}
+        totalCount={totalPosts}
+        currentPage={page}
+        leadsBySlug={blogLeadStats?.leadsBySlug}
+      />
 
       {posts && posts.length > 0 && (
         <TableFooterStats

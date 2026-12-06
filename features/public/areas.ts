@@ -317,37 +317,64 @@ export async function getTransitAndProjectsInArea(
 
           const propertyImageMap = new Map<string, string>();
           if (missingImageProjIds.length > 0) {
-            const [{ data: projCoreRows, error: projCoreErr }, { data: coverRows }] = await Promise.all([
-              supabase
-                .from("properties_core")
-                .select("id, project_id")
-                .in("project_id", missingImageProjIds)
-                .eq("status", 1)
-                .is("deleted_at", null)
-                .order("created_at", { ascending: false }),
-              supabase
-                .from("property_media_v3")
-                .select("property_id, url, storage_path")
-                .eq("is_cover", true),
-            ]);
+            const { data: projCoreRows, error: projCoreErr } = await supabase
+              .from("properties_core")
+              .select("id, project_id")
+              .in("project_id", missingImageProjIds)
+              .eq("status", 1)
+              .is("deleted_at", null)
+              .order("created_at", { ascending: false });
 
             if (projCoreErr) {
               throw new Error(`getTransitAndProjectsInArea project covers failed: ${projCoreErr.message}`);
             }
 
+            // Pick up to 3 newest properties per project so projects still get a fallback image
+            // even if their single newest listing has no cover photo, without scanning all media.
+            const propsByProj = new Map<string, string[]>();
+            for (const row of (projCoreRows || []) as Array<{ id: string; project_id: string | null }>) {
+              if (!row.project_id) continue;
+              const list = propsByProj.get(row.project_id) || [];
+              if (list.length < 3) {
+                list.push(row.id);
+                propsByProj.set(row.project_id, list);
+              }
+            }
+            const targetPropIds = Array.from(new Set(Array.from(propsByProj.values()).flat()));
+
             const coverByPropId = new Map<string, string>();
-            for (const m of (coverRows || []) as Array<{ property_id: string | null; url: string | null; storage_path: string | null }>) {
-              const rawUrl = m.url || m.storage_path;
-              if (m.property_id && rawUrl && !coverByPropId.has(m.property_id)) {
-                coverByPropId.set(m.property_id, rawUrl);
+            if (targetPropIds.length > 0) {
+              const { data: coverRows } = await supabase
+                .from("property_media_v3")
+                .select("property_id, url, storage_path, is_cover, sort_order")
+                .in("property_id", targetPropIds);
+
+              const sortedMedia = ([...(coverRows || [])] as Array<{
+                property_id: string | null;
+                url: string | null;
+                storage_path: string | null;
+                is_cover: boolean | null;
+                sort_order: number | null;
+              }>).sort((a, b) => {
+                if (a.is_cover && !b.is_cover) return -1;
+                if (!a.is_cover && b.is_cover) return 1;
+                return (a.sort_order ?? 999) - (b.sort_order ?? 999);
+              });
+
+              for (const m of sortedMedia) {
+                const rawUrl = m.url || m.storage_path;
+                if (m.property_id && rawUrl && !coverByPropId.has(m.property_id)) {
+                  coverByPropId.set(m.property_id, rawUrl);
+                }
               }
             }
 
-            for (const row of (projCoreRows || []) as Array<{ id: string; project_id: string | null }>) {
-              if (row.project_id && !propertyImageMap.has(row.project_id)) {
-                const imgUrl = coverByPropId.get(row.id);
+            for (const [projId, propIds] of propsByProj.entries()) {
+              for (const propId of propIds) {
+                const imgUrl = coverByPropId.get(propId);
                 if (imgUrl) {
-                  propertyImageMap.set(row.project_id, imgUrl);
+                  propertyImageMap.set(projId, imgUrl);
+                  break;
                 }
               }
             }
@@ -424,58 +451,57 @@ export async function getPopularAreas(limit = 6): Promise<any[]> {
     async () => {
       const supabase = createPublicClient();
 
-      // 1. Direct projection query on properties_core + properties_details + cover-only media
-      //    (~10x faster than public.properties view, eliminates 57014 statement timeouts under burst traffic / warm:all).
-      let { data: propData, error: propError } = await supabase
-        .from("properties_core")
-        .select("id, details:properties_details!inner(address_info), media:property_media_v3(url, is_cover)")
-        .eq("status", 1)
-        .is("deleted_at", null)
-        .eq("media.is_cover", true);
+      // 1. Lightweight SQL RPC aggregating active areas & cover URLs (~30-50 rows instead of full-table scans)
+      const activeAreaNames = new Set<string>();
+      const areaImageMap = new Map<string, string>();
+      const areaCountMap = new Map<string, number>();
 
-      if (propError || !propData) {
-        console.warn("[getPopularAreas] Core+media query failed/timed out, retrying lightweight query:", propError?.message);
-        const lightRes = await supabase
-          .from("properties_core")
-          .select("id, details:properties_details!inner(address_info)")
-          .eq("status", 1)
-          .is("deleted_at", null);
-        propData = (lightRes.data as any) || null;
-        propError = lightRes.error;
-      }
+      const [rpcStatsRes, areasMasterRes] = await Promise.all([
+        typeof (supabase as any).rpc === "function"
+          ? (supabase as any).rpc("get_public_area_stats", { p_provinces: null })
+          : Promise.resolve({ data: null, error: { message: "rpc unavailable" } }),
+        supabase
+          .from("popular_areas_v3")
+          .select("id, name, name_th, name_en, name_cn, name_ru, slug, image_url, province")
+          .eq("is_active", true)
+          .order("sort_order")
+          .limit(200),
+      ]);
 
-      // 2. Fetch candidate areas from master table
-      const { data, error } = await supabase
-        .from("popular_areas_v3")
-        .select("id, name, name_th, name_en, name_cn, name_ru, slug, image_url, province")
-        .eq("is_active", true)
-        .order("sort_order")
-        .limit(200);
-
+      const { data, error } = areasMasterRes;
       if (error || !data) {
         if (process.env.NEXT_PHASE === "phase-production-build") return [];
         throw new Error(`Failed to fetch popular_areas_v3: ${error?.message || "empty"}`);
       }
 
-      const activeAreaNames = new Set<string>();
-      const areaImageMap = new Map<string, string>();
-      const areaCountMap = new Map<string, number>();
-
-      (propData || []).forEach((p: any) => {
-        const details = Array.isArray(p.details) ? p.details[0] : p.details;
-        const areaName = (details?.address_info?.popular_area as string)?.trim();
-        if (areaName) {
+      let propError: { message: string } | null = null;
+      if (!rpcStatsRes.error && Array.isArray(rpcStatsRes.data)) {
+        for (const row of rpcStatsRes.data) {
+          const areaName = (row?.popular_area as string)?.trim();
+          if (!areaName) continue;
           activeAreaNames.add(areaName);
-          areaCountMap.set(areaName, (areaCountMap.get(areaName) || 0) + 1);
-          if (!areaImageMap.has(areaName)) {
-            const mediaList = Array.isArray(p.media) ? p.media : [];
-            const coverUrl = mediaList.find((m: any) => m?.is_cover)?.url || mediaList[0]?.url;
-            if (coverUrl) {
-              areaImageMap.set(areaName, coverUrl);
-            }
+          areaCountMap.set(areaName, (areaCountMap.get(areaName) || 0) + (Number(row.property_count) || 0));
+          if (row.cover_image && !areaImageMap.has(areaName)) {
+            areaImageMap.set(areaName, row.cover_image);
           }
         }
-      });
+      } else {
+        // Fallback before SQL migration is pushed
+        const lightRes = await supabase
+          .from("properties_core")
+          .select("id, details:properties_details!inner(address_info)")
+          .eq("status", 1)
+          .is("deleted_at", null);
+        propError = lightRes.error;
+        (lightRes.data || []).forEach((p: any) => {
+          const details = Array.isArray(p.details) ? p.details[0] : p.details;
+          const areaName = (details?.address_info?.popular_area as string)?.trim();
+          if (areaName) {
+            activeAreaNames.add(areaName);
+            areaCountMap.set(areaName, (areaCountMap.get(areaName) || 0) + 1);
+          }
+        });
+      }
 
       // Anti-Cache-Poisoning Guard: if propData failed completely at runtime, throw so Next.js/Cloudflare
       // serves stale valid cache instead of caching "0 areas" for 1 year.
@@ -570,45 +596,47 @@ export async function getRelatedAreas(excludeId: string, limit = 50): Promise<an
     async () => {
       const supabase = createPublicClient();
 
-      // 1. Direct projection query on properties_core + properties_details + cover-only media (~6x faster than public.properties view)
-      const [{ data: propRows, error: propError }, { data: coverRows }] = await Promise.all([
-        supabase
-          .from("properties_core")
-          .select("id, created_at, details:properties_details!inner(address_info)")
-          .eq("status", 1)
-          .is("deleted_at", null)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("property_media_v3")
-          .select("property_id, url, storage_path")
-          .eq("is_cover", true),
-      ]);
-
-      if (propError) {
-        throw new Error(`getRelatedAreas properties_core failed: ${propError.message}`);
-      }
-
-      const coverByPropId = new Map<string, string>();
-      for (const m of (coverRows || []) as Array<{ property_id: string | null; url: string | null; storage_path: string | null }>) {
-        const rawUrl = m.url || m.storage_path;
-        if (m.property_id && rawUrl && !coverByPropId.has(m.property_id)) {
-          coverByPropId.set(m.property_id, rawUrl);
-        }
-      }
-
+      // 1. Lightweight SQL RPC aggregating active areas & cover URLs (~30-50 rows instead of full-table scans)
       const activeAreaNames = new Set<string>();
       const areaImageMap = new Map<string, string>();
       const areaCountMap = new Map<string, number>();
 
-      for (const r of (propRows || []) as any[]) {
-        const details = Array.isArray(r.details) ? r.details[0] : r.details;
-        const areaName = (details?.address_info?.popular_area as string)?.trim();
-        if (areaName) {
+      const rpcRes =
+        typeof (supabase as any).rpc === "function"
+          ? await (supabase as any).rpc("get_public_area_stats", { p_provinces: null })
+          : { data: null, error: { message: "rpc unavailable" } };
+      const rpcStats = rpcRes?.data;
+      const rpcErr = rpcRes?.error;
+
+      if (!rpcErr && Array.isArray(rpcStats)) {
+        for (const row of rpcStats) {
+          const areaName = (row?.popular_area as string)?.trim();
+          if (!areaName) continue;
           activeAreaNames.add(areaName);
-          areaCountMap.set(areaName, (areaCountMap.get(areaName) || 0) + 1);
-          const propCover = coverByPropId.get(r.id);
-          if (propCover && !areaImageMap.has(areaName)) {
-            areaImageMap.set(areaName, propCover);
+          areaCountMap.set(areaName, (areaCountMap.get(areaName) || 0) + (Number(row.property_count) || 0));
+          if (row.cover_image && !areaImageMap.has(areaName)) {
+            areaImageMap.set(areaName, row.cover_image);
+          }
+        }
+      } else {
+        // Fallback before SQL migration is pushed
+        const { data: propRows, error: propError } = await supabase
+          .from("properties_core")
+          .select("id, created_at, details:properties_details!inner(address_info)")
+          .eq("status", 1)
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false });
+
+        if (propError) {
+          throw new Error(`getRelatedAreas properties_core failed: ${propError.message}`);
+        }
+
+        for (const r of (propRows || []) as any[]) {
+          const details = Array.isArray(r.details) ? r.details[0] : r.details;
+          const areaName = (details?.address_info?.popular_area as string)?.trim();
+          if (areaName) {
+            activeAreaNames.add(areaName);
+            areaCountMap.set(areaName, (areaCountMap.get(areaName) || 0) + 1);
           }
         }
       }

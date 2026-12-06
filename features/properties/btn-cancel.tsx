@@ -9,10 +9,12 @@ import { useLanguage } from "@/components/providers/LanguageProvider";
 
 export function CancelButton({
   sessionId,
+  extraSessionIds,
   isDirty = false,
   form,
 }: {
   sessionId: string;
+  extraSessionIds?: string[];
   isDirty?: boolean;
   form?: UseFormReturn<any>;
 }) {
@@ -21,6 +23,16 @@ export function CancelButton({
   const router = useRouter();
 
   const handleConfirmedCancel = () => {
+    // Trigger temp image cleanup BEFORE navigation so in-flight server actions aren't aborted
+    const allSessions = Array.from(
+      new Set([sessionId, ...(extraSessionIds || [])].filter(Boolean))
+    );
+    for (const sid of allSessions) {
+      void cleanupUploadSessionAction(sid).catch((e) => {
+        console.error("cleanupUploadSessionAction failed (ignored):", e);
+      });
+    }
+
     // Clear dirty status
     if (form) {
       form.reset(form.getValues(), { keepValues: true });
@@ -38,10 +50,6 @@ export function CancelButton({
     } else {
       router.push("/protected/properties");
     }
-
-    void cleanupUploadSessionAction(sessionId).catch((e) => {
-      console.error("cleanupUploadSessionAction failed (ignored):", e);
-    });
   };
 
   const onCancelClick = () => {

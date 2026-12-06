@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { UseFormReturn } from "react-hook-form";
 import { BlogPostInput } from "@/features/blog/types";
 import { FormField, FormItem, FormLabel, FormControl, FormMessage, FormDescription } from "@/components/ui/form";
@@ -8,10 +8,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
-import { ImageIcon, Tag, Calendar as CalendarIcon } from "lucide-react";
+import { ImageIcon, Tag, Calendar as CalendarIcon, Sparkles, Loader2 } from "lucide-react";
 import { BlogImageUploader } from "../BlogImageUploader";
 import { CategoryDialog } from "../CategoryDialog";
 import { CategoryResponsiveSelect } from "./CategoryResponsiveSelect";
+import { regenerateBlogCoverImageAction } from "@/features/blog/actions";
+import { toast } from "sonner";
 import { format } from "date-fns";
 import { th, enUS } from "date-fns/locale";
 import { cn } from "@/lib/utils";
@@ -26,6 +28,34 @@ export function BlogMediaTab({ form, categories }: BlogMediaTabProps) {
   const { language } = useLanguage();
   const isEn = language === "en";
   const dateLocale = isEn ? enUS : th;
+  const [isRegeneratingCover, setIsRegeneratingCover] = useState(false);
+  const [customCoverPrompt, setCustomCoverPrompt] = useState("");
+
+  const handleRegenerateCover = async () => {
+    const title = form.getValues("title_en") || form.getValues("title") || "";
+    if (!title.trim() && !customCoverPrompt.trim()) {
+      toast.error(isEn ? "Please enter an article title or scene prompt first" : "กรุณาใส่หัวข้อบทความหรือคำอธิบายฉากภาพปกก่อนครับ");
+      return;
+    }
+
+    setIsRegeneratingCover(true);
+    try {
+      const res = await regenerateBlogCoverImageAction({
+        title,
+        customPrompt: customCoverPrompt.trim() || undefined,
+      });
+      if (res.success && res.data?.publicUrl) {
+        form.setValue("cover_image", res.data.publicUrl, { shouldDirty: true, shouldValidate: true });
+        toast.success(isEn ? "New AI cover image generated!" : "เจนภาพปกใหม่สำเร็จแล้วครับ!");
+      } else {
+        toast.error(res.message || (isEn ? "Failed to regenerate cover" : "ไม่สามารถเจนภาพปกใหม่ได้"));
+      }
+    } catch {
+      toast.error(isEn ? "Failed to regenerate cover" : "เกิดข้อผิดพลาดในการเจนภาพปก");
+    } finally {
+      setIsRegeneratingCover(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -57,6 +87,32 @@ export function BlogMediaTab({ form, categories }: BlogMediaTabProps) {
                     onChange={field.onChange}
                   />
                 </FormControl>
+                <div className="pt-3 flex flex-col sm:flex-row gap-2">
+                  <Input
+                    value={customCoverPrompt}
+                    onChange={(e) => setCustomCoverPrompt(e.target.value)}
+                    placeholder={isEn ? "Optional: scene description in English (no text)..." : "ระบุฉากเพิ่มเติมได้ (เช่น Modern condo living room at sunset)"}
+                    className="h-9 text-xs bg-slate-50/60"
+                    disabled={isRegeneratingCover}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRegenerateCover}
+                    disabled={isRegeneratingCover}
+                    className="h-9 px-3 text-xs font-semibold border-violet-200 text-violet-700 hover:bg-violet-50 gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    {isRegeneratingCover ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    {isRegeneratingCover
+                      ? (isEn ? "Generating..." : "กำลังเจนภาพ...")
+                      : (isEn ? "Regenerate Cover (AI)" : "รีเจนภาพปกใหม่ (AI)")}
+                  </Button>
+                </div>
                 <FormMessage />
               </FormItem>
             )}

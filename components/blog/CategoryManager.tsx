@@ -14,8 +14,9 @@ import {
 import {
   createCategoryAction,
   deleteCategoryAction,
+  seedDefaultBlogCategoriesAction,
 } from "@/features/blog/actions";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, Trash2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -91,22 +92,50 @@ export function CategoryManager({ initialCategories }: CategoryManagerProps) {
     });
   };
 
+  const handleSeedDefaults = () => {
+    startTransition(async () => {
+      const result = await seedDefaultBlogCategoriesAction();
+      if (result.success) {
+        if (result.data && result.data.addedCategories.length > 0) {
+          setCategories((prev) => [...prev, ...result.data!.addedCategories]);
+          router.refresh();
+        }
+        toast.success(result.message);
+      } else {
+        toast.error(result.message || (isEn ? "Failed to seed categories" : "เพิ่มหมวดหมู่มาตรฐานไม่สำเร็จ"));
+      }
+    });
+  };
+
   return (
     <div className="space-y-6 ">
       {/* Creation Form */}
       <div className="space-y-4 bg-slate-50 p-4 md:p-6 rounded-xl border border-slate-200 shadow-sm transition-all duration-300 ">
-        <div className="flex items-center gap-2 mb-2">
-          <div className="p-1.5 bg-blue-100 rounded-lg">
-            <Loader2
-              className={cn("h-4 w-4 text-blue-600", !isPending && "hidden")}
-            />
-            {!isPending && (
-              <div className="h-4 w-4 bg-blue-600/20 rounded-sm" />
-            )}
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 bg-blue-100 rounded-lg">
+              <Loader2
+                className={cn("h-4 w-4 text-blue-600", !isPending && "hidden")}
+              />
+              {!isPending && (
+                <div className="h-4 w-4 bg-blue-600/20 rounded-sm" />
+              )}
+            </div>
+            <h3 className="text-sm font-semibold text-slate-700">
+              {isEn ? "Add New Category" : "เพิ่มหมวดหมู่ใหม่"}
+            </h3>
           </div>
-          <h3 className="text-sm font-semibold text-slate-700">
-            {isEn ? "Add New Category" : "เพิ่มหมวดหมู่ใหม่"}
-          </h3>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleSeedDefaults}
+            disabled={isPending}
+            className="h-8 px-3 text-xs font-semibold border-indigo-200 text-indigo-700 hover:bg-indigo-50 gap-1.5 cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {isEn ? "Add Missing Standard Categories" : "เติมหมวดหมู่มาตรฐานให้ครบ"}
+          </Button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">

@@ -1146,6 +1146,56 @@ export const getAllPropertySlugs = unstable_cache(
     has_ru?: boolean;
   }[]> => {
     const supabase = createPublicClient();
+
+    // Primary path: single lightweight SQL RPC with 1,000-row pagination (PostgREST max_rows safe,
+    // eliminates full-table scan on property_media_v3?is_cover=eq.true and title JSONB egress)
+    if (typeof (supabase as any).rpc === "function") {
+      type SitemapRpcRow = {
+        slug: string | null;
+        updated_at: string | null;
+        cover_image: string | null;
+        has_en: boolean | null;
+        has_zh: boolean | null;
+        has_ru: boolean | null;
+      };
+
+      const PAGE_SIZE = 1000;
+      const rpcRows: SitemapRpcRow[] = [];
+      let rpcFailed = false;
+
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const rpcQuery = (supabase as any).rpc("get_public_property_sitemap");
+        const { data: batch, error: rpcError } =
+          typeof rpcQuery?.range === "function"
+            ? await rpcQuery.range(offset, offset + PAGE_SIZE - 1)
+            : await rpcQuery;
+
+        if (rpcError || !Array.isArray(batch)) {
+          rpcFailed = true;
+          break;
+        }
+
+        rpcRows.push(...(batch as SitemapRpcRow[]));
+        if (batch.length < PAGE_SIZE || typeof rpcQuery?.range !== "function") {
+          break;
+        }
+      }
+
+      if (!rpcFailed) {
+        return rpcRows
+          .filter((item): item is SitemapRpcRow & { slug: string } => Boolean(item.slug))
+          .map((item) => ({
+            slug: item.slug,
+            updated_at: item.updated_at || new Date().toISOString(),
+            image_url: item.cover_image ? getPublicImageUrl(item.cover_image) || undefined : undefined,
+            has_en: Boolean(item.has_en),
+            has_zh: Boolean(item.has_zh),
+            has_ru: Boolean(item.has_ru),
+          }));
+      }
+    }
+
+    // Fallback before SQL migration is pushed
     const [{ data: coreRows, error }, { data: coverRows }] = await Promise.all([
       supabase
         .from("properties_core")

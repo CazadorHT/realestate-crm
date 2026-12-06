@@ -71,6 +71,67 @@ export interface RelatedLink {
   url: string;
 }
 
+export interface InventoryBlogIdea {
+  title: string;
+  keyword: string;
+  targetAudience: string;
+  tone: "Professional" | "Conversational" | "Persuasive" | "Educational" | "Luxury";
+  length: "Short" | "Medium" | "Long";
+  intent: "Informational" | "Comparison" | "LeadGen";
+  reason: string;
+}
+
+export interface BlogOutlineSection {
+  id: string;
+  heading: string;
+  summary: string;
+  enabled: boolean;
+}
+
+export interface BlogEmbedProperty {
+  id: string;
+  slug: string;
+  title: string;
+  title_en: string | null;
+  property_type: string | null;
+  listing_type: string | null;
+  popular_area: string | null;
+  district: string | null;
+  price: number | null;
+  rental_price: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  size_sqm: number | null;
+  coverImage: string;
+}
+
+export interface BlogContentGap {
+  area: string;
+  listingFocus: "RENT" | "SALE" | "MIX";
+  propertyCount: number;
+  rentCount: number;
+  saleCount: number;
+  suggestedKeyword: string;
+  suggestedAudience: string;
+  suggestedTitle: string;
+  intent: "Informational" | "Comparison" | "LeadGen";
+}
+
+export interface BlogVideoScript {
+  title: string;
+  duration: string;
+  hook: string;
+  keyPoints: string[];
+  cta: string;
+  visualCues: string;
+  hashtags: string;
+}
+
+export interface BlogLeadAttributionStats {
+  totalBlogLeads: number;
+  leadsBySlug: Record<string, number>;
+}
+
 export type BlogPost = BlogPostRow & {
   profiles?: {
     full_name: string | null;

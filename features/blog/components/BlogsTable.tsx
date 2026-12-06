@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useTransition, useState } from "react";
+import { useMemo, useTransition, useState, useEffect } from "react";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -31,6 +31,11 @@ import {
   ShieldAlert,
   Image as ImageIcon,
   Loader2,
+  RefreshCw,
+  Share2,
+  Video,
+  Copy,
+  Users,
 } from "lucide-react";
 import { useTableSelection } from "@/hooks/useTableSelection";
 import { BulkActionToolbar } from "@/components/ui/bulk-action-toolbar";
@@ -43,6 +48,8 @@ import { cn } from "@/lib/utils";
 import {
   bulkUpdateBlogStatusAction,
   deleteBlogPostAction,
+  refreshBlogContentAction,
+  generateVideoScriptFromBlogAction,
   restoreBlogPostAction,
   permanentDeleteBlogPostAction,
   bulkRestoreBlogAction,
@@ -51,13 +58,16 @@ import {
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 
 import { BlogPost } from "@/lib/services/blog";
+import { BlogVideoScript } from "@/features/blog/types";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { getCategoryDisplayName } from "@/features/blog/blog-utils";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 interface BlogsTableProps {
   posts: BlogPost[];
   totalCount: number;
   currentPage: number;
+  leadsBySlug?: Record<string, number>;
 }
 
 /**
@@ -255,6 +265,7 @@ export function BlogsTable({
   posts,
   totalCount,
   currentPage,
+  leadsBySlug,
 }: BlogsTableProps) {
   const router = useRouter();
   const { language } = useLanguage();
@@ -271,6 +282,8 @@ export function BlogsTable({
 
   const [navigatingId, setNavigatingId] = useState<string | null>(null);
   const [isBulkDeleteConfirmOpen, setIsBulkDeleteConfirmOpen] = useState(false);
+  const [videoScript, setVideoScript] = useState<BlogVideoScript | null>(null);
+  const [isVideoDialogOpen, setIsVideoDialogOpen] = useState(false);
   const {
     toggleSelect,
     toggleSelectAll,
@@ -284,6 +297,98 @@ export function BlogsTable({
 
   const handleSuccessFeedback = () => {
     router.refresh();
+  };
+
+  const [currentUserId, setCurrentUserId] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    import("@/lib/supabase/client").then(({ createClient }) => {
+      const supabase = createClient();
+      supabase.auth.getUser().then(({ data }) => {
+        if (active && data?.user?.id) {
+          setCurrentUserId(data.user.id);
+        }
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleCopyShareKit = async (post: BlogPost) => {
+    const refId = currentUserId || post.author_id || "";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://vccasset.com";
+    const shareUrl = refId
+      ? `${origin}/blog/${post.slug}?ref=${refId}`
+      : `${origin}/blog/${post.slug}`;
+    const displayTitle = (isEn ? post.title_en : post.title) || post.title;
+    const shareText = isEn
+      ? `📌 ${displayTitle}\nRead full guide & view matching properties:\n${shareUrl}`
+      : `📌 แนะนำบทความน่าอ่าน: ${displayTitle}\nอ่านรายละเอียดและดูทรัพย์ที่เกี่ยวข้องได้ที่นี่:\n${shareUrl}`;
+
+    try {
+      await navigator.clipboard.writeText(shareText);
+      toast.success(
+        isEn
+          ? "Copied Agent Share Kit (referral link + summary)!"
+          : "คัดลอก Agent Share Kit (ลิงก์ติดรหัสนายหน้า + ข้อความส่ง LINE) แล้ว!"
+      );
+    } catch {
+      toast.error(isEn ? "Failed to copy share link" : "ไม่สามารถคัดลอกลิงก์ได้");
+    }
+  };
+
+  const handleRefreshContent = async (post: BlogPost) => {
+    setNavigatingId(`refresh-${post.id}`);
+    try {
+      const res = await refreshBlogContentAction(post.id);
+      if (res.success) {
+        toast.success(res.message);
+        router.refresh();
+      } else {
+        toast.error(res.message || (isEn ? "Failed to refresh article" : "ไม่สามารถอัปเดตบทความได้"));
+      }
+    } catch {
+      toast.error(isEn ? "Failed to refresh article" : "เกิดข้อผิดพลาดในการอัปเดตบทความ");
+    } finally {
+      setNavigatingId(null);
+    }
+  };
+
+  const handleGenerateVideoScript = async (post: BlogPost) => {
+    setNavigatingId(`video-${post.id}`);
+    try {
+      const res = await generateVideoScriptFromBlogAction(post.id, isEn ? "en" : "th");
+      if (res.success && res.data) {
+        setVideoScript(res.data);
+        setIsVideoDialogOpen(true);
+      } else {
+        toast.error(res.message || (isEn ? "Failed to generate video script" : "ไม่สามารถสร้างสคริปต์วิดีโอได้"));
+      }
+    } catch {
+      toast.error(isEn ? "Failed to generate video script" : "เกิดข้อผิดพลาดในการสร้างสคริปต์วิดีโอ");
+    } finally {
+      setNavigatingId(null);
+    }
+  };
+
+  const handleCopyVideoScript = async () => {
+    if (!videoScript) return;
+    const text = [
+      `🎬 ${videoScript.title} (${videoScript.duration})`,
+      `\n🔥 HOOK (0-3 วิ):\n${videoScript.hook}`,
+      `\n📌 KEY POINTS:\n${videoScript.keyPoints.map((p, i) => `${i + 1}. ${p}`).join("\n")}`,
+      `\n👉 CTA:\n${videoScript.cta}`,
+      `\n🎥 VISUAL CUES:\n${videoScript.visualCues}`,
+      `\n${videoScript.hashtags}`,
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(isEn ? "Copied video script!" : "คัดลอกสคริปต์ TikTok/Reels แล้ว!");
+    } catch {
+      toast.error(isEn ? "Copy failed" : "ไม่สามารถคัดลอกได้");
+    }
   };
 
   const setTab = (newTab: string) => {
@@ -666,12 +771,22 @@ export function BlogsTable({
                             <Clock className="h-3 w-3" /> {isEn ? "Scheduled" : "ตั้งเวลาเผยแพร่"}
                           </Badge>
                         ) : post.is_published ? (
-                          <Badge
-                            variant="outline"
-                            className="gap-1.5 bg-green-50 text-green-700 border-green-200 font-bold px-2 rounded-full text-[10px]"
-                          >
-                            <Globe className="h-3.5 w-3.5" /> {isEn ? "Published" : "เผยแพร่แล้ว"}
-                          </Badge>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              variant="outline"
+                              className="gap-1.5 bg-green-50 text-green-700 border-green-200 font-bold px-2 rounded-full text-[10px]"
+                            >
+                              <Globe className="h-3.5 w-3.5" /> {isEn ? "Published" : "เผยแพร่แล้ว"}
+                            </Badge>
+                            {leadsBySlug && leadsBySlug[post.slug] > 0 && (
+                              <Badge
+                                variant="outline"
+                                className="gap-1 bg-emerald-50 text-emerald-700 border-emerald-200 font-bold px-2 rounded-full text-[10px]"
+                              >
+                                <Users className="h-3 w-3" /> {leadsBySlug[post.slug]} {isEn ? "Leads" : "Lead"}
+                              </Badge>
+                            )}
+                          </div>
                         ) : (
                           <Badge
                             variant="outline"
@@ -771,6 +886,48 @@ export function BlogsTable({
                                   <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
                                 ) : (
                                   <Eye className="h-4 w-4" />
+                                )}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-slate-400 hover:text-pink-600 hover:bg-pink-50 rounded-lg cursor-pointer"
+                                title={isEn ? "Repurpose to TikTok/Reels Script" : "แปลงเป็นสคริปต์ TikTok / Reels"}
+                                onClick={() => handleGenerateVideoScript(post)}
+                                disabled={navigatingId === `video-${post.id}`}
+                              >
+                                {navigatingId === `video-${post.id}` ? (
+                                  <Loader2 className="h-4 w-4 animate-spin text-pink-600" />
+                                ) : (
+                                  <Video className="h-4 w-4" />
+                                )}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                title={
+                                  post.is_published
+                                    ? (isEn ? "Copy Agent Share Kit (?ref=)" : "คัดลอก Agent Share Kit (ลิงก์ติดรหัสนายหน้า)")
+                                    : (isEn ? "Publish first to share" : "เผยแพร่ก่อนเพื่อแชร์ลิงก์")
+                                }
+                                onClick={() => handleCopyShareKit(post)}
+                                disabled={!post.is_published}
+                              >
+                                <Share2 className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                                title={isEn ? "1-Click AI Refresh (Update year & market stats)" : "อัปเดตปี 2026 & ราคาตลาดล่าสุด (AI Refresh)"}
+                                onClick={() => handleRefreshContent(post)}
+                                disabled={navigatingId === `refresh-${post.id}`}
+                              >
+                                {navigatingId === `refresh-${post.id}` ? (
+                                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                                ) : (
+                                  <RefreshCw className="h-4 w-4" />
                                 )}
                               </Button>
                               <Button
@@ -944,6 +1101,69 @@ export function BlogsTable({
           currentPage={currentPage}
         />
       </div>
+
+      {/* TikTok / Reels Video Script Modal */}
+      <Dialog open={isVideoDialogOpen} onOpenChange={setIsVideoDialogOpen}>
+        <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Video className="h-5 w-5 text-pink-600" />
+              {isEn ? "Short-Form Video Script (TikTok / Reels)" : "สคริปต์วิดีโอสั้น (TikTok / Reels / Shorts)"}
+            </DialogTitle>
+            <DialogDescription>
+              {videoScript ? `${videoScript.title} • ${videoScript.duration}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          {videoScript && (
+            <div className="space-y-4 text-sm">
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
+                  🔥 Hook (0–3s)
+                </p>
+                <p className="font-semibold text-slate-900">{videoScript.hook}</p>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  📌 Key Points
+                </p>
+                <ul className="space-y-1.5 list-disc pl-5 text-slate-800">
+                  {videoScript.keyPoints.map((pt, idx) => (
+                    <li key={idx}>{pt}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                  👉 Call to Action (CTA)
+                </p>
+                <p className="font-medium text-slate-900">{videoScript.cta}</p>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200/70 space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                  🎥 Visual & Editing Cues
+                </p>
+                <p className="text-slate-700 text-xs leading-relaxed">{videoScript.visualCues}</p>
+                <p className="text-xs font-medium text-indigo-600 pt-1">{videoScript.hashtags}</p>
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <Button
+                  type="button"
+                  onClick={handleCopyVideoScript}
+                  className="gap-2 bg-pink-600 hover:bg-pink-700 text-white cursor-pointer"
+                >
+                  <Copy className="h-4 w-4" />
+                  {isEn ? "Copy Full Script" : "คัดลอกสคริปต์ทั้งหมด"}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

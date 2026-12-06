@@ -1,6 +1,6 @@
 import { inngest, blogGenerateRequestedEvent } from "../client";
 import { createAdminClient } from "../../supabase/admin";
-import { generateBlogPost, generateAndUploadAiImage } from "@/features/blog/services/ai-service";
+import { generateBlogPost, generateAndUploadAiImage, sanitizeVisualImagePrompt } from "@/features/blog/services/ai-service";
 import { createBlogPostAction } from "@/features/blog/actions";
 
 /**
@@ -107,7 +107,11 @@ export const onBlogGenerateRequested = inngest.createFunction(
       let coverImageUrl: string | null = null;
       if (imageStyle) {
         coverImageUrl = await step.run("generate-cover-image", async () => {
-          const imagePrompt = `Professional real estate photography of ${keyword}, ${imageStyle} style, high resolution, architecture`;
+          const coverBasePrompt =
+            aiResult.cover_image_prompt ||
+            aiResult.title_en ||
+            `Modern luxury Bangkok real estate architecture related to ${keyword}`;
+          const imagePrompt = sanitizeVisualImagePrompt(coverBasePrompt, imageStyle);
           return await generateAndUploadAiImage(imagePrompt);
         });
       }
@@ -143,7 +147,7 @@ export const onBlogGenerateRequested = inngest.createFunction(
         for (let i = 0; i < limitedPlaceholders.length; i++) {
           const item = limitedPlaceholders[i];
           const imgUrl = await step.run(`generate-inline-image-${i}`, async () => {
-            const detailedPrompt = `${item.prompt}, ${imageStyle} style, high resolution, professional real estate photography`;
+            const detailedPrompt = sanitizeVisualImagePrompt(item.prompt, imageStyle);
             return await generateAndUploadAiImage(detailedPrompt);
           });
           placeholderUrls[item.prompt.toLowerCase()] = imgUrl;

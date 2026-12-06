@@ -156,6 +156,12 @@ const CATEGORY_TRANSLATIONS: Record<string, { en: string; cn?: string; ru?: stri
   "บ้านเดี่ยว / ทาวน์โฮม": { en: "Single House & Townhome", cn: "独栋别墅与联排", ru: "Дома и таунхаусы" },
   "บ้านเดี่ยว": { en: "Single House", cn: "独栋别墅", ru: "Отдельный дом" },
   "ทาวน์โฮม": { en: "Townhome", cn: "联排别墅", ru: "Таунхаус" },
+  "คู่มือเช่าอสังหาฯ": { en: "Rental Guide", cn: "租房指南", ru: "Руководство по аренде" },
+  "เช่าคอนโด / บ้าน": { en: "Condo & House Rental", cn: "公寓与别墅出租", ru: "Аренда кондо и домов" },
+  "รีวิวทำเลและโครงการ": { en: "Location & Project Reviews", cn: "地段与楼盘评测", ru: "Обзоры районов и проектов" },
+  "เทรนด์และสถิติตลาด": { en: "Market Trends & Insights", cn: "市场趋势与数据", ru: "Тренды и аналитика рынка" },
+  "สินเชื่อและการเงิน": { en: "Mortgage & Finance", cn: "房贷与金融", ru: "Ипотека и финансы" },
+  "ออฟฟิศและเชิงพาณิชย์": { en: "Office & Commercial", cn: "写字楼与商业地产", ru: "Офисы и коммерция" },
 };
 
 /**

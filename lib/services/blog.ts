@@ -237,7 +237,29 @@ export async function getRelatedPosts(
         return [];
       }
 
-      return await mapCmsRowsToBlogPosts(data || [], supabase);
+      const combinedRows = [...(data || [])];
+      if (combinedRows.length < limit) {
+        const { data: fallbackRows } = await supabase
+          .from("cms_content_v3")
+          .select(
+            "id, slug, title, content, cover_image, status, published_at, author_id, created_at, updated_at, meta_data, seo_score",
+          )
+          .eq("content_type", "BLOG")
+          .eq("status", "PUBLISHED")
+          .neq("slug", currentSlug)
+          .order("published_at", { ascending: false })
+          .limit(limit + 3);
+
+        const existingIds = new Set(combinedRows.map((r: any) => r.id));
+        for (const row of fallbackRows || []) {
+          if (!existingIds.has(row.id) && combinedRows.length < limit) {
+            combinedRows.push(row);
+            existingIds.add(row.id);
+          }
+        }
+      }
+
+      return await mapCmsRowsToBlogPosts(combinedRows, supabase);
     },
     [`public-related-posts-v2-${currentSlug}-${category}-${limit}`],
     { revalidate: 86400, tags: ["cms", "blog"] }

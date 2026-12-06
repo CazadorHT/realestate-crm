@@ -195,7 +195,7 @@ export async function getRiskDeals(
     const { data: deals } = await applyFilters(
       supabase
         .from("crm_deals_v3")
-        .select("id, title, updated_at, status, property:properties!crm_deals_v3_property_id_fkey(title), agent:identities_v3!crm_deals_v3_agent_id_fkey(display_name), creator:identities_v3!crm_deals_v3_created_by_fkey(display_name)")
+        .select("id, title, updated_at, status, property:properties_core!crm_deals_v3_property_id_fkey(details:properties_details(title)), agent:identities_v3!crm_deals_v3_agent_id_fkey(display_name), creator:identities_v3!crm_deals_v3_created_by_fkey(display_name)")
         .lt("updated_at", sevenDaysAgo.toISOString())
         .neq("status", "CLOSED_WIN")
         .neq("status", "CLOSED_LOSS")
@@ -209,7 +209,12 @@ export async function getRiskDeals(
       const now = new Date();
       const diffTime = Math.abs(now.getTime() - updated.getTime());
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      const propertyTitle = (d.property as { title?: string } | null)?.title;
+      const rawDetails = Array.isArray(d.property?.details) ? d.property.details[0] : d.property?.details;
+      const rawTitle = rawDetails?.title ?? (d.property as { title?: string } | null)?.title;
+      const propertyTitle =
+        typeof rawTitle === "string"
+          ? rawTitle
+          : (rawTitle?.th || rawTitle?.en || undefined);
       const isGeneratedTitle = typeof d.title === "string" && d.title.startsWith("Deal for Property");
       const dealTitle = (!isGeneratedTitle && d.title) ? d.title : (propertyTitle || d.title || `Deal #${d.id.slice(0, 8)}`);
       const agent = (d.agent as { display_name?: string } | null) || (d.creator as { display_name?: string } | null);

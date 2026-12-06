@@ -29,14 +29,26 @@ export const getPublicProvincesAction = unstable_cache(
   async () => {
     try {
       const client = createPublicClient();
-      const { data: provData } = await client
-        .from("properties_details")
-        .select("province:address_info->>province")
-        .not("address_info->>province", "is", null);
+      const rpcRes =
+        typeof (client as any).rpc === "function"
+          ? await (client as any).rpc("get_public_province_counts")
+          : { data: null, error: { message: "rpc unavailable" } };
 
-      const uniqueThai = Array.from(
-        new Set((provData || []).map((p: any) => p.province).filter(Boolean)),
-      );
+      let uniqueThai: string[] = [];
+      if (!rpcRes?.error && Array.isArray(rpcRes?.data)) {
+        uniqueThai = rpcRes.data
+          .map((p: any) => p?.province)
+          .filter((v: unknown): v is string => typeof v === "string" && v.length > 0);
+      } else {
+        const { data: provData } = await client
+          .from("properties_details")
+          .select("province:address_info->>province")
+          .not("address_info->>province", "is", null);
+
+        uniqueThai = Array.from(
+          new Set((provData || []).map((p: any) => p.province).filter(Boolean)),
+        ) as string[];
+      }
 
       const displayMap: Record<string, string> = {
         กรุงเทพมหานคร: "Bangkok",
@@ -136,50 +148,72 @@ export const getPopularAreasAction = unstable_cache(
         ภูเก็ต: ["ภูเก็ต", "Phuket"],
       };
 
-      // 1. Direct projection query on properties_core + properties_details + cover media (~10x faster than public.properties view)
+      // 1. Lightweight SQL RPC aggregating area counts & cover images inside Postgres (~30-50 rows instead of full-table scans)
       const targetProvinces = (province && provinceMap[province])
         ? provinceMap[province]
         : (province ? [province] : bkkVicinity);
       const targetProvinceSet = new Set(targetProvinces);
 
-      const [{ data: propRows, error: propErr }, { data: coverMediaRows }] = await Promise.all([
-        client
-          .from("properties_core")
-          .select("id, created_at, details:properties_details!inner(address_info)")
-          .eq("status", 1)
-          .is("deleted_at", null)
-          .order("created_at", { ascending: false }),
-        client
-          .from("property_media_v3")
-          .select("property_id, url, storage_path")
-          .eq("is_cover", true),
-      ]);
-
-      if (propErr) {
-        console.error("Error fetching active property counts by area:", propErr.message);
-      }
-
-      const coverByPropId = new Map<string, string>();
-      for (const m of (coverMediaRows || []) as any[]) {
-        const img = m.url || m.storage_path;
-        if (m.property_id && img && !coverByPropId.has(m.property_id)) {
-          coverByPropId.set(m.property_id, img);
-        }
-      }
-
       const areaCounts = new Map<string, number>();
       const areaCoverMap = new Map<string, string>();
-      for (const r of (propRows || []) as any[]) {
-        const details = Array.isArray(r.details) ? r.details[0] : r.details;
-        const addr = details?.address_info;
-        const prov = (addr?.province as string)?.trim();
-        if (targetProvinceSet.size > 0 && (!prov || !targetProvinceSet.has(prov))) continue;
-        const area = (addr?.popular_area as string)?.trim().toLowerCase();
-        if (area) {
-          areaCounts.set(area, (areaCounts.get(area) || 0) + 1);
-          const propCover = coverByPropId.get(r.id);
-          if (propCover && !areaCoverMap.has(area)) {
-            areaCoverMap.set(area, propCover);
+      const coverByPropId = new Map<string, string>();
+      let propRows: any[] | null = null;
+
+      const areaStatsRes =
+        typeof (client as any).rpc === "function"
+          ? await (client as any).rpc("get_public_area_stats", {
+              p_provinces: targetProvinces.length > 0 ? targetProvinces : null,
+            })
+          : { data: null, error: { message: "rpc unavailable" } };
+
+      if (!areaStatsRes?.error && Array.isArray(areaStatsRes?.data)) {
+        for (const row of areaStatsRes.data) {
+          const area = (row?.popular_area as string)?.trim().toLowerCase();
+          if (!area) continue;
+          areaCounts.set(area, (areaCounts.get(area) || 0) + (Number(row.property_count) || 0));
+          if (row.cover_image && !areaCoverMap.has(area)) {
+            areaCoverMap.set(area, row.cover_image);
+          }
+        }
+      } else {
+        // Fallback before SQL migration is pushed
+        const [{ data: fallbackPropRows, error: propErr }, { data: coverMediaRows }] = await Promise.all([
+          client
+            .from("properties_core")
+            .select("id, created_at, details:properties_details!inner(address_info)")
+            .eq("status", 1)
+            .is("deleted_at", null)
+            .order("created_at", { ascending: false }),
+          client
+            .from("property_media_v3")
+            .select("property_id, url, storage_path")
+            .eq("is_cover", true),
+        ]);
+
+        propRows = fallbackPropRows;
+        if (propErr) {
+          console.error("Error fetching active property counts by area:", propErr.message);
+        }
+
+        for (const m of (coverMediaRows || []) as any[]) {
+          const img = m.url || m.storage_path;
+          if (m.property_id && img && !coverByPropId.has(m.property_id)) {
+            coverByPropId.set(m.property_id, img);
+          }
+        }
+
+        for (const r of (propRows || []) as any[]) {
+          const details = Array.isArray(r.details) ? r.details[0] : r.details;
+          const addr = details?.address_info;
+          const prov = (addr?.province as string)?.trim();
+          if (targetProvinceSet.size > 0 && (!prov || !targetProvinceSet.has(prov))) continue;
+          const area = (addr?.popular_area as string)?.trim().toLowerCase();
+          if (area) {
+            areaCounts.set(area, (areaCounts.get(area) || 0) + 1);
+            const propCover = coverByPropId.get(r.id);
+            if (propCover && !areaCoverMap.has(area)) {
+              areaCoverMap.set(area, propCover);
+            }
           }
         }
       }
