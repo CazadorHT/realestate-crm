@@ -30,6 +30,6 @@ export {
   getGlobalInventoryFilterCountsAction,
 } from "./actions/fetch";
 export { getPopularAreasAction } from "@/features/public/popular-areas";
-export { postPropertyToMetaAction, updateSocialPostTimestampAction } from "./actions/social";
+export { postPropertyToMetaAction, queueMetaPostAction, updateSocialPostTimestampAction } from "./actions/social";
 export { postPropertyToLineAction } from "./actions/line";
 export { incrementPropertyView } from "./actions/view";

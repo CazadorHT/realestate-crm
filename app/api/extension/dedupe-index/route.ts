@@ -65,6 +65,9 @@ interface DedupePayload {
   phoneHashes: string[];
   lineHashes: string[];
   urlHashes: string[];
+  agentPhoneHashes: string[];
+  agentLineHashes: string[];
+  blacklistHashes: string[];
   ownerCount: number;
 }
 
@@ -123,32 +126,46 @@ export async function GET(req: NextRequest) {
     const supabase = createAdminClient();
     const { data, error } = await supabase
       .from("identities_v3")
-      .select("phone, line_id, social_links")
-      .eq("category", 2)
-      .eq("role", "OWNER")
+      .select("role, category, is_active, phone, line_id, fb_url:social_links->>facebook_url")
+      .in("role", ["OWNER", "AGENT", "CO_AGENT", "CO_BROKER", "BLACKLIST"])
       .is("deleted_at", null)
       .order("updated_at", { ascending: false })
-      .limit(3000);
+      .limit(4000);
 
     if (error) throw error;
 
     const phoneSet = new Set<string>();
     const lineSet = new Set<string>();
     const urlSet = new Set<string>();
+    const agentPhoneSet = new Set<string>();
+    const agentLineSet = new Set<string>();
+    const blacklistSet = new Set<string>();
+    let ownerCount = 0;
 
     for (const row of (data || []) as Array<{
+      role?: string | null;
+      category?: number | null;
+      is_active?: boolean | null;
       phone?: string | null;
       line_id?: string | null;
-      social_links?: Record<string, unknown> | null;
+      fb_url?: string | null;
     }>) {
+      const role = (row.role || "").toUpperCase();
+      const isBlacklist = role === "BLACKLIST" || row.is_active === false;
+      const isAgent = role === "AGENT" || role === "CO_AGENT" || role === "CO_BROKER";
+      const isOwner = role === "OWNER" && row.category === 2 && !isBlacklist;
+      if (isOwner) ownerCount++;
+
       const rawPhone = (decrypt(row.phone) || row.phone || "").trim();
       if (rawPhone) {
-        // Support multiple phones separated by comma/slash/space
         const parts = rawPhone.split(/[,/|;\s]+/);
         for (const p of parts) {
           const norm = normalizePhone(p);
           if (norm.length >= 9 && norm.length <= 11 && norm.startsWith("0")) {
-            phoneSet.add(hashDedupeKey(`p:${norm}`));
+            const h = hashDedupeKey(`p:${norm}`);
+            if (isBlacklist) blacklistSet.add(h);
+            else if (isAgent) agentPhoneSet.add(h);
+            else if (isOwner) phoneSet.add(h);
           }
         }
       }
@@ -157,19 +174,23 @@ export async function GET(req: NextRequest) {
       if (rawLine) {
         const normLine = normalizeLineId(rawLine);
         if (normLine.length >= 3 && !/^(none|no|-|null|n\/a)$/i.test(normLine)) {
-          lineSet.add(hashDedupeKey(`l:${normLine}`));
+          const h = hashDedupeKey(`l:${normLine}`);
+          if (isBlacklist) blacklistSet.add(h);
+          else if (isAgent) agentLineSet.add(h);
+          else if (isOwner) lineSet.add(h);
         }
       }
 
-      const social = (row.social_links || {}) as Record<string, unknown>;
       const fbRaw =
-        typeof social.facebook_url === "string"
-          ? decrypt(social.facebook_url) || social.facebook_url
+        typeof row.fb_url === "string"
+          ? decrypt(row.fb_url) || row.fb_url
           : "";
       if (fbRaw) {
         const normUrl = normalizeFbUrl(fbRaw);
         if (normUrl) {
-          urlSet.add(hashDedupeKey(`u:${normUrl}`));
+          const h = hashDedupeKey(`u:${normUrl}`);
+          if (isBlacklist) blacklistSet.add(h);
+          else if (isOwner) urlSet.add(h);
         }
       }
     }
@@ -177,10 +198,22 @@ export async function GET(req: NextRequest) {
     const phoneHashes = Array.from(phoneSet).sort();
     const lineHashes = Array.from(lineSet).sort();
     const urlHashes = Array.from(urlSet).sort();
+    const agentPhoneHashes = Array.from(agentPhoneSet).sort();
+    const agentLineHashes = Array.from(agentLineSet).sort();
+    const blacklistHashes = Array.from(blacklistSet).sort();
 
     const version = crypto
       .createHash("sha1")
-      .update(JSON.stringify({ p: phoneHashes, l: lineHashes, u: urlHashes }))
+      .update(
+        JSON.stringify({
+          p: phoneHashes,
+          l: lineHashes,
+          u: urlHashes,
+          ap: agentPhoneHashes,
+          al: agentLineHashes,
+          bl: blacklistHashes,
+        }),
+      )
       .digest("hex")
       .slice(0, 12);
 
@@ -190,7 +223,10 @@ export async function GET(req: NextRequest) {
       phoneHashes,
       lineHashes,
       urlHashes,
-      ownerCount: (data || []).length,
+      agentPhoneHashes,
+      agentLineHashes,
+      blacklistHashes,
+      ownerCount,
     };
 
     if (redis) {

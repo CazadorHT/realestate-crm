@@ -111,7 +111,7 @@ export const onBlogGenerateRequested = inngest.createFunction(
             aiResult.cover_image_prompt ||
             aiResult.title_en ||
             `Modern luxury Bangkok real estate architecture related to ${keyword}`;
-          const imagePrompt = sanitizeVisualImagePrompt(coverBasePrompt, imageStyle);
+          const imagePrompt = await sanitizeVisualImagePrompt(coverBasePrompt, imageStyle);
           return await generateAndUploadAiImage(imagePrompt);
         });
       }
@@ -147,7 +147,7 @@ export const onBlogGenerateRequested = inngest.createFunction(
         for (let i = 0; i < limitedPlaceholders.length; i++) {
           const item = limitedPlaceholders[i];
           const imgUrl = await step.run(`generate-inline-image-${i}`, async () => {
-            const detailedPrompt = sanitizeVisualImagePrompt(item.prompt, imageStyle);
+            const detailedPrompt = await sanitizeVisualImagePrompt(item.prompt, imageStyle);
             return await generateAndUploadAiImage(detailedPrompt);
           });
           placeholderUrls[item.prompt.toLowerCase()] = imgUrl;

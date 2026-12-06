@@ -37,6 +37,15 @@ interface CompactAgentContact {
   whatsappId?: string;
 }
 
+interface CompactProject {
+  nameTh: string;
+  nameEn: string;
+  nameCn?: string;
+  district?: string;
+  province?: string;
+  nearestStationCode?: string;
+}
+
 interface BootstrapPayload {
   ok: true;
   version: string;
@@ -44,6 +53,7 @@ interface BootstrapPayload {
   transitStations: CompactStation[];
   propertyTypes: Record<string, { th: string; en: string; cn: string }>;
   agents: CompactAgentContact[];
+  projects: CompactProject[];
 }
 
 const getCachedPopularAreasForExt = unstable_cache(
@@ -126,6 +136,54 @@ const getCachedAgentContactsForExt = unstable_cache(
   { revalidate: 86400, tags: ["profiles", "master-data"] },
 );
 
+const getCachedProjectsForExt = unstable_cache(
+  async (): Promise<CompactProject[]> => {
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from("projects")
+      .select("name, district, province, nearest_station_code")
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true })
+      .limit(1000);
+
+    if (error || !data) return [];
+
+    const out: CompactProject[] = [];
+    for (const row of data as Array<{
+      name: unknown;
+      district?: string | null;
+      province?: string | null;
+      nearest_station_code?: string | null;
+    }>) {
+      let nameTh = "";
+      let nameEn = "";
+      let nameCn = "";
+      if (typeof row.name === "string") {
+        nameTh = row.name.trim();
+      } else if (row.name && typeof row.name === "object") {
+        const rec = row.name as Record<string, unknown>;
+        nameTh = typeof rec.th === "string" ? rec.th.trim() : "";
+        nameEn = typeof rec.en === "string" ? rec.en.trim() : "";
+        nameCn = typeof rec.cn === "string" ? rec.cn.trim() : "";
+      }
+      if (!nameTh && !nameEn && !nameCn) continue;
+      out.push({
+        nameTh: nameTh || nameEn,
+        nameEn: nameEn || nameTh,
+        ...(nameCn ? { nameCn } : {}),
+        ...(row.district?.trim() ? { district: row.district.trim() } : {}),
+        ...(row.province?.trim() ? { province: row.province.trim() } : {}),
+        ...(row.nearest_station_code?.trim()
+          ? { nearestStationCode: row.nearest_station_code.trim() }
+          : {}),
+      });
+    }
+    return out;
+  },
+  ["ext-bootstrap-projects-v1"],
+  { revalidate: 86400, tags: ["projects", "master-data"] },
+);
+
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -178,10 +236,11 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const [popularAreas, rawStations, agents] = await Promise.all([
+    const [popularAreas, rawStations, agents, projects] = await Promise.all([
       getCachedPopularAreasForExt(),
       getTransitStationsAction().catch(() => []),
       getCachedAgentContactsForExt().catch(() => []),
+      getCachedProjectsForExt().catch(() => []),
     ]);
 
     const transitStations: CompactStation[] = (rawStations || [])
@@ -215,9 +274,11 @@ export async function GET(req: NextRequest) {
       s: transitStations.length,
       p: Object.keys(propertyTypes).length,
       g: agents.length,
+      pr: projects.length,
       areas: popularAreas,
       stations: transitStations,
       agents,
+      projects,
     });
     const version = crypto.createHash("sha1").update(hashSource).digest("hex").slice(0, 12);
 
@@ -228,6 +289,7 @@ export async function GET(req: NextRequest) {
       transitStations,
       propertyTypes,
       agents,
+      projects,
     };
 
     if (redis) {

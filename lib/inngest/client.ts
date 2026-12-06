@@ -84,6 +84,76 @@ export const blogGenerateRequestedEvent = eventType("blog.generate.requested", {
   }>(),
 });
 
+export const tempMediaScheduleDeleteEvent = eventType("storage.temp_media.schedule_delete", {
+  schema: staticSchema<{
+    bucket: string;
+    paths: string[];
+    delayMinutes?: number;
+    reason?: string;
+  }>(),
+});
+
+export const cachePurgeRequestedEvent = eventType("cache.purge.requested", {
+  schema: staticSchema<{
+    paths: string[];
+    reason?: string;
+  }>(),
+});
+
+export const bulkStationSeoRequestedEvent = eventType("seo.stations.bulk_generate", {
+  schema: staticSchema<{
+    stationCodes: string[];
+    requestedBy: string;
+  }>(),
+});
+
+export const viewingScheduledEvent = eventType("viewing.scheduled", {
+  schema: staticSchema<{
+    leadId?: string;
+    propertyId?: string;
+    propertyTitle: string;
+    scheduledAt: string;
+    agentName?: string;
+    customerName?: string;
+  }>(),
+});
+
+export const propertyPriceDroppedEvent = eventType("property.price_dropped", {
+  schema: staticSchema<{
+    propertyId: string;
+    title: string;
+    priceType: "SALE" | "RENT";
+    oldPrice: number;
+    newPrice: number;
+    popularArea?: string | null;
+    tenantId?: string | null;
+  }>(),
+});
+
+export const metaPostRequestedEvent = eventType("social.meta.post_requested", {
+  schema: staticSchema<{
+    propertyId: string;
+    platform: "FACEBOOK" | "INSTAGRAM";
+    finalContent: string;
+    images: string[];
+    targetAccountId?: string;
+    actorUserId: string;
+    tempCoverPath?: string | null;
+  }>(),
+});
+
+export const tiktokPostRequestedEvent = eventType("social.tiktok.post_requested", {
+  schema: staticSchema<{
+    propertyId: string;
+    caption?: string;
+    lang: "th" | "en" | "cn" | "ru";
+    customCoverUrl?: string;
+    targetListingType?: "ALL" | "SALE" | "RENT";
+    actorUserId: string;
+    tempCoverPath?: string | null;
+  }>(),
+});
+
 // 🔥 Create Inngest Client
 export const inngest = new Inngest({ 
   id: "real-estate-crm",
@@ -96,5 +166,12 @@ export const inngest = new Inngest({
     "user.delete.requested": userDeleteRequestedEvent,
     "storage.cleanup.requested": storageCleanupRequestedEvent,
     "blog.generate.requested": blogGenerateRequestedEvent,
+    "storage.temp_media.schedule_delete": tempMediaScheduleDeleteEvent,
+    "cache.purge.requested": cachePurgeRequestedEvent,
+    "seo.stations.bulk_generate": bulkStationSeoRequestedEvent,
+    "viewing.scheduled": viewingScheduledEvent,
+    "property.price_dropped": propertyPriceDroppedEvent,
+    "social.meta.post_requested": metaPostRequestedEvent,
+    "social.tiktok.post_requested": tiktokPostRequestedEvent,
   }
 });

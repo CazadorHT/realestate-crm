@@ -20,6 +20,7 @@ import {
   Copy,
   Check,
   Trash2,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ResponsiveDialog } from "../ui/responsive-dialog";
@@ -214,6 +215,7 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
   const [searchIntent, setSearchIntent] = useState<"Informational" | "Comparison" | "LeadGen">("Informational");
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [inventoryIdeas, setInventoryIdeas] = useState<InventoryBlogIdea[]>([]);
+  const [seenIdeaTitles, setSeenIdeaTitles] = useState<string[]>([]);
   const [isSuggestingIdeas, setIsSuggestingIdeas] = useState(false);
   const [contentGaps, setContentGaps] = useState<BlogContentGap[]>([]);
   const [isScanningGaps, setIsScanningGaps] = useState(false);
@@ -304,19 +306,24 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
     applyPreset(pick);
   };
 
-  const handleSuggestFromInventory = async () => {
+  const handleSuggestFromInventory = async (loadMore: boolean = false) => {
     setIsSuggestingIdeas(true);
     try {
-      const res = await suggestBlogIdeasFromInventoryAction(isEn ? "en" : "th");
+      const excludeList = loadMore ? seenIdeaTitles : [];
+      const res = await suggestBlogIdeasFromInventoryAction(isEn ? "en" : "th", excludeList);
       if (!res.success || !res.data?.ideas?.length) {
         toast.error(res.message || (isEn ? "Could not generate ideas from inventory" : "ไม่สามารถแตกไอเดียจากทรัพย์ในระบบได้"));
         return;
       }
-      setInventoryIdeas(res.data.ideas);
+      const newIdeas = res.data.ideas;
+      setInventoryIdeas(newIdeas);
+      setSeenIdeaTitles((prev) =>
+        Array.from(new Set([...(loadMore ? prev : []), ...newIdeas.map((i) => i.title)])),
+      );
       toast.success(
         isEn
-          ? `Analyzed ${res.data.inventoryCount} active listings & generated ${res.data.ideas.length} ideas`
-          : `วิเคราะห์ทรัพย์ Active ${res.data.inventoryCount} รายการ และแตกไอเดียให้ ${res.data.ideas.length} หัวข้อแล้ว`
+          ? `Analyzed ${res.data.inventoryCount} active listings & generated ${newIdeas.length} ${loadMore ? "new " : ""}ideas`
+          : `วิเคราะห์ทรัพย์ Active ${res.data.inventoryCount} รายการ และแตกไอเดีย${loadMore ? "ชุดใหม่" : ""}ให้ ${newIdeas.length} หัวข้อแล้ว`
       );
     } catch {
       toast.error(isEn ? "Failed to analyze inventory" : "เกิดข้อผิดพลาดในการวิเคราะห์ทรัพย์");
@@ -491,7 +498,7 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
               </button>
               <button
                 type="button"
-                onClick={handleSuggestFromInventory}
+                onClick={() => handleSuggestFromInventory(false)}
                 disabled={isSuggestingIdeas}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-linear-to-r from-violet-50 to-indigo-50 border border-violet-200 text-xs font-bold text-violet-700 hover:from-violet-100 hover:to-indigo-100 transition-all cursor-pointer disabled:opacity-60"
               >
@@ -568,13 +575,24 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
                   <Sparkles className="h-3.5 w-3.5 text-violet-600" />
                   {isEn ? "AI Ideas Tailored to Your Active Listings" : "ไอเดียที่ AI วิเคราะห์จากทรัพย์ Active ในระบบ"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setInventoryIdeas([])}
-                  className="text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer"
-                >
-                  {isEn ? "Hide" : "ซ่อน"}
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleSuggestFromInventory(true)}
+                    disabled={isSuggestingIdeas}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 hover:text-violet-900 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={cn("h-3 w-3", isSuggestingIdeas && "animate-spin")} />
+                    {isEn ? "More Ideas" : "แตกไอเดียเพิ่ม"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInventoryIdeas([])}
+                    className="text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    {isEn ? "Hide" : "ซ่อน"}
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {inventoryIdeas.map((idea, idx) => (
@@ -954,7 +972,7 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
                 variant="outline"
                 onClick={handleGenerateOutline}
                 disabled={isGeneratingOutline || isLoading || !keyword.trim()}
-                className="h-14 sm:h-16 px-5 border-violet-200 text-violet-700 hover:bg-violet-50 font-bold rounded-2xl gap-2 shrink-0 cursor-pointer"
+                className="h-14 sm:h-16 px-5 border-violet-200 text-violet-700! hover:bg-violet-50 font-bold rounded-2xl gap-2 shrink-0 cursor-pointer"
               >
                 {isGeneratingOutline ? (
                   <Loader2 className="h-5 w-5 animate-spin" />

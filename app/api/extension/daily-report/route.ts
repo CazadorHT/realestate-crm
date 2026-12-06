@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { redis } from "@/lib/redis";
 import { sendAdminNotification, telegramBot } from "@/lib/telegram";
 
 const CORS_HEADERS = {
@@ -108,7 +110,45 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ ok: true, cardsSent }, { headers: CORS_HEADERS });
+    // Compute KPI snapshot (weekly new listings + today's post counter in Redis)
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+    const weekStart = new Date(now);
+    weekStart.setDate(now.getDate() - diffToMonday);
+    weekStart.setHours(0, 0, 0, 0);
+
+    let weeklyNewListings = 0;
+    try {
+      const supabase = createAdminClient();
+      const { count } = await supabase
+        .from("properties_core")
+        .select("id", { count: "exact", head: true })
+        .gte("created_at", weekStart.toISOString())
+        .is("deleted_at", null);
+      weeklyNewListings = count ?? 0;
+    } catch {
+      // ignore
+    }
+
+    const todayKey = `vcc_ext_daily_posts:${now.toISOString().slice(0, 10)}`;
+    let todayPosts = body.totalPosts || 0;
+    if (redis) {
+      try {
+        await redis.set(todayKey, Math.max(todayPosts, 0), { ex: 60 * 60 * 48 });
+      } catch {
+        // ignore
+      }
+    }
+
+    const kpi = {
+      todayPosts,
+      dailyTarget: 20,
+      weeklyNewListings,
+      weeklyTarget: 15,
+    };
+
+    return NextResponse.json({ ok: true, cardsSent, kpi }, { headers: CORS_HEADERS });
   } catch (err) {
     console.error("[DailyReport] Error:", err);
     return NextResponse.json(

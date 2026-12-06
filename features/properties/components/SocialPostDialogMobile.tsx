@@ -23,9 +23,10 @@ import Link from "next/link";
 import {
   getPropertySocialContent,
   postPropertyToMetaAction,
+  queueMetaPostAction,
 } from "@/features/properties/actions/social";
 import { postPropertyToLineAction } from "@/features/properties/actions/line";
-import { postPropertyToTikTokAction, getTikTokPostStatusAction } from "@/features/properties/actions/tiktok";
+import { postPropertyToTikTokAction, queueTikTokPostAction, getTikTokPostStatusAction } from "@/features/properties/actions/tiktok";
 import { FaFacebook, FaInstagram, FaLine, FaTiktok } from "react-icons/fa";
 import { cn } from "@/lib/utils";
 import { dispatchSocialPostEvent } from "@/lib/social-post-events";
@@ -195,11 +196,11 @@ export function SocialPostDialogMobile({
     try {
       let res: any;
       if (platform === "FACEBOOK" || platform === "INSTAGRAM") {
-        res = await postPropertyToMetaAction(propertyId, platform, activeContent, selectedLangs[0] || "th");
+        res = await queueMetaPostAction(propertyId, platform, activeContent, selectedLangs[0] || "th");
       } else if (platform === "LINE") {
         res = await postPropertyToLineAction(propertyId, activeContent, selectedLangs[0] || "th");
       } else if (platform === "TIKTOK") {
-        res = await postPropertyToTikTokAction(propertyId, activeContent, selectedLangs[0] || "th");
+        res = await queueTikTokPostAction(propertyId, activeContent, selectedLangs[0] || "th");
       }
 
       if (res && res.success) {

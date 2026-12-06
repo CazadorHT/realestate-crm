@@ -438,7 +438,7 @@ export async function getDeletedBlogPostsAction(): Promise<ActionResponse<BlogPo
         published_at: row.published_at || null,
         tags: metaObj.tags || [],
         author_id: row.author_id,
-        view_count: metaObj.view_count || 0,
+        view_count: metaObj.view_count ?? metaObj.views ?? 0,
         created_at: row.created_at || null,
         updated_at: row.updated_at || null,
         deleted_at: row.status === "TRASH" ? row.updated_at : null,
@@ -1181,6 +1181,7 @@ export async function fetchPublicFaqsAction() {
  */
 export async function suggestBlogIdeasFromInventoryAction(
   language: "th" | "en" = "th",
+  excludeTitles: string[] = [],
 ): Promise<ActionResponse<{ ideas: InventoryBlogIdea[]; inventoryCount: number }>> {
   try {
     const { user, tenantId } = await requireAuthContext();
@@ -1361,6 +1362,9 @@ CURRENT INVENTORY SUMMARY (${activeProps.length} sampled active listings):
 
 RECENT BLOG TITLES (avoid duplicating these):
 ${existingTitles.map((t: string) => `- ${t}`).join("\n") || "- None"}
+
+PREVIOUSLY SUGGESTED IDEAS IN THIS SESSION (MUST generate completely different angles/areas/topics from these):
+${excludeTitles.length > 0 ? excludeTitles.map((t) => `- ${t}`).join("\n") : "- None"}
 
 REQUIREMENTS:
 1. Return strictly a JSON object: { "ideas": [ ...4 items ] }
@@ -1593,7 +1597,7 @@ export async function regenerateBlogCoverImageAction(params: {
       }
     }
 
-    const finalPrompt = sanitizeVisualImagePrompt(visualBase, params.imageStyle || "Realistic");
+    const finalPrompt = await sanitizeVisualImagePrompt(visualBase, params.imageStyle || "Realistic");
     const publicUrl = await generateAndUploadAiImage(finalPrompt);
 
     if (!publicUrl) {

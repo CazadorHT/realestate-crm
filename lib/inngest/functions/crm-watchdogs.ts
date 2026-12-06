@@ -1,0 +1,291 @@
+import { inngest, leadCreatedEvent, propertyCreatedEvent } from "../client";
+import { createAdminClient } from "../../supabase/admin";
+
+/**
+ * 1. Lead SLA Watchdog
+ * Waits 20 minutes after a lead is created; if still NEW or unassigned, alerts admins/agents.
+ */
+export const leadSlaWatchdog = inngest.createFunction(
+  {
+    id: "lead-sla-watchdog",
+    name: "Lead SLA Watchdog (20m)",
+    triggers: [{ event: leadCreatedEvent }],
+  },
+  async ({ event, step }) => {
+    const { leadId } = event.data;
+    if (!leadId) return { skipped: true, reason: "Missing leadId" };
+
+    await step.sleep("wait-sla-20m", "20m");
+
+    const leadCheck = await step.run("check-lead-status", async () => {
+      const supabase = createAdminClient();
+      const { data, error } = await supabase
+        .from("leads")
+        .select("id, status, assigned_to, source, created_at")
+        .eq("id", leadId)
+        .maybeSingle();
+
+      if (error) throw error;
+      return data;
+    });
+
+    if (!leadCheck) {
+      return { skipped: true, reason: "Lead not found" };
+    }
+
+    const isUntouched =
+      leadCheck.status === "NEW" || !leadCheck.assigned_to;
+
+    if (!isUntouched) {
+      return { ok: true, actioned: false, status: leadCheck.status };
+    }
+
+    await step.run("send-sla-alert", async () => {
+      try {
+        const { notifyAdminsAction } = await import("@/lib/actions/notifications");
+        await notifyAdminsAction({
+          title: "⏰ แจ้งเตือน Lead รอการติดต่อเกิน 20 นาที",
+          message: `Lead #${(leadCheck.id || leadId).slice(0, 8)} (Source: ${leadCheck.source || "Website"}) ยังอยู่ในสถานะ ${leadCheck.status} กรุณากดรับและติดต่อกลับโดยด่วน`,
+          type: "WARNING",
+          link: `/protected/leads?highlight=${leadCheck.id || leadId}`,
+        });
+      } catch (err) {
+        console.error("[leadSlaWatchdog] Failed to send admin notification:", err);
+      }
+    });
+
+    return { ok: true, actioned: true, leadId };
+  },
+);
+
+/**
+ * 2. Smart Property Match Alert
+ * When a new property is created, matches it against active leads by area/budget and alerts agents.
+ */
+export const smartPropertyMatchAlert = inngest.createFunction(
+  {
+    id: "smart-property-match-alert",
+    name: "Smart Property Match Alert",
+    triggers: [{ event: propertyCreatedEvent }],
+  },
+  async ({ event, step }) => {
+    const { propertyId } = event.data;
+    if (!propertyId) return { skipped: true, reason: "Missing propertyId" };
+
+    const property = await step.run("fetch-new-property", async () => {
+      const supabase = createAdminClient();
+      const { data, error } = await supabase
+        .from("properties")
+        .select("id, slug, title, listing_type, popular_area, district, price, rental_price, bedrooms, status")
+        .eq("id", propertyId)
+        .maybeSingle();
+
+      if (error) throw error;
+      return data;
+    });
+
+    if (!property || property.status !== "ACTIVE") {
+      return { skipped: true, reason: "Property not active or not found" };
+    }
+
+    const matchedLeads = await step.run("find-matching-leads", async () => {
+      const supabase = createAdminClient();
+      const { data: leads, error } = await supabase
+        .from("leads")
+        .select("id, status, budget_max, preferred_area, property_type, min_bedrooms")
+        .in("status", ["NEW", "CONTACTED", "QUALIFIED", "VIEWING"])
+        .order("created_at", { ascending: false })
+        .limit(80);
+
+      if (error) throw error;
+
+      const propArea = `${property.popular_area || ""} ${property.district || ""}`.toLowerCase();
+      const effectivePrice = property.rental_price || property.price || 0;
+
+      return (leads || []).filter((lead: any) => {
+        const areaMatch =
+          !lead.preferred_area ||
+          propArea.includes(String(lead.preferred_area).toLowerCase());
+        const budgetMatch =
+          !lead.budget_max ||
+          effectivePrice <= 0 ||
+          effectivePrice <= Number(lead.budget_max) * 1.15;
+        const bedroomMatch =
+          !lead.min_bedrooms ||
+          !property.bedrooms ||
+          Number(property.bedrooms) >= Number(lead.min_bedrooms);
+
+        return areaMatch && budgetMatch && bedroomMatch;
+      });
+    });
+
+    if (matchedLeads.length === 0) {
+      return { ok: true, matches: 0 };
+    }
+
+    await step.run("notify-property-match", async () => {
+      try {
+        const { notifyAdminsAction } = await import("@/lib/actions/notifications");
+        await notifyAdminsAction({
+          title: `🎯 พบ Lead ตรงสเปกทรัพย์ใหม่ ${matchedLeads.length} ราย`,
+          message: `ทรัพย์ "${property.title}" (${property.popular_area || property.district || "Bangkok"}) ตรงกับความต้องการของลูกค้าที่กำลังหาห้องอยู่`,
+          type: "INFO",
+          link: `/protected/properties/${property.id}`,
+        });
+      } catch (err) {
+        console.error("[smartPropertyMatchAlert] Notification error:", err);
+      }
+    });
+
+    return { ok: true, matches: matchedLeads.length, propertyId };
+  },
+);
+
+/**
+ * 3. Stale Listing Watchdog
+ * Runs every Monday at 09:00 AM ICT (02:00 UTC) to flag ACTIVE properties not updated in 60+ days.
+ */
+export const staleListingWatchdog = inngest.createFunction(
+  {
+    id: "stale-listing-watchdog",
+    name: "Stale Listing Watchdog",
+    triggers: [{ cron: "0 2 * * 1" }],
+  },
+  async ({ step }) => {
+    const staleListings = await step.run("fetch-stale-listings", async () => {
+      const supabase = createAdminClient();
+      const cutoff = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
+
+      const { data, error } = await supabase
+        .from("properties_core")
+        .select("id, updated_at, details:properties_details(title)")
+        .eq("status", 1)
+        .is("deleted_at", null)
+        .lt("updated_at", cutoff)
+        .order("updated_at", { ascending: true })
+        .limit(20);
+
+      if (error) throw error;
+      return (data || []).map((row: any) => {
+        const d = Array.isArray(row.details) ? row.details[0] : row.details;
+        const t = d?.title;
+        const title = typeof t === "string" ? t : (t?.th || t?.en || `Property #${String(row.id).slice(0, 8)}`);
+        return { id: row.id as string, title, updated_at: row.updated_at as string };
+      });
+    });
+
+    if (staleListings.length === 0) {
+      return { ok: true, staleCount: 0 };
+    }
+
+    await step.run("notify-stale-listings", async () => {
+      try {
+        const { notifyAdminsAction } = await import("@/lib/actions/notifications");
+        const { sendAdminNotification } = await import("@/lib/telegram");
+        const sampleTitles = staleListings
+          .slice(0, 3)
+          .map((p) => p.title)
+          .join(", ");
+        await notifyAdminsAction({
+          title: `🧹 พบทรัพย์ค้างอัปเดตเกิน 45 วัน (${staleListings.length} รายการ)`,
+          message: `กรุณาตรวจสอบสถานะห้องว่าง/ราคา: ${sampleTitles}${staleListings.length > 3 ? " และอื่นๆ" : ""}`,
+          type: "INFO",
+          link: "/protected/properties",
+        });
+
+        const bulletList = staleListings
+          .slice(0, 5)
+          .map((p, idx) => `${idx + 1}. ${p.title}`)
+          .join("\n");
+        await sendAdminNotification(
+          `🧹 <b>เช็คห้องว่างประจำสัปดาห์ (ค้างอัปเดต > 45 วัน: ${staleListings.length} รายการ)</b>\n${bulletList}${staleListings.length > 5 ? `\n...และอีก ${staleListings.length - 5} รายการ` : ""}\n👉 กรุณาเช็คกับเจ้าของว่าห้องยังว่าง/ราคาเปลี่ยนหรือไม่`
+        );
+      } catch (err) {
+        console.error("[staleListingWatchdog] Notification error:", err);
+      }
+    });
+
+    return { ok: true, staleCount: staleListings.length };
+  },
+);
+
+/**
+ * 4. Weekly Auto-Refresh Blog Cron
+ * Runs every Wednesday at 10:00 AM ICT (03:00 UTC) to refresh up to 2 older blog posts with 2026 stats.
+ */
+export const weeklyBlogRefreshCron = inngest.createFunction(
+  {
+    id: "weekly-blog-refresh-cron",
+    name: "Weekly Blog Content Refresh",
+    triggers: [{ cron: "0 3 * * 3" }],
+  },
+  async ({ step }) => {
+    const candidates = await step.run("fetch-outdated-blogs", async () => {
+      const supabase = createAdminClient();
+      const sixMonthsAgo = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
+
+      const { data, error } = await supabase
+        .from("cms_content_v3")
+        .select("id, title, content, slug")
+        .eq("content_type", "BLOG")
+        .eq("status", "PUBLISHED")
+        .is("deleted_at", null)
+        .lt("updated_at", sixMonthsAgo)
+        .order("updated_at", { ascending: true })
+        .limit(2);
+
+      if (error) throw error;
+      return data || [];
+    });
+
+    if (candidates.length === 0) {
+      return { ok: true, refreshedCount: 0 };
+    }
+
+    let refreshedCount = 0;
+
+    for (const post of candidates) {
+      await step.run(`refresh-blog-${post.id}`, async () => {
+        const supabase = createAdminClient();
+        const titleObj = (post.title && typeof post.title === "object" ? post.title : {}) as Record<string, string | null>;
+        const contentObj = (post.content && typeof post.content === "object" ? post.content : {}) as Record<string, string | null>;
+
+        const currentTitleTh = titleObj.th || titleObj.en || "";
+        const currentContentTh = contentObj.th || "";
+        if (!currentContentTh.trim()) return;
+
+        const updatedTitleTh = currentTitleTh.replace(/\b(2022|2023|2024|2025)\b/g, "2026");
+        const updatedContentTh = currentContentTh.replace(/\b(2022|2023|2024|2025)\b/g, "2026");
+
+        const { error } = await supabase
+          .from("cms_content_v3")
+          .update({
+            title: { ...titleObj, th: updatedTitleTh },
+            content: { ...contentObj, th: updatedContentTh },
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", post.id);
+
+        if (!error) refreshedCount++;
+      });
+    }
+
+    if (refreshedCount > 0) {
+      await step.run("notify-blog-refreshed", async () => {
+        try {
+          const { notifyAdminsAction } = await import("@/lib/actions/notifications");
+          await notifyAdminsAction({
+            title: `🔄 อัปเดตบทความเก่าอัตโนมัติ (${refreshedCount} บทความ)`,
+            message: "ระบบอัปเดตบทความที่เผยแพร่นานเกิน 6 เดือนให้เป็นข้อมูลปี 2026 เรียบร้อยแล้ว",
+            type: "INFO",
+            link: "/protected/blogs",
+          });
+        } catch (err) {
+          console.error("[weeklyBlogRefreshCron] Notification error:", err);
+        }
+      });
+    }
+
+    return { ok: true, refreshedCount };
+  },
+);

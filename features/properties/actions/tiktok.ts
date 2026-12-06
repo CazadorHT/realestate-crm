@@ -133,6 +133,7 @@ export async function postPropertyToTikTokAction(
 
     const sharp = (await import("sharp")).default;
     const adminSupabase = createAdminClient();
+    const uploadedTempPaths: string[] = [];
 
     // 4.1 Process Custom Cover URL if provided (Base64 or HTTP URL)
     if (customCoverUrl && customCoverUrl.trim()) {
@@ -162,6 +163,7 @@ export async function postPropertyToTikTokAction(
               });
 
             if (!coverUploadErr) {
+              uploadedTempPaths.push(tempCoverPath);
               const cdnCoverUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempCoverPath}`;
               rawImages = [cdnCoverUrl, ...rawImages.filter((u) => u !== cdnCoverUrl)];
             } else {
@@ -212,6 +214,7 @@ export async function postPropertyToTikTokAction(
           });
 
         if (!uploadError) {
+          uploadedTempPaths.push(tempPath);
           return `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempPath}`;
         } else {
           console.error("[TikTok Image Upload Error]:", uploadError);
@@ -225,6 +228,22 @@ export async function postPropertyToTikTokAction(
 
     const convertedResults = await Promise.all(uploadTasks);
     const imagesToPost = convertedResults.filter(Boolean) as string[];
+
+    if (uploadedTempPaths.length > 0) {
+      import("@/lib/inngest/client")
+        .then(({ inngest }) =>
+          inngest.send({
+            name: "storage.temp_media.schedule_delete",
+            data: {
+              bucket: "property-images",
+              paths: uploadedTempPaths,
+              delayMinutes: 15,
+              reason: "tiktok_post_media",
+            },
+          })
+        )
+        .catch(() => {});
+    }
 
     console.log(`[TikTok Post] Sending ${imagesToPost.length} direct CDN JPEG images to TikTok:`, imagesToPost);
 
@@ -305,6 +324,83 @@ export async function postPropertyToTikTokAction(
   } catch (err: any) {
     console.error("TikTok Post Exception:", err);
     return { success: false, message: err.message || "เกิดข้อผิดพลาดในการเชื่อมต่อ" };
+  }
+}
+
+/**
+ * Queue TikTok Draft post in background via Inngest (no 5m throttle — fires immediately,
+ * offloads Sharp JPEG conversion + upload from UI so admin doesn't wait 20s).
+ */
+export async function queueTikTokPostAction(
+  propertyId: string,
+  caption?: string,
+  lang: "th" | "en" | "cn" | "ru" = "th",
+  customCoverUrl?: string,
+  targetListingType?: "ALL" | "SALE" | "RENT",
+) {
+  try {
+    const { user, role } = await requireAuthContext();
+    assertStaff(role);
+
+    let resolvedCoverUrl = customCoverUrl;
+    let tempCoverPath: string | null = null;
+
+    if (customCoverUrl && customCoverUrl.trim().startsWith("data:image/")) {
+      const sharp = (await import("sharp")).default;
+      const adminSupabase = createAdminClient();
+      const base64Data = customCoverUrl.trim().split(",")[1];
+      if (base64Data) {
+        const buffer = Buffer.from(base64Data, "base64");
+        const path = `tiktok-cache/${propertyId}/cover_${Date.now()}.jpg`;
+        const jpegBuf = await sharp(buffer)
+          .resize(1080, 1350, {
+            fit: "contain",
+            background: { r: 255, g: 255, b: 255, alpha: 1 },
+          })
+          .flatten({ background: { r: 255, g: 255, b: 255 } })
+          .jpeg({ quality: 90 })
+          .toBuffer();
+
+        const { error: uploadErr } = await adminSupabase.storage
+          .from("property-images")
+          .upload(path, jpegBuf, {
+            contentType: "image/jpeg",
+            cacheControl: "31536000",
+            upsert: true,
+          });
+        if (!uploadErr) {
+          tempCoverPath = path;
+          resolvedCoverUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${path}`;
+        }
+      }
+    }
+
+    const { inngest } = await import("@/lib/inngest/client");
+    await inngest.send({
+      name: "social.tiktok.post_requested",
+      data: {
+        propertyId,
+        caption,
+        lang,
+        customCoverUrl: resolvedCoverUrl,
+        targetListingType,
+        actorUserId: user.id,
+        tempCoverPath,
+      },
+    });
+
+    return {
+      success: true,
+      queued: true,
+      message: "ส่งเข้าคิว TikTok Draft แล้ว! กำลังแปลงรูปและส่งเข้ากล่องขาเข้า TikTok เบื้องหลัง ✨",
+    };
+  } catch (err: any) {
+    console.error("queueTikTokPostAction error:", err);
+    return {
+      success: false,
+      queued: false,
+      message: err?.message || "ไม่สามารถส่งเข้าคิว TikTok ได้",
+    };
   }
 }
 

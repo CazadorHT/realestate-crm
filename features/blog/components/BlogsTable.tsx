@@ -644,6 +644,9 @@ export function BlogsTable({
                   <TableHead className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">
                     {isTrash ? (isEn ? "Deleted At" : "วันที่ลบ") : (isEn ? "Status" : "สถานะ")}
                   </TableHead>
+                  <TableHead className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">
+                    {isEn ? "Views" : "ยอดเข้าชม"}
+                  </TableHead>
                   <TableHead className="text-right pr-6 font-bold text-slate-500 uppercase tracking-wider text-[10px]">
                     {isEn ? "Actions" : "จัดการ"}
                   </TableHead>
@@ -796,8 +799,14 @@ export function BlogsTable({
                           </Badge>
                         )}
                       </TableCell>
+                      <TableCell>
+                        <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 tabular-nums">
+                          <Eye className="h-3.5 w-3.5 text-slate-400" />
+                          <span>{(post.view_count ?? 0).toLocaleString()}</span>
+                        </div>
+                      </TableCell>
                       <TableCell className="text-right pr-6">
-                        <div className="flex justify-end gap-1 opacity-10 sm:group-hover:opacity-100 transition-opacity duration-300">
+                        <div className="flex justify-end gap-1 opacity-50 sm:group-hover:opacity-100 transition-opacity duration-300">
                           {isTrash ? (
                             <>
                               <ConfirmDialog

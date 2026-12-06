@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { decrypt } from "@/lib/crypto";
 import { redis } from "@/lib/redis";
 import { getPublicImageUrl, getThumbnailUrl } from "@/features/properties/image-utils";
 import {
@@ -122,6 +123,7 @@ export async function GET(req: NextRequest) {
         id,
         slug,
         status,
+        owner_id,
         listing_type,
         property_type,
         sale_price,
@@ -161,6 +163,48 @@ export async function GET(req: NextRequest) {
     }
 
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://vccasset.com").replace(/\/+$/, "");
+
+    // Batch-fetch owner contact info from identities_v3
+    const ownerIds = Array.from(
+      new Set(
+        (data || [])
+          .map((r: Record<string, unknown>) => (typeof r.owner_id === "string" ? r.owner_id : ""))
+          .filter(Boolean),
+      ),
+    );
+    const ownerMap = new Map<
+      string,
+      { name?: string; phone?: string; line?: string; facebookUrl?: string }
+    >();
+    if (ownerIds.length > 0) {
+      for (let i = 0; i < ownerIds.length; i += 200) {
+        const chunk = ownerIds.slice(i, i + 200);
+        const { data: owners } = await supabase
+          .from("identities_v3")
+          .select("id, display_name, nickname, phone, line_id, fb_url:social_links->>facebook_url")
+          .in("id", chunk);
+        for (const o of (owners || []) as Array<{
+          id: string;
+          display_name?: string | null;
+          nickname?: string | null;
+          phone?: string | null;
+          line_id?: string | null;
+          fb_url?: string | null;
+        }>) {
+          const name = (decrypt(o.display_name) || o.display_name || o.nickname || "").trim();
+          const phone = (decrypt(o.phone) || o.phone || "").trim();
+          const line = (decrypt(o.line_id) || o.line_id || "").trim();
+          const fbRaw = typeof o.fb_url === "string" ? o.fb_url : "";
+          const facebookUrl = (decrypt(fbRaw) || fbRaw || "").trim();
+          ownerMap.set(o.id, {
+            ...(name ? { name } : {}),
+            ...(phone ? { phone } : {}),
+            ...(line ? { line } : {}),
+            ...(facebookUrl ? { facebookUrl } : {}),
+          });
+        }
+      }
+    }
 
     const properties = (data || [])
       .map((row: Record<string, unknown>) => {
@@ -211,6 +255,9 @@ export async function GET(req: NextRequest) {
             project_name?: string;
             project_name_en?: string;
             view_count?: number | null;
+            property_source?: string | null;
+            availability_status?: string | null;
+            available_from?: string | null;
           };
           amenities?: {
             floor?: number | string | null;
@@ -432,6 +479,24 @@ export async function GET(req: NextRequest) {
           .filter(([v]) => Boolean(v))
           .map(([, k]) => k);
 
+        const ownerInfo = typeof row.owner_id === "string" ? ownerMap.get(row.owner_id) : undefined;
+        const rawSource =
+          typeof details.meta_data?.property_source === "string"
+            ? details.meta_data.property_source.trim()
+            : "";
+        const sourceUrl = /^https?:\/\//i.test(rawSource) ? rawSource : undefined;
+        const sourceLabel = rawSource && !sourceUrl ? rawSource : undefined;
+        const availabilityStatus =
+          typeof details.meta_data?.availability_status === "string" &&
+          details.meta_data.availability_status.trim()
+            ? details.meta_data.availability_status.trim()
+            : "VACANT";
+        const availableFrom =
+          typeof details.meta_data?.available_from === "string" &&
+          details.meta_data.available_from.trim()
+            ? details.meta_data.available_from.trim()
+            : undefined;
+
         return {
           id: String(row.id),
           title: titleTh,
@@ -448,6 +513,14 @@ export async function GET(req: NextRequest) {
           originalRentPrice,
           priceDropPct,
           viewCount,
+          availabilityStatus,
+          availableFrom,
+          ownerName: ownerInfo?.name,
+          ownerPhone: ownerInfo?.phone,
+          ownerLine: ownerInfo?.line,
+          ownerFacebookUrl: ownerInfo?.facebookUrl,
+          sourceUrl,
+          sourceLabel,
           bedrooms: row.bedrooms ? Number(row.bedrooms) : null,
           bathrooms: row.bathrooms ? Number(row.bathrooms) : null,
           sizeSqm: row.floor_area ? Number(row.floor_area) : null,

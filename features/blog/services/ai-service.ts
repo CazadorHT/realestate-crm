@@ -372,7 +372,7 @@ export async function generateBlogPost(
         finalBlogData.cover_image_prompt ||
         finalBlogData.title_en ||
         `Modern luxury Bangkok real estate architecture related to ${keyword}`;
-      const imagePrompt = sanitizeVisualImagePrompt(coverBasePrompt, imageStyle);
+      const imagePrompt = await sanitizeVisualImagePrompt(coverBasePrompt, imageStyle);
       const imageUrl = await generateAndUploadAiImage(imagePrompt);
       if (imageUrl) {
         finalBlogData.cover_image = imageUrl;
@@ -516,7 +516,7 @@ async function replaceInfographicPlaceholders(
 
   for (const item of placeholders) {
     try {
-      const detailedPrompt = sanitizeVisualImagePrompt(item.prompt, imageStyle);
+      const detailedPrompt = await sanitizeVisualImagePrompt(item.prompt, imageStyle);
       console.log(`[AI-BLOG-IMAGE] Generating inline image for: "${detailedPrompt}"`);
       const imageUrl = await generateAndUploadAiImage(detailedPrompt);
       
@@ -539,14 +539,26 @@ async function replaceInfographicPlaceholders(
   return updatedContent;
 }
 
+const THAI_TEXT_INDUCING_KEYWORDS = [
+  "ตาราง",
+  "กราฟ",
+  "แผนภูมิ",
+  "ข้อความ",
+  "ตัวหนังสือ",
+  "ตัวอักษร",
+  "เช็กลิสต์",
+  "ป้าย",
+];
+
 /**
  * Sanitizes an image prompt so it describes a pure architectural/lifestyle photograph
  * without text-inducing keywords (e.g. infographic, chart, diagram, checklist).
  */
-export function sanitizeVisualImagePrompt(rawPrompt: string, imageStyle: string = "Realistic"): string {
+export async function sanitizeVisualImagePrompt(rawPrompt: string, imageStyle: string = "Realistic"): Promise<string> {
+  const thaiKeywordRegex = new RegExp(`(${THAI_TEXT_INDUCING_KEYWORDS.join("|")})`, "g");
   const cleaned = rawPrompt
     .replace(/\b(infographic|chart|charts|diagram|diagrams|graph|graphs|table|tables|checklist|text|words|letters|typography|label|labels|caption|captions|watermark|logo|logos|signage|banner)\b/gi, "")
-    .replace(/(ตาราง|กราฟ|แผนภูมิ|ข้อความ|ตัวหนังสือ|ตัวอักษร|เช็กลิสต์|ป้าย)/g, "")
+    .replace(thaiKeywordRegex, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 

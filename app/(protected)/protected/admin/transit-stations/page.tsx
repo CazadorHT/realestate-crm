@@ -29,6 +29,7 @@ import {
   bulkGenerateStationSlugsAction,
   generateAndSaveStationSeoAction,
   revalidateTransitStationsCacheAction,
+  triggerBulkStationSeoInngestAction,
 } from "@/features/properties/actions/fetch-master-data";
 import { StationEditDialog } from "./components/StationEditDialog";
 import { LOGO_PATHS } from "@/components/public/near-station/helpers/station-selector-helpers";
@@ -320,6 +321,29 @@ export default function TransitStationsAdminPage() {
     }
   };
 
+  const handleQueueInngestBulkSeo = async (targets: StationItem[]) => {
+    if (isBulkRunning) return;
+    if (targets.length === 0) {
+      toast.info(isEn ? "All stations already have complete SEO!" : "ทุกสถานีมีข้อมูล SEO ครบหมดแล้วครับ");
+      return;
+    }
+    const toastId = toast.loading(
+      isEn ? `Queueing ${targets.length} stations in Inngest...` : `กำลังส่งคิว ${targets.length} สถานีเข้า Inngest...`
+    );
+    try {
+      const res = await triggerBulkStationSeoInngestAction(targets.map((s) => s.code));
+      if (!res.success) throw new Error(res.message || "Failed to queue job");
+      toast.success(
+        isEn
+          ? `Queued ${res.queuedCount} stations in background! You can close this tab — Telegram will notify when done.`
+          : `ส่งเข้าคิวเบื้องหลังแล้ว ${res.queuedCount} สถานี! ปิดหน้าจอนี้ได้เลย เสร็จแล้วจะแจ้งเตือนทาง Telegram ✨`,
+        { id: toastId, duration: 6000 }
+      );
+    } catch (err: any) {
+      toast.error(err?.message || (isEn ? "Failed to queue background job" : "ส่งคิวไม่สำเร็จ"), { id: toastId });
+    }
+  };
+
   const handleBulkGenerateAiSeo = async (targets: StationItem[]) => {
     if (isBulkRunning) return;
     if (targets.length === 0) {
@@ -511,6 +535,26 @@ export default function TransitStationsAdminPage() {
                       {isEn
                         ? "Fills Slug, Title, Meta Desc & 4-lang Content (can stop anytime)"
                         : "เติมครบ Slug, Title, Meta Desc, Content 4 ภาษา (กดหยุดได้ตลอด)"}
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => handleQueueInngestBulkSeo(missingSeoAll)}
+                  disabled={missingSeoAll.length === 0}
+                  className="rounded-xl p-2.5 cursor-pointer flex items-start gap-2.5 bg-indigo-50/50"
+                >
+                  <Sparkles className="h-4 w-4 text-purple-600 mt-0.5 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-indigo-900">
+                      {isEn
+                        ? `Run in Background via Inngest (${missingSeoAll.length})`
+                        : `รันเบื้องหลังด้วย Inngest (${missingSeoAll.length} สถานี)`}
+                    </div>
+                    <div className="text-[11px] text-indigo-600/80">
+                      {isEn
+                        ? "Safe to close tab • Auto-retries & notifies Telegram when done"
+                        : "ปิดหน้าจอทิ้งได้เลย • Retry อัตโนมัติ + แจ้ง Telegram เมื่อเสร็จ"}
                     </div>
                   </div>
                 </DropdownMenuItem>

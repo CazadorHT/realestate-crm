@@ -1310,6 +1310,19 @@ export async function postPropertyToMetaAction(
             if (!coverUploadErr) {
               const cdnCoverUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempCoverPath}`;
               rawImages = [cdnCoverUrl, ...rawImages.filter((u) => u !== cdnCoverUrl)];
+              import("@/lib/inngest/client")
+                .then(({ inngest }) =>
+                  inngest.send({
+                    name: "storage.temp_media.schedule_delete",
+                    data: {
+                      bucket: "property-images",
+                      paths: [tempCoverPath],
+                      delayMinutes: 15,
+                      reason: "meta_custom_cover",
+                    },
+                  })
+                )
+                .catch(() => {});
             } else {
               console.error("[Meta Custom Cover Upload Error]:", coverUploadErr);
             }
@@ -1391,6 +1404,120 @@ export async function postPropertyToMetaAction(
   } catch (err: any) {
     console.error("postPropertyToMetaAction error:", err);
     return { success: false, message: `เกิดข้อผิดพลาด: ${err?.message || err || "ในการเชื่อมต่อ"}` };
+  }
+}
+
+/**
+ * Queue a Facebook/Instagram post via Inngest (throttled 1 post / 5 minutes per platform+account).
+ * Returns immediately so admins can queue multiple properties back-to-back without waiting or risking spam bans.
+ */
+export async function queueMetaPostAction(
+  propertyId: string,
+  platform: "FACEBOOK" | "INSTAGRAM" = "FACEBOOK",
+  customContent?: string,
+  lang: "th" | "en" | "cn" | "ru" = "th",
+  customCoverUrl?: string,
+  targetAccountId?: string,
+  targetListingType?: "ALL" | "SALE" | "RENT",
+) {
+  try {
+    const { supabase, user, role } = await requireAuthContext();
+    assertStaff(role);
+
+    const { data: p, error: propError } = await supabase
+      .from("properties")
+      .select(
+        `*, property_images(image_url, storage_path), property_agents(profiles:identities_v3(*)), property_features(features(*))`,
+      )
+      .eq("id", propertyId)
+      .single();
+
+    if (propError || !p) throw new Error("ไม่พบข้อมูลอสังหาริมทรัพย์");
+
+    await populateAgentProfiles(supabase, p);
+
+    const contentData = await getPropertySocialContent(
+      propertyId,
+      lang,
+      platform,
+      targetListingType,
+    );
+    let rawImages = (contentData.images || []).filter(
+      (u: string) => typeof u === "string" && !u.includes("social-covers/")
+    );
+
+    let tempCoverPath: string | null = null;
+    if (customCoverUrl && customCoverUrl.trim()) {
+      const cleanCoverUrl = customCoverUrl.trim();
+      if (cleanCoverUrl.startsWith("data:image/")) {
+        const sharp = (await import("sharp")).default;
+        const { createAdminClient } = await import("@/lib/supabase/admin");
+        const adminSupabase = createAdminClient();
+        const base64Data = cleanCoverUrl.split(",")[1];
+        if (base64Data) {
+          const buffer = Buffer.from(base64Data, "base64");
+          const path = `social-covers/${propertyId}/cover_${Date.now()}.jpg`;
+          const jpegBuf = await sharp(buffer).jpeg({ quality: 90 }).toBuffer();
+          const { error: uploadErr } = await adminSupabase.storage
+            .from("property-images")
+            .upload(path, jpegBuf, {
+              contentType: "image/jpeg",
+              cacheControl: "31536000",
+              upsert: true,
+            });
+          if (!uploadErr) {
+            tempCoverPath = path;
+            const cdnCoverUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${path}`;
+            rawImages = [cdnCoverUrl, ...rawImages.filter((u) => u !== cdnCoverUrl)];
+          }
+        }
+      } else if (/^https?:\/\//i.test(cleanCoverUrl)) {
+        rawImages = [cleanCoverUrl, ...rawImages.filter((u) => u !== cleanCoverUrl)];
+      }
+    }
+
+    const images = rawImages
+      .map((url) => getPublicImageUrl(url) || url)
+      .filter(Boolean) as string[];
+
+    const finalContent = customContent
+      ? await renderPropertySocialTemplate(
+          customContent,
+          p as SocialProperty,
+          lang,
+          targetListingType,
+        )
+      : contentData.content;
+
+    const { inngest } = await import("@/lib/inngest/client");
+    await inngest.send({
+      name: "social.meta.post_requested",
+      data: {
+        propertyId,
+        platform,
+        finalContent,
+        images,
+        targetAccountId,
+        actorUserId: user.id,
+        tempCoverPath,
+      },
+    });
+
+    return {
+      success: true,
+      queued: true,
+      message:
+        platform === "INSTAGRAM"
+          ? "ส่งเข้าคิว INSTAGRAM แล้ว (ทยอยโพสต์ทุก 5 นาที กันโดนแบน) ✨"
+          : "ส่งเข้าคิว FACEBOOK แล้ว (กำลังโพสต์เบื้องหลังทันที) ✨",
+    };
+  } catch (err: any) {
+    console.error("queueMetaPostAction error:", err);
+    return {
+      success: false,
+      queued: false,
+      message: `เกิดข้อผิดพลาด: ${err?.message || err || "ไม่สามารถส่งเข้าคิวได้"}`,
+    };
   }
 }
 
@@ -1642,6 +1769,19 @@ export async function uploadCoverBannerAction(
     }
 
     const cdnUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempCoverPath}`;
+    import("@/lib/inngest/client")
+      .then(({ inngest }) =>
+        inngest.send({
+          name: "storage.temp_media.schedule_delete",
+          data: {
+            bucket: "property-images",
+            paths: [tempCoverPath],
+            delayMinutes: 15,
+            reason: "social_cover_banner",
+          },
+        })
+      )
+      .catch(() => {});
     return { success: true, url: cdnUrl };
   } catch (err: any) {
     console.error("[uploadCoverBannerAction] Exception:", err);

@@ -545,6 +545,43 @@ export async function generateAndSaveStationSeoAction(stationCode: string) {
 }
 
 /**
+ * Trigger background Bulk AI Station SEO generation via Inngest (user can close the tab safely).
+ */
+export async function triggerBulkStationSeoInngestAction(stationCodes: string[]) {
+  try {
+    const ctx = await requireAuthContext();
+    assertStaff(ctx.role);
+
+    const uniqueCodes = Array.from(
+      new Set((stationCodes || []).filter((c): c is string => typeof c === "string" && c.trim().length > 0))
+    );
+    if (uniqueCodes.length === 0) {
+      return { success: false, message: "ไม่มีสถานีที่ต้องเจน SEO" };
+    }
+
+    const { inngest } = await import("@/lib/inngest/client");
+    await inngest.send({
+      name: "seo.stations.bulk_generate",
+      data: {
+        stationCodes: uniqueCodes,
+        requestedBy: ctx.user.id,
+      },
+    });
+
+    return {
+      success: true,
+      queuedCount: uniqueCodes.length,
+    };
+  } catch (err: any) {
+    console.error("triggerBulkStationSeoInngestAction error:", err);
+    return {
+      success: false,
+      message: err?.message || "ไม่สามารถส่งงานเข้า Inngest ได้",
+    };
+  }
+}
+
+/**
  * Fetch all transit stations with the count of active properties near them
  */
 export async function getTransitStationsWithCountsAction() {

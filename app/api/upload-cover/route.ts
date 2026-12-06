@@ -76,6 +76,22 @@ export async function POST(req: Request) {
     }
 
     const cdnUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempCoverPath}`;
+
+    // Schedule automatic cleanup after 15 minutes via Inngest (fire-and-forget)
+    import("@/lib/inngest/client")
+      .then(({ inngest }) =>
+        inngest.send({
+          name: "storage.temp_media.schedule_delete",
+          data: {
+            bucket: "property-images",
+            paths: [tempCoverPath],
+            delayMinutes: 15,
+            reason: "api_upload_cover",
+          },
+        })
+      )
+      .catch((e) => console.warn("[/api/upload-cover] Inngest cleanup schedule skipped:", e?.message));
+
     return NextResponse.json({ success: true, url: cdnUrl });
   } catch (err: any) {
     console.error("[/api/upload-cover] Exception:", err);

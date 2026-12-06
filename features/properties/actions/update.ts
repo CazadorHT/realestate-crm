@@ -722,8 +722,32 @@ export async function updatePropertyAction(
   
       if (currentSalePrice > 0 && oldSalePrice > 0 && currentSalePrice < oldSalePrice) {
         await sendPriceDropNotification({ id, title: displayTitle }, oldSalePrice, currentSalePrice, "SALE").catch(e => console.warn("Price Drop Notif skip:", e.message));
+        await inngest.send({
+          name: "property.price_dropped",
+          data: {
+            propertyId: id,
+            title: displayTitle,
+            priceType: "SALE",
+            oldPrice: oldSalePrice,
+            newPrice: currentSalePrice,
+            popularArea: safeValues.popular_area || existing.popular_area || null,
+            tenantId,
+          },
+        }).catch(e => console.warn("Inngest price_dropped skip:", e.message));
       } else if (currentRentPrice > 0 && oldRentPrice > 0 && currentRentPrice < oldRentPrice) {
         await sendPriceDropNotification({ id, title: displayTitle }, oldRentPrice, currentRentPrice, "RENT").catch(e => console.warn("Price Drop Notif skip:", e.message));
+        await inngest.send({
+          name: "property.price_dropped",
+          data: {
+            propertyId: id,
+            title: displayTitle,
+            priceType: "RENT",
+            oldPrice: oldRentPrice,
+            newPrice: currentRentPrice,
+            popularArea: safeValues.popular_area || existing.popular_area || null,
+            tenantId,
+          },
+        }).catch(e => console.warn("Inngest price_dropped skip:", e.message));
       }
   
       if (safeValues.requires_ai_review) {

@@ -16,11 +16,12 @@ import { SocialStudioModal, type SocialStudioProperty } from "@/components/socia
 import {
   getPropertySocialContent,
   postPropertyToMetaAction,
+  queueMetaPostAction,
   updateSocialPostTimestampAction,
 } from "@/features/properties/actions/social";
 import { getMaskedMetaAccountsAction } from "@/features/site-settings/actions";
 import { postPropertyToLineAction } from "@/features/properties/actions/line";
-import { postPropertyToTikTokAction, getTikTokPostStatusAction } from "@/features/properties/actions/tiktok";
+import { postPropertyToTikTokAction, queueTikTokPostAction, getTikTokPostStatusAction } from "@/features/properties/actions/tiktok";
 import { FaFacebook, FaInstagram, FaLine, FaTiktok } from "react-icons/fa";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
@@ -699,7 +700,7 @@ export function SocialPostDialog({
                 ? `${pkg.label} (${accLabel})`
                 : (targetIds.length > 1 ? `${accLabel}` : pkg.label);
 
-            const singleRes = await postPropertyToMetaAction(
+            const singleRes = await queueMetaPostAction(
               propertyId,
               platform,
               pkgContent,
@@ -729,17 +730,13 @@ export function SocialPostDialog({
             message: lineRes?.message,
           });
         } else if (platform === "TIKTOK") {
-          const tiktokRes = await postPropertyToTikTokAction(
+          const tiktokRes = await queueTikTokPostAction(
             propertyId,
             pkgContent,
             selectedLangs[0] || "th",
-            "DIRECT_POST",
             pkg.coverUrl,
             pkg.targetType,
           );
-          if (tiktokRes?.publish_id) {
-            setPublishId(tiktokRes.publish_id);
-          }
           postResults.push({
             label: pkg.label,
             success: !!tiktokRes?.success,
