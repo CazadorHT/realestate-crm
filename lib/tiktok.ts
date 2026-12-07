@@ -96,8 +96,8 @@ export async function refreshTikTokToken(
 /**
  * Check if token is expired and refresh if necessary
  */
-export async function refreshTikTokTokenIfNeeded(): Promise<string | null> {
-  const token = await getTikTokToken();
+export async function refreshTikTokTokenIfNeeded(userId?: string): Promise<string | null> {
+  const token = await getTikTokToken(userId);
   if (!token) return null;
 
   const updatedAt = token.updated_at ? new Date(token.updated_at).getTime() : 0;
@@ -115,7 +115,7 @@ export async function refreshTikTokTokenIfNeeded(): Promise<string | null> {
         ...refreshed,
         updated_at: new Date().toISOString()
       };
-      await saveTikTokToken(finalToken);
+      await saveTikTokToken(finalToken, userId);
       return finalToken.access_token;
     }
     return null;
@@ -279,19 +279,24 @@ export async function getTikTokUserInfo(
 }
 
 /**
- * Save TikTok token to profile's metadata (Per-user approach)
+ * Save TikTok token to profile's metadata (Per-user approach; supports background worker via userId)
  */
-export async function saveTikTokToken(tokenData: TikTokTokenResponse) {
+export async function saveTikTokToken(tokenData: TikTokTokenResponse, userId?: string) {
   try {
-    const supabase = await createServerClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new Error("No authenticated user found");
+    let targetUserId = userId;
+    const supabase = targetUserId ? createAdminClient() : await createServerClient();
+
+    if (!targetUserId) {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("No authenticated user found");
+      targetUserId = user.id;
+    }
 
     // Fetch existing profile metadata
     const { data: profile, error: getErr } = await supabase
       .from("profiles")
       .select("metadata")
-      .eq("id", user.id)
+      .eq("id", targetUserId)
       .single();
 
     if (getErr) throw getErr;
@@ -308,7 +313,7 @@ export async function saveTikTokToken(tokenData: TikTokTokenResponse) {
     const { error: updateErr } = await supabase
       .from("profiles")
       .update({ metadata: updatedMetadata })
-      .eq("id", user.id);
+      .eq("id", targetUserId);
 
     if (updateErr) throw updateErr;
   } catch (error) {
@@ -317,18 +322,23 @@ export async function saveTikTokToken(tokenData: TikTokTokenResponse) {
 }
 
 /**
- * Get active TikTok token from user profile database
+ * Get active TikTok token from user profile database (supports background worker via userId)
  */
-export async function getTikTokToken(): Promise<TikTokTokenResponse | null> {
+export async function getTikTokToken(userId?: string): Promise<TikTokTokenResponse | null> {
   try {
-    const supabase = await createServerClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return null;
+    let targetUserId = userId;
+    const supabase = targetUserId ? createAdminClient() : await createServerClient();
+
+    if (!targetUserId) {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return null;
+      targetUserId = user.id;
+    }
 
     const { data: profile, error } = await supabase
       .from("profiles")
       .select("metadata")
-      .eq("id", user.id)
+      .eq("id", targetUserId)
       .single();
 
     if (error || !profile) return null;

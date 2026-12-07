@@ -82,6 +82,7 @@ import { startProcess, finishProcess } from "@/lib/process-monitor";
 import { Button } from "@/components/ui/button";
 import { DuplicatePropertyButton } from "./DuplicatePropertyButton";
 import { BulkPropertyStatusDropdown } from "./BulkPropertyStatusDropdown";
+import { BulkSocialShareDropdown } from "./BulkSocialShareDropdown";
 import type {
   PropertyStatus,
   PropertyType,
@@ -573,13 +574,24 @@ export function PropertiesTable({
         onAiApprove={hasAiReviewItems ? handleBulkApproveAiReview : undefined}
         onAiApproveLabel={isEn ? "Approve AI Drafts" : "ยืนยันข้อมูล AI"}
         extraActions={
-          <BulkPropertyStatusDropdown
-            selectedIds={Array.from(selectedIds)}
-            onSuccess={() => {
-              clearSelection();
-              handleSuccessFeedback();
-            }}
-          />
+          <div className="flex items-center gap-2">
+            <BulkSocialShareDropdown
+              selectedProperties={Array.from(selectedIds).map((id) => {
+                const found = data.find((p) => p.id === id);
+                return { id, title: found?.title };
+              })}
+              onComplete={() => {
+                clearSelection();
+              }}
+            />
+            <BulkPropertyStatusDropdown
+              selectedIds={Array.from(selectedIds)}
+              onSuccess={() => {
+                clearSelection();
+                handleSuccessFeedback();
+              }}
+            />
+          </div>
         }
         entityName={isEn ? "properties" : "ทรัพย์"}
         actionableCount={selectedCount - blockedCount}

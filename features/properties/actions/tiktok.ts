@@ -342,6 +342,28 @@ export async function queueTikTokPostAction(
     const { user, role } = await requireAuthContext();
     assertStaff(role);
 
+    // 1. Validate TikTok connection upfront so UI gets immediate feedback if disconnected
+    const accessToken = await refreshTikTokTokenIfNeeded(user.id);
+    if (!accessToken) {
+      return {
+        success: false,
+        queued: false,
+        message: "ไม่พบการเชื่อมต่อ TikTok หรือ Token หมดอายุ กรุณาเชื่อมต่อบัญชีใหม่ในหน้าตั้งค่า",
+      };
+    }
+
+    // 2. Resolve default TikTok caption template when user didn't pass custom caption
+    let resolvedCaption = caption?.trim() || "";
+    if (!resolvedCaption) {
+      const contentData = await getPropertySocialContent(
+        propertyId,
+        lang,
+        "TIKTOK",
+        targetListingType,
+      );
+      resolvedCaption = contentData.content || "";
+    }
+
     let resolvedCoverUrl = customCoverUrl;
     let tempCoverPath: string | null = null;
 
@@ -380,7 +402,7 @@ export async function queueTikTokPostAction(
       name: "social.tiktok.post_requested",
       data: {
         propertyId,
-        caption,
+        caption: resolvedCaption || undefined,
         lang,
         customCoverUrl: resolvedCoverUrl,
         targetListingType,

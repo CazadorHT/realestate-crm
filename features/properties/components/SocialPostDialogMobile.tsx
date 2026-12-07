@@ -29,7 +29,7 @@ import { postPropertyToLineAction } from "@/features/properties/actions/line";
 import { postPropertyToTikTokAction, queueTikTokPostAction, getTikTokPostStatusAction } from "@/features/properties/actions/tiktok";
 import { FaFacebook, FaInstagram, FaLine, FaTiktok } from "react-icons/fa";
 import { cn } from "@/lib/utils";
-import { dispatchSocialPostEvent } from "@/lib/social-post-events";
+import { dispatchSocialPostEvent, markSocialPostQueued } from "@/lib/social-post-events";
 import { v4 as uuidv4 } from "uuid";
 
 import { FacebookPreview } from "./social-previews/FacebookPreview";
@@ -206,12 +206,16 @@ export function SocialPostDialogMobile({
       if (res && res.success) {
         dispatchSocialPostEvent({ type: "FINISHED", id: taskId, status: "SUCCESS", message: res.message });
         setStatus("SUCCESS");
-        setResultMessage(res.message || "โพสต์สำเร็จ");
+        setResultMessage(res.message || (res.queued ? "ส่งเข้าคิวโพสต์เบื้องหลังแล้ว ✨" : "โพสต์สำเร็จ"));
         
         // Clear saved draft on success
         localStorage.removeItem(`social_post_draft:${propertyId}:${platform}`);
         
-        onSuccess?.();
+        if (res.queued) {
+          markSocialPostQueued(propertyId, platform);
+        } else {
+          onSuccess?.();
+        }
       } else {
         dispatchSocialPostEvent({ type: "FINISHED", id: taskId, status: "ERROR", message: res?.message });
         setStatus("ERROR");

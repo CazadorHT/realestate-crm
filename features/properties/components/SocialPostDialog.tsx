@@ -89,6 +89,7 @@ async function ensurePublicCoverUrl(
   return undefined;
 }
 import { startProcess, finishProcess } from "@/lib/process-monitor";
+import { markSocialPostQueued } from "@/lib/social-post-events";
 import { v4 as uuidv4 } from "uuid";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { 
@@ -119,6 +120,12 @@ interface SocialPostDialogProps {
   onSuccess?: () => void;
   className?: string;
   initialCoverUrl?: string;
+  postedStatus?: Partial<Record<Platform, string | null>>;
+  batchProgress?: {
+    current: number;
+    total: number;
+    onSkip?: () => void;
+  };
 }
 
 const PLATFORM_CONFIG = {
@@ -154,14 +161,25 @@ const PLATFORM_CONFIG = {
 
 export function SocialPostDialog({
   propertyId,
-  platform,
+  platform: initialPlatform,
   propertyTitle,
   isOpen,
   onOpenChange,
   onSuccess,
   className,
   initialCoverUrl,
+  postedStatus,
+  batchProgress,
 }: SocialPostDialogProps) {
+  const [platform, setPlatform] = useState<Platform>(initialPlatform);
+  const [sessionPostedPlatforms, setSessionPostedPlatforms] = useState<Set<Platform>>(() => new Set());
+  const coverByPlatformRef = useRef<
+    Partial<Record<Platform, { general: string | null; sale: string | null; rent: string | null }>>
+  >({});
+
+  useEffect(() => {
+    setPlatform(initialPlatform);
+  }, [initialPlatform, propertyId]);
   const isMobile = useIsMobile();
   const router = useRouter();
   const { language } = useLanguage();
@@ -574,8 +592,49 @@ export function SocialPostDialog({
     }
   }, [isOpen, propertyId, langsString, platform, loadContent]);
 
+  const handleSwitchPlatform = useCallback(
+    (nextPlatform: Platform) => {
+      if (nextPlatform === platform || status === "POSTING") return;
+
+      // Save current platform's cover URLs separately so each platform keeps its own cover
+      coverByPlatformRef.current[platform] = {
+        general: customCoverUrl,
+        sale: saleCoverUrl,
+        rent: rentCoverUrl,
+      };
+
+      // Restore target platform's cover URLs (or clean slate if none yet)
+      const restored = coverByPlatformRef.current[nextPlatform];
+      setCustomCoverUrl(restored?.general ?? null);
+      setSaleCoverUrl(restored?.sale ?? null);
+      setRentCoverUrl(restored?.rent ?? null);
+
+      // Load target platform's draft synchronously to avoid cross-platform draft overwrite
+      const savedDraft = localStorage.getItem(`social_post_draft:${propertyId}:${nextPlatform}`);
+      if (savedDraft) {
+        setCustomContent(savedDraft);
+        setIsCustomContent(true);
+      } else {
+        setCustomContent("");
+        setIsCustomContent(false);
+      }
+
+      setStatus("IDLE");
+      setResultMessage("");
+      setPublishId(null);
+      setTiktokStatus(null);
+      setPlatform(nextPlatform);
+    },
+    [platform, status, customCoverUrl, saleCoverUrl, rentCoverUrl, propertyId],
+  );
+
   // Save custom content drafts to localStorage
+  const draftPlatformRef = useRef<Platform>(platform);
   useEffect(() => {
+    if (draftPlatformRef.current !== platform) {
+      draftPlatformRef.current = platform;
+      return;
+    }
     if (isOpen && propertyId) {
       if (isCustomContent && customContent) {
         localStorage.setItem(`social_post_draft:${propertyId}:${platform}`, customContent);
@@ -669,7 +728,7 @@ export function SocialPostDialog({
             },
           ];
 
-      const postResults: { label: string; success: boolean; message?: string }[] = [];
+      const postResults: { label: string; success: boolean; queued?: boolean; message?: string }[] = [];
 
       // Guard: Never send raw base64/blob cover URLs into Server Actions (triggers Next.js Flight array size limit)
       for (const pkg of packagesToPost) {
@@ -713,6 +772,7 @@ export function SocialPostDialog({
             postResults.push({
               label: fullLabel,
               success: !!singleRes?.success,
+              queued: !!(singleRes as any)?.queued,
               message: singleRes?.message,
             });
           }
@@ -740,6 +800,7 @@ export function SocialPostDialog({
           postResults.push({
             label: pkg.label,
             success: !!tiktokRes?.success,
+            queued: !!(tiktokRes as any)?.queued,
             message: tiktokRes?.message,
           });
         }
@@ -747,18 +808,24 @@ export function SocialPostDialog({
 
       const allSuccess = postResults.every((r) => r.success);
       const anySuccess = postResults.some((r) => r.success);
+      const anyQueued = postResults.some((r) => r.queued);
       const summaryMsg = postResults
         .map((r) => `${r.success ? "✅" : "❌"} ${r.label}${r.message ? `: ${r.message}` : ""}`)
         .join(" | ");
 
       res = {
         success: allSuccess || anySuccess,
+        queued: anyQueued,
         message:
           summaryMsg ||
           (allSuccess
-            ? isEn
-              ? "Posted successfully ✨"
-              : "โพสต์สำเร็จเรียบร้อย ✨"
+            ? anyQueued
+              ? isEn
+                ? "Queued for background posting ✨ Status badge will update shortly."
+                : "ส่งเข้าคิวโพสต์แล้ว กำลังโพสต์เบื้องหลัง สถานะไอคอนจะอัปเดตอัตโนมัติในไม่กี่วินาที ✨"
+              : isEn
+                ? "Posted successfully ✨"
+                : "โพสต์สำเร็จเรียบร้อย ✨"
             : isEn
               ? "Failed to post ❌"
               : "เกิดข้อผิดพลาดในการโพสต์ ❌"),
@@ -775,12 +842,17 @@ export function SocialPostDialog({
 
         // Clear saved draft on success
         localStorage.removeItem(`social_post_draft:${propertyId}:${platform}`);
+        setSessionPostedPlatforms((prev) => new Set(prev).add(platform));
 
         if (allSuccess) {
           toast.success(
-            packagesToPost.length > 1
-              ? (isEn ? "Both Sale & Rent posts published successfully ✨" : "เผยแพร่แยก 2 โพสต์ (ขาย & เช่า) สำเร็จเรียบร้อย ✨")
-              : (isEn ? "Posted successfully ✨" : "โพสต์สำเร็จเรียบร้อย ✨")
+            anyQueued
+              ? (isEn
+                  ? "Queued for background posting ✨ Status badge will update once published."
+                  : "ส่งเข้าคิวโพสต์เบื้องหลังแล้ว ✨ ไอคอนสถานะจะเปลี่ยนสีเมื่อโพสต์เสร็จ")
+              : packagesToPost.length > 1
+                ? (isEn ? "Both Sale & Rent posts published successfully ✨" : "เผยแพร่แยก 2 โพสต์ (ขาย & เช่า) สำเร็จเรียบร้อย ✨")
+                : (isEn ? "Posted successfully ✨" : "โพสต์สำเร็จเรียบร้อย ✨")
           );
         } else {
           toast.warning(
@@ -789,7 +861,11 @@ export function SocialPostDialog({
           );
         }
 
-        router.refresh();
+        if (anyQueued) {
+          markSocialPostQueued(propertyId, platform);
+        } else {
+          router.refresh();
+        }
         onSuccess?.();
       } else {
         finishProcess(
@@ -1772,49 +1848,114 @@ export function SocialPostDialog({
       )}
       snapPoints={["0.7", "0.95"]}
       title={
-        <div className="flex items-center justify-between w-full pr-2 xs:pr-6">
-          <div className="flex items-center gap-2 xs:gap-3">
-            <div className={cn("p-1.5 xs:p-2 rounded-xl", config.bgColor)}>
-              <Icon className={cn("h-5 w-5 xs:h-6 xs:w-6", config.color)} />
+        <div className="flex flex-col gap-2.5 w-full pr-2 xs:pr-6">
+          <div className="flex items-center justify-between w-full gap-2 flex-wrap">
+            <div className="flex items-center gap-2 xs:gap-3">
+              <div className={cn("p-1.5 xs:p-2 rounded-xl", config.bgColor)}>
+                <Icon className={cn("h-5 w-5 xs:h-6 xs:w-6", config.color)} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-[15px] xs:text-lg font-bold tracking-tight text-slate-900 leading-tight">
+                    {config.title}
+                  </h2>
+                  {batchProgress && (
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold">
+                      {isEn
+                        ? `Item ${batchProgress.current} / ${batchProgress.total}`
+                        : `ทรัพย์ที่ ${batchProgress.current} / ${batchProgress.total}`}
+                    </span>
+                  )}
+                  {batchProgress?.onSkip && (
+                    <button
+                      type="button"
+                      onClick={batchProgress.onSkip}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-2 cursor-pointer"
+                    >
+                      {batchProgress.current < batchProgress.total
+                        ? (isEn ? "Skip →" : "ข้ามทรัพย์นี้ →")
+                        : (isEn ? "Skip & Finish" : "ข้ามและจบ")}
+                    </button>
+                  )}
+                </div>
+                {isConnected && identity.display_name && (
+                  <p className="text-[9px] xs:text-[10px] text-slate-500 font-medium flex items-center gap-1 mt-0.5">
+                    <CheckCircle2 className="h-2.5 w-2.5 xs:h-3 xs:w-3 text-green-500" />
+                    Connected as {identity.display_name}
+                  </p>
+                )}
+              </div>
             </div>
-            <div>
-              <h2 className="text-[15px] xs:text-lg font-bold tracking-tight text-slate-900 leading-tight">
-                {config.title}
-              </h2>
-              {isConnected && identity.display_name && (
-                <p className="text-[9px] xs:text-[10px] text-slate-500 font-medium flex items-center gap-1 mt-0.5">
-                  <CheckCircle2 className="h-2.5 w-2.5 xs:h-3 xs:w-3 text-green-500" />
-                  Connected as {identity.display_name}
-                </p>
-              )}
+            <div className="flex items-center gap-2 mr-6 xs:mr-8">
+              <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                {[
+                  { id: "th", label: "TH", flagClass: "fi fi-th" },
+                  { id: "en", label: "EN", flagClass: "fi fi-us" },
+                  { id: "cn", label: "CN", flagClass: "fi fi-cn" },
+                  { id: "ru", label: "RU", flagClass: "fi fi-ru" },
+                ].map((l) => {
+                  const isActive = selectedLangs.includes(l.id as any);
+                  return (
+                    <button
+                      key={l.id}
+                      onClick={() => toggleLang(l.id as any)}
+                      className={cn(
+                        "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs xs:text-sm transition-all duration-200 font-bold cursor-pointer",
+                        isActive
+                          ? "bg-white border border-slate-200 shadow-xs text-slate-800"
+                          : "text-slate-400 hover:text-slate-600"
+                      )}
+                    >
+                      <span className={cn(l.flagClass, "h-3.5 w-5 rounded-xs shadow-2xs shrink-0")} />
+                      <span>{l.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-2 mr-6 xs:mr-8">
-            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
-              {[
-                { id: "th", label: "TH", flagClass: "fi fi-th" },
-                { id: "en", label: "EN", flagClass: "fi fi-us" },
-                { id: "cn", label: "CN", flagClass: "fi fi-cn" },
-                { id: "ru", label: "RU", flagClass: "fi fi-ru" },
-              ].map((l) => {
-                const isActive = selectedLangs.includes(l.id as any);
-                return (
-                  <button
-                    key={l.id}
-                    onClick={() => toggleLang(l.id as any)}
-                    className={cn(
-                      "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs xs:text-sm transition-all duration-200 font-bold cursor-pointer",
-                      isActive
-                        ? "bg-white border border-slate-200 shadow-xs text-slate-800"
-                        : "text-slate-400 hover:text-slate-600"
-                    )}
-                  >
-                    <span className={cn(l.flagClass, "h-3.5 w-5 rounded-xs shadow-2xs shrink-0")} />
-                    <span>{l.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+
+          {/* Platform Switcher Tabs (Each platform keeps its own cover image & caption) */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {(
+              [
+                { id: "FACEBOOK", label: "Facebook", icon: FaFacebook, activeClass: "bg-blue-600 text-white border-blue-600 shadow-xs" },
+                { id: "INSTAGRAM", label: "Instagram", icon: FaInstagram, activeClass: "bg-pink-600 text-white border-pink-600 shadow-xs" },
+                { id: "TIKTOK", label: "TikTok", icon: FaTiktok, activeClass: "bg-slate-900 text-white border-slate-900 shadow-xs" },
+                { id: "LINE", label: "LINE", icon: FaLine, activeClass: "bg-emerald-600 text-white border-emerald-600 shadow-xs" },
+              ] as const
+            ).map((tab) => {
+              const TabIcon = tab.icon;
+              const isSelected = platform === tab.id;
+              const isDone =
+                sessionPostedPlatforms.has(tab.id) ||
+                Boolean(postedStatus?.[tab.id]);
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  disabled={status === "POSTING"}
+                  onClick={() => handleSwitchPlatform(tab.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer shrink-0",
+                    isSelected
+                      ? tab.activeClass
+                      : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  )}
+                >
+                  <TabIcon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                  {isDone && (
+                    <CheckCircle2
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        isSelected ? "text-emerald-200" : "text-emerald-500"
+                      )}
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       }

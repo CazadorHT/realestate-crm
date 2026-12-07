@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { inngest } from "../client";
 import { createAdminClient } from "../../supabase/admin";
 import { postToMetaPage } from "../../meta";
@@ -18,6 +19,7 @@ async function executeQueuedMetaPost(
     finalContent: string;
     images: string[];
     targetAccountId?: string;
+    actorUserId?: string;
     tempCoverPath?: string | null;
   },
   step: any
@@ -28,6 +30,7 @@ async function executeQueuedMetaPost(
     finalContent,
     images,
     targetAccountId,
+    actorUserId,
     tempCoverPath,
   } = eventData;
 
@@ -40,7 +43,11 @@ async function executeQueuedMetaPost(
     );
 
     if (!result.success) {
-      throw new Error(result.error || `Meta ${platform} post failed`);
+      const errMsg = result.error || `Meta ${platform} post failed`;
+      await sendAdminNotification(
+        `❌ <b>${platform} Post ล้มเหลว</b>\n🆔 Property: <code>${propertyId}</code>\n⚠️ ${errMsg}`
+      ).catch(() => {});
+      throw new Error(errMsg);
     }
 
     const supabase = createAdminClient();
@@ -55,7 +62,37 @@ async function executeQueuedMetaPost(
       )
       .eq("id", propertyId);
 
-    return { postId: result.data?.id || null };
+    const postId = result.data?.id || null;
+    const postUrl =
+      platform === "FACEBOOK" && postId
+        ? `https://www.facebook.com/${postId}`
+        : null;
+
+    try {
+      await supabase.from("system_audit_logs_v3").insert({
+        action: "property.social_post",
+        entity_table: "properties",
+        entity_id: propertyId,
+        actor_id: actorUserId || null,
+        new_data: {
+          platform,
+          post_id: postId,
+          post_url: postUrl,
+          target_account_id: targetAccountId || null,
+          source: "inngest_social_queue",
+        },
+      });
+    } catch {
+      // Best-effort audit log
+    }
+
+    try {
+      revalidatePath("/protected/properties");
+    } catch {
+      // Ignore outside request context
+    }
+
+    return { postId, postUrl };
   });
 
   if (tempCoverPath) {
@@ -83,7 +120,7 @@ export const queuedFacebookPostWorker = inngest.createFunction(
     name: "Queued Facebook Post (Fast Background)",
     concurrency: {
       limit: 2,
-      key: 'event.data.targetAccountId || "default"',
+      key: 'has(event.data.targetAccountId) ? event.data.targetAccountId : "default"',
     },
     retries: 2,
     triggers: [{ event: "social.meta.post_requested", if: 'event.data.platform == "FACEBOOK"' }],
@@ -102,11 +139,11 @@ export const queuedInstagramPostWorker = inngest.createFunction(
     throttle: {
       limit: 1,
       period: "5m",
-      key: 'event.data.targetAccountId || "default"',
+      key: 'has(event.data.targetAccountId) ? event.data.targetAccountId : "default"',
     },
     concurrency: {
       limit: 1,
-      key: 'event.data.targetAccountId || "default"',
+      key: 'has(event.data.targetAccountId) ? event.data.targetAccountId : "default"',
     },
     retries: 2,
     triggers: [{ event: "social.meta.post_requested", if: 'event.data.platform == "INSTAGRAM"' }],
@@ -134,13 +171,18 @@ export const queuedTikTokPostWorker = inngest.createFunction(
       lang,
       customCoverUrl,
       targetListingType,
+      actorUserId,
       tempCoverPath,
     } = event.data;
 
     const uploadedTempPaths = await step.run("convert-and-send-tiktok-draft", async () => {
-      const accessToken = await refreshTikTokTokenIfNeeded();
+      const accessToken = await refreshTikTokTokenIfNeeded(actorUserId);
       if (!accessToken) {
-        throw new Error("ไม่พบการเชื่อมต่อ TikTok หรือ Token หมดอายุ");
+        const msg = "ไม่พบการเชื่อมต่อ TikTok หรือ Token หมดอายุ";
+        await sendAdminNotification(
+          `❌ <b>TikTok Draft ล้มเหลว</b>\n🆔 Property: <code>${propertyId}</code>\n⚠️ ${msg}`
+        ).catch(() => {});
+        throw new Error(msg);
       }
 
       const supabase = createAdminClient();
@@ -168,7 +210,7 @@ export const queuedTikTokPostWorker = inngest.createFunction(
 
       await populateAgentProfiles(supabase, property);
 
-      const finalCaption = caption
+      let finalCaption = caption
         ? await renderPropertySocialTemplate(
             caption,
             property as SocialProperty,
@@ -177,6 +219,10 @@ export const queuedTikTokPostWorker = inngest.createFunction(
           )
         : ((property.title || "Real Estate Property") as string);
 
+      if (finalCaption.length > 4000) {
+        finalCaption = finalCaption.substring(0, 3997) + "...";
+      }
+
       const sortedImages = [...(property.property_images || [])].sort((a: any, b: any) => {
         if (a.is_cover && !b.is_cover) return -1;
         if (!a.is_cover && b.is_cover) return 1;
@@ -184,7 +230,7 @@ export const queuedTikTokPostWorker = inngest.createFunction(
       });
 
       let rawImages = sortedImages
-        .map((img: any) => getPublicImageUrl(img.image_url || img.storage_path))
+        .map((img: any) => getPublicImageUrl(img.storage_path || img.image_url))
         .filter((u: string) => Boolean(u) && !u.includes("social-covers/")) as string[];
 
       if (customCoverUrl && /^https?:\/\//i.test(customCoverUrl)) {
@@ -258,6 +304,29 @@ export const queuedTikTokPostWorker = inngest.createFunction(
         .from("properties_core")
         .update({ posted_to_tiktok_at: new Date().toISOString() })
         .eq("id", propertyId);
+
+      try {
+        await supabase.from("system_audit_logs_v3").insert({
+          action: "property.social_post",
+          entity_table: "properties",
+          entity_id: propertyId,
+          actor_id: actorUserId || null,
+          new_data: {
+            platform: "TIKTOK",
+            publish_id: publishResult.publish_id,
+            post_mode: "MEDIA_UPLOAD",
+            source: "inngest_social_queue",
+          },
+        });
+      } catch {
+        // Best-effort audit log
+      }
+
+      try {
+        revalidatePath("/protected/properties");
+      } catch {
+        // Ignore outside request context
+      }
 
       return tempPaths;
     });

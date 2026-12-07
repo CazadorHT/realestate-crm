@@ -1497,7 +1497,7 @@ export async function queueMetaPostAction(
         platform,
         finalContent,
         images,
-        targetAccountId,
+        targetAccountId: targetAccountId || undefined,
         actorUserId: user.id,
         tempCoverPath,
       },
@@ -1610,6 +1610,47 @@ export async function updateSocialPostTimestampAction(
   } catch (err: any) {
     console.error("updateSocialPostTimestampAction error:", err);
     return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Ultra-lightweight status check for queued social posts (Low-Egress: 5 columns only, max 30 IDs).
+ * Avoids full-table router.refresh() polling while waiting on Inngest workers.
+ */
+export async function getSocialStatusTimestampsAction(propertyIds: string[]) {
+  try {
+    const uniqueIds = Array.from(new Set(propertyIds.filter(Boolean))).slice(0, 30);
+    if (uniqueIds.length === 0) return { success: true, rows: [] as Array<{
+      id: string;
+      posted_to_facebook_at: string | null;
+      posted_to_instagram_at: string | null;
+      posted_to_line_at: string | null;
+      posted_to_tiktok_at: string | null;
+    }> };
+
+    const { supabase, role } = await requireAuthContext();
+    assertStaff(role);
+
+    const { data, error } = await supabase
+      .from("properties_core")
+      .select("id, posted_to_facebook_at, posted_to_instagram_at, posted_to_line_at, posted_to_tiktok_at")
+      .in("id", uniqueIds);
+
+    if (error) throw error;
+
+    return {
+      success: true,
+      rows: (data || []).map((r) => ({
+        id: r.id,
+        posted_to_facebook_at: r.posted_to_facebook_at ?? null,
+        posted_to_instagram_at: r.posted_to_instagram_at ?? null,
+        posted_to_line_at: r.posted_to_line_at ?? null,
+        posted_to_tiktok_at: r.posted_to_tiktok_at ?? null,
+      })),
+    };
+  } catch (err: any) {
+    console.error("getSocialStatusTimestampsAction error:", err);
+    return { success: false, rows: [] };
   }
 }
 
