@@ -34,6 +34,7 @@ export async function sendAdminNotification(
     await telegramBot.api.sendMessage(targetId, message, {
       parse_mode: options.parseMode || "HTML",
       reply_markup: options.replyMarkup,
+      link_preview_options: { is_disabled: true },
     });
     console.log(`[TELEGRAM] Message sent successfully to ${targetId}`);
   } catch (error: any) {
