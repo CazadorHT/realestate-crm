@@ -8,6 +8,22 @@ function getCdnOrigin(): string {
   return cleaned.startsWith("http") ? cleaned : `https://${cleaned}`;
 }
 
+/**
+ * Internal write/delete origin for Worker `/internal/r2/*`.
+ * Uses `R2_WORKER_INTERNAL_URL` (defaulting to workers.dev) so server-to-server
+ * PUT/DELETE calls from Vercel AWS IPs bypass Cloudflare Free Bot Fight Mode (403)
+ * on the custom `vccasset.com` zone while public reads still use `cdn.vccasset.com`.
+ */
+function getInternalWorkerOrigin(): string {
+  const explicit = process.env.R2_WORKER_INTERNAL_URL?.trim();
+  const base =
+    explicit && explicit !== "none"
+      ? explicit
+      : "https://supabase-media-proxy.hunter-patarapol.workers.dev";
+  const cleaned = base.replace(/\/+$/, "");
+  return cleaned.startsWith("http") ? cleaned : `https://${cleaned}`;
+}
+
 function getR2WorkerSecret(): string | null {
   const secret = process.env.R2_WORKER_SECRET?.trim();
   return secret ? secret : null;
@@ -34,21 +50,23 @@ export async function uploadToR2(
   r2Key: string,
   body: Buffer | Uint8Array | string,
   contentType: string,
-  cacheControl = "public, max-age=31536000, immutable"
-): Promise<{ ok: boolean; publicUrl: string | null }> {
+  cacheControl = "public, max-age=31536000, immutable",
+  timeoutMs = 30000
+): Promise<{ ok: boolean; publicUrl: string | null; error?: string }> {
   const secret = getR2WorkerSecret();
   if (!secret) {
-    return { ok: false, publicUrl: null };
+    return { ok: false, publicUrl: null, error: "R2_WORKER_SECRET not set" };
   }
 
   const encodedKey = encodeR2Path(r2Key);
-  if (!encodedKey) return { ok: false, publicUrl: null };
+  if (!encodedKey) return { ok: false, publicUrl: null, error: "Empty key" };
   const cdnOrigin = getCdnOrigin();
-  const putUrl = `${cdnOrigin}/internal/r2/${encodedKey}`;
+  const workerOrigin = getInternalWorkerOrigin();
+  const putUrl = `${workerOrigin}/internal/r2/${encodedKey}`;
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const payload =
       typeof body === "string"
         ? body
@@ -68,7 +86,7 @@ export async function uploadToR2(
 
     if (!res.ok) {
       console.warn(`[R2 Worker] PUT ${encodedKey} failed with ${res.status}`);
-      return { ok: false, publicUrl: null };
+      return { ok: false, publicUrl: null, error: `HTTP ${res.status}` };
     }
 
     const publicUrl = encodedKey.startsWith("cache/")
@@ -77,8 +95,9 @@ export async function uploadToR2(
 
     return { ok: true, publicUrl };
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     console.warn(`[R2 Worker] PUT ${encodedKey} error:`, err);
-    return { ok: false, publicUrl: null };
+    return { ok: false, publicUrl: null, error: msg };
   }
 }
 
@@ -91,8 +110,8 @@ export async function deleteFromR2(r2Key: string): Promise<boolean> {
 
   const encodedKey = encodeR2Path(r2Key);
   if (!encodedKey) return false;
-  const cdnOrigin = getCdnOrigin();
-  const delUrl = `${cdnOrigin}/internal/r2/${encodedKey}`;
+  const workerOrigin = getInternalWorkerOrigin();
+  const delUrl = `${workerOrigin}/internal/r2/${encodedKey}`;
 
   try {
     const controller = new AbortController();

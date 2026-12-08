@@ -60,7 +60,9 @@ describe("lib/r2-worker edge cases", () => {
       ok: true,
       publicUrl: "https://cdn.vccasset.com/cache/map-pins.json",
     });
-    expect(fetchMock.mock.calls[0][0]).toBe("https://cdn.vccasset.com/internal/r2/cache/map-pins.json");
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "https://supabase-media-proxy.hunter-patarapol.workers.dev/internal/r2/cache/map-pins.json"
+    );
 
     const imgRes = await uploadToR2("/property-images/vcc-import-v2/1/01.webp", Buffer.from("abc"), "image/webp");
     expect(imgRes).toEqual({

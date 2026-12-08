@@ -99,11 +99,12 @@ export const weeklyR2DatabaseBackupCron = inngest.createFunction(
         r2Key,
         gzipped,
         "application/gzip",
-        "private, no-store"
+        "private, no-store",
+        45000
       );
 
       if (!uploadRes.ok) {
-        throw new Error(`Failed to upload R2 backup snapshot to ${r2Key}`);
+        throw new Error(`Failed to upload R2 backup snapshot to ${r2Key}: ${uploadRes.error || "unknown"}`);
       }
 
       return {

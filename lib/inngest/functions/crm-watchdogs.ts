@@ -90,11 +90,26 @@ export const smartPropertyMatchAlert = inngest.createFunction(
 
     const matchedLeads = await step.run("find-matching-leads", async () => {
       const supabase = createAdminClient();
+      const { decrypt } = await import("@/lib/crypto");
       const { data: leads, error } = await supabase
-        .from("leads")
-        .select("id, full_name, status, budget_max, preferred_area, property_type, min_bedrooms, created_at")
-        .in("status", ["NEW", "CONTACTED", "QUALIFIED", "VIEWING"])
-        .order("created_at", { ascending: false })
+        .from("crm_leads_v3")
+        .select(
+          `
+          id,
+          stage,
+          status,
+          budget_max,
+          min_bedrooms,
+          preferred_locations,
+          created_at,
+          identity:identities_v3!crm_leads_v3_identity_id_fkey (
+            display_name,
+            nickname
+          )
+        `,
+        )
+        .not("stage", "in", '("CLOSED","WON","LOST","ARCHIVED","REJECTED")')
+        .order("updated_at", { ascending: false })
         .limit(120);
 
       if (error) throw error;
@@ -102,29 +117,56 @@ export const smartPropertyMatchAlert = inngest.createFunction(
       const propArea = `${property.popular_area || ""} ${property.district || ""}`.toLowerCase();
       const effectivePrice = property.rental_price || property.price || 0;
 
-      return (leads || []).filter((lead: any) => {
+      const results: Array<{
+        id: string;
+        full_name: string;
+        status: string;
+        budget_max: number | null;
+        preferred_area: string | null;
+      }> = [];
+
+      for (const lead of (leads || []) as Array<Record<string, unknown>>) {
+        const rawLocs = Array.isArray(lead.preferred_locations)
+          ? (lead.preferred_locations as unknown[])
+              .map((x) => (typeof x === "string" ? x.trim() : ""))
+              .filter(Boolean)
+          : [];
+        const budgetMax =
+          lead.budget_max != null && Number(lead.budget_max) > 0 ? Number(lead.budget_max) : null;
+        const minBeds =
+          lead.min_bedrooms != null && Number(lead.min_bedrooms) > 0
+            ? Number(lead.min_bedrooms)
+            : null;
+
         // Require at least one concrete preference so blank leads don't trigger false-positive alerts
-        const hasAnyCriteria = Boolean(
-          (lead.preferred_area && String(lead.preferred_area).trim()) ||
-            (lead.budget_max && Number(lead.budget_max) > 0) ||
-            (lead.min_bedrooms && Number(lead.min_bedrooms) > 0)
-        );
-        if (!hasAnyCriteria) return false;
+        if (rawLocs.length === 0 && !budgetMax && !minBeds) continue;
 
         const areaMatch =
-          !lead.preferred_area ||
-          propArea.includes(String(lead.preferred_area).toLowerCase().trim());
+          rawLocs.length === 0 ||
+          rawLocs.some((loc) => propArea.includes(loc.toLowerCase()));
         const budgetMatch =
-          !lead.budget_max ||
-          effectivePrice <= 0 ||
-          effectivePrice <= Number(lead.budget_max) * 1.15;
+          !budgetMax || effectivePrice <= 0 || effectivePrice <= budgetMax * 1.15;
         const bedroomMatch =
-          !lead.min_bedrooms ||
-          !property.bedrooms ||
-          Number(property.bedrooms) >= Number(lead.min_bedrooms);
+          !minBeds || !property.bedrooms || Number(property.bedrooms) >= minBeds;
 
-        return areaMatch && budgetMatch && bedroomMatch;
-      });
+        if (!areaMatch || !budgetMatch || !bedroomMatch) continue;
+
+        const identRaw = Array.isArray(lead.identity) ? lead.identity[0] : lead.identity;
+        const ident = (identRaw || {}) as { display_name?: string | null; nickname?: string | null };
+        const fullName =
+          (decrypt(ident.display_name) || ident.display_name || ident.nickname || "").trim() ||
+          "ลูกค้าไม่ระบุชื่อ";
+
+        results.push({
+          id: String(lead.id),
+          full_name: fullName,
+          status: String(lead.stage || lead.status || "NEW"),
+          budget_max: budgetMax,
+          preferred_area: rawLocs[0] || null,
+        });
+      }
+
+      return results;
     });
 
     if (matchedLeads.length === 0) {
