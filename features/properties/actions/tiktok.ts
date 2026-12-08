@@ -151,23 +151,20 @@ export async function postPropertyToTikTokAction(
                 background: { r: 255, g: 255, b: 255, alpha: 1 },
               })
               .flatten({ background: { r: 255, g: 255, b: 255 } })
-              .jpeg({ quality: 90 })
+              .jpeg({ quality: 80, mozjpeg: true })
               .toBuffer();
 
-            const { error: coverUploadErr } = await adminSupabase.storage
-              .from("property-images")
-              .upload(tempCoverPath, jpegBuf, {
-                contentType: "image/jpeg",
-                cacheControl: "31536000",
-                upsert: true,
-              });
+            const { uploadTempSocialImage } = await import("@/lib/r2-worker");
+            const uploadRes = await uploadTempSocialImage(tempCoverPath, jpegBuf);
 
-            if (!coverUploadErr) {
-              uploadedTempPaths.push(tempCoverPath);
-              const cdnCoverUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempCoverPath}`;
+            if (uploadRes.url) {
+              if (!uploadRes.storedInR2) {
+                uploadedTempPaths.push(tempCoverPath);
+              }
+              const cdnCoverUrl = uploadRes.url;
               rawImages = [cdnCoverUrl, ...rawImages.filter((u) => u !== cdnCoverUrl)];
             } else {
-              console.error("[TikTok Custom Cover Upload Error]:", coverUploadErr);
+              console.error("[TikTok Custom Cover Upload Error]:", uploadRes.error);
             }
           }
         } catch (coverErr) {
@@ -201,23 +198,20 @@ export async function postPropertyToTikTokAction(
             background: { r: 255, g: 255, b: 255, alpha: 1 }
           })
           .flatten({ background: { r: 255, g: 255, b: 255 } })
-          .jpeg({ quality: 85 })
+          .jpeg({ quality: 80, mozjpeg: true })
           .toBuffer();
 
-        // 3. Upload to property-images bucket (upsert: true)
-        const { error: uploadError } = await adminSupabase.storage
-          .from("property-images")
-          .upload(tempPath, jpegBuf, {
-            contentType: "image/jpeg",
-            cacheControl: "31536000",
-            upsert: true,
-          });
+        // 3. Upload directly to R2 (0 Supabase egress), falling back to Supabase Storage if R2 secret unset
+        const { uploadTempSocialImage } = await import("@/lib/r2-worker");
+        const uploadRes = await uploadTempSocialImage(tempPath, jpegBuf);
 
-        if (!uploadError) {
-          uploadedTempPaths.push(tempPath);
-          return `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempPath}`;
+        if (uploadRes.url) {
+          if (!uploadRes.storedInR2) {
+            uploadedTempPaths.push(tempPath);
+          }
+          return uploadRes.url;
         } else {
-          console.error("[TikTok Image Upload Error]:", uploadError);
+          console.error("[TikTok Image Upload Error]:", uploadRes.error);
           return null;
         }
       } catch (convErr) {
@@ -380,19 +374,14 @@ export async function queueTikTokPostAction(
             background: { r: 255, g: 255, b: 255, alpha: 1 },
           })
           .flatten({ background: { r: 255, g: 255, b: 255 } })
-          .jpeg({ quality: 90 })
+          .jpeg({ quality: 80, mozjpeg: true })
           .toBuffer();
 
-        const { error: uploadErr } = await adminSupabase.storage
-          .from("property-images")
-          .upload(path, jpegBuf, {
-            contentType: "image/jpeg",
-            cacheControl: "31536000",
-            upsert: true,
-          });
-        if (!uploadErr) {
-          tempCoverPath = path;
-          resolvedCoverUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${path}`;
+        const { uploadTempSocialImage } = await import("@/lib/r2-worker");
+        const uploadRes = await uploadTempSocialImage(path, jpegBuf);
+        if (uploadRes.url) {
+          tempCoverPath = uploadRes.storedInR2 ? null : path;
+          resolvedCoverUrl = uploadRes.url;
         }
       }
     }

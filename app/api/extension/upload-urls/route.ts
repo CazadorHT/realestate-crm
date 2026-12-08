@@ -2,9 +2,35 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import sharp from "sharp";
 import { requireAuthContext } from "@/lib/authz";
-import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 60;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+
+function isSafeExternalImageUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    const h = u.hostname.toLowerCase();
+    if (
+      h === "localhost" ||
+      h === "0.0.0.0" ||
+      h === "::1" ||
+      h === "[::1]" ||
+      h.endsWith(".local") ||
+      h.endsWith(".internal") ||
+      /^127\./.test(h) ||
+      /^10\./.test(h) ||
+      /^192\.168\./.test(h) ||
+      /^169\.254\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(h)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,14 +41,13 @@ export async function POST(req: NextRequest) {
 
     const body = (await req.json()) as { urls?: string[] };
     const uniqueUrls = Array.from(
-      new Set((body.urls ?? []).filter((u) => typeof u === "string" && /^https?:\/\//i.test(u))),
+      new Set((body.urls ?? []).filter((u) => typeof u === "string" && isSafeExternalImageUrl(u))),
     ).slice(0, 30);
 
     if (uniqueUrls.length === 0) {
       return NextResponse.json({ ok: false, error: "ไม่พบลิงก์รูปภาพที่ถูกต้อง" }, { status: 400 });
     }
 
-    const adminSupabase = createAdminClient();
     const batchId = randomUUID();
     const uploadedPaths: string[] = [];
 
@@ -45,25 +70,37 @@ export async function POST(req: NextRequest) {
             clearTimeout(timer);
             if (!res.ok) return null;
 
+            const contentLength = Number(res.headers.get("content-length") || 0);
+            if (contentLength > MAX_IMAGE_BYTES) return null;
+
             const rawBuf = Buffer.from(await res.arrayBuffer());
-            if (rawBuf.length < 2000) return null;
+            if (rawBuf.length < 2000 || rawBuf.length > MAX_IMAGE_BYTES) return null;
 
-            const webpBuf = await sharp(rawBuf)
-              .rotate()
-              .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-              .webp({ quality: 84 })
-              .toBuffer();
+            const [webpBuf, thumbBuf] = await Promise.all([
+              sharp(rawBuf)
+                .rotate()
+                .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+                .webp({ quality: 84 })
+                .toBuffer(),
+              sharp(rawBuf)
+                .rotate()
+                .resize({ width: 720, height: 720, fit: "inside", withoutEnlargement: true })
+                .webp({ quality: 78 })
+                .toBuffer(),
+            ]);
 
-            const storagePath = `vcc-import/${batchId}/${num}.webp`;
-            const { error } = await adminSupabase.storage
-              .from("property-images")
-              .upload(storagePath, webpBuf, {
-                contentType: "image/webp",
-                cacheControl: "31536000",
-                upsert: true,
-              });
+            // Use vcc-import-v2/ prefix so getThumbnailUrl() serves -thumb.webp without breaking legacy vcc-import/ assets
+            const storagePath = `vcc-import-v2/${batchId}/${num}.webp`;
+            const thumbPath = `vcc-import-v2/${batchId}/${num}-thumb.webp`;
+            const { uploadPropertyImageR2First } = await import("@/lib/r2-worker");
+            const [mainRes] = await Promise.all([
+              uploadPropertyImageR2First(storagePath, webpBuf, "image/webp", { upsert: true }),
+              uploadPropertyImageR2First(thumbPath, thumbBuf, "image/webp", { upsert: true }).catch(
+                () => ({ ok: false, storedInR2: false })
+              ),
+            ]);
 
-            if (error) return null;
+            if (!mainRes.ok) return null;
             return storagePath;
           } catch {
             return null;

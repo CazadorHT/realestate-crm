@@ -165,7 +165,7 @@ export async function GET(req: NextRequest) {
         bedrooms,
         preferredAreas,
         aiSummary: summary ? summary.slice(0, 140) : undefined,
-        crmUrl: `${siteUrl}/leads/${row.id}`,
+        crmUrl: `${siteUrl}/protected/leads/${row.id}`,
         updatedAt: typeof row.updated_at === "string" ? row.updated_at : undefined,
       });
     }

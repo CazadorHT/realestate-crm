@@ -25,6 +25,44 @@ export async function proxy(request: NextRequest) {
   const path = pathname.toLowerCase();
 
   const ua = request.headers.get("user-agent")?.toLowerCase() || "";
+
+  // 0. 🤖 Block high-volume AI scrapers & SEO crawlers that burn Vercel ISR Writes & Supabase PostgREST Egress
+  // (Search engines like Googlebot/Bingbot/Yandex/Baidu and social preview bots FB/LINE/TikTok/WhatsApp remain allowed)
+  const BLOCKED_BOT_PATTERNS = [
+    "bytespider",
+    "gptbot",
+    "chatgpt-user",
+    "claudebot",
+    "claude-web",
+    "anthropic-ai",
+    "ccbot",
+    "amazonbot",
+    "petalbot",
+    "semrushbot",
+    "ahrefsbot",
+    "mj12bot",
+    "dotbot",
+    "blexbot",
+    "dataforseobot",
+    "barkrowler",
+    "omgili",
+    "meta-externalagent",
+  ];
+  if (
+    ua &&
+    path !== "/robots.txt" &&
+    !path.startsWith("/api/webhook") &&
+    BLOCKED_BOT_PATTERNS.some((bot) => ua.includes(bot))
+  ) {
+    return new NextResponse("Forbidden", {
+      status: 403,
+      headers: {
+        "Cache-Control": "public, max-age=86400, s-maxage=86400",
+        "X-Robots-Tag": "noindex",
+      },
+    });
+  }
+
   const isCrawler = 
     ua.includes("googlebot") || 
     ua.includes("google-certificates-bridge") ||

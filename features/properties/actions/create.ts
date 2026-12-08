@@ -775,12 +775,30 @@ export async function duplicatePropertyAction(
           const newFilename = `${randomUUID()}.${ext}`;
           const newPath = `${tenantId}/properties/${user.id}/duplicate/${newFilename}`;
 
-          // Copy file in Supabase Storage
-          const { error: copyErr } = await supabase.storage
-            .from(PROPERTY_IMAGES_BUCKET)
-            .copy(img.storage_path, newPath);
+          // Copy file via R2-first (supports R2-only images + legacy Supabase images with 0 Supabase Egress)
+          let copiedOk = false;
+          const { fetchPropertyImageBuffer, uploadPropertyImageR2First } = await import("@/lib/r2-worker");
+          const fetched = await fetchPropertyImageBuffer(img.storage_path, PROPERTY_IMAGES_BUCKET);
+          if (fetched) {
+            const upRes = await uploadPropertyImageR2First(
+              newPath,
+              fetched.buffer,
+              fetched.contentType || "image/webp",
+              { upsert: true, bucket: PROPERTY_IMAGES_BUCKET }
+            );
+            copiedOk = upRes.ok;
+          }
+          if (!copiedOk) {
+            const { error: copyErr } = await supabase.storage
+              .from(PROPERTY_IMAGES_BUCKET)
+              .copy(img.storage_path, newPath);
+            copiedOk = !copyErr;
+            if (copyErr) {
+              console.error(`Failed to copy storage file from ${img.storage_path} to ${newPath}:`, copyErr);
+            }
+          }
 
-          if (!copyErr) {
+          if (copiedOk) {
             newMedia.push({
               property_id: newPropertyId,
               storage_path: newPath,
@@ -801,7 +819,6 @@ export async function duplicatePropertyAction(
                 property_id: newPropertyId,
               });
           } else {
-            console.error(`Failed to copy storage file from ${img.storage_path} to ${newPath}:`, copyErr);
             // Fallback: reuse path if copy fails
             newMedia.push({
               property_id: newPropertyId,

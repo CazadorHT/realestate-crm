@@ -591,6 +591,7 @@
     "hot_deal": "特惠/特价房",
     "allow_airbnb": "支持 Airbnb",
     "short_term": "短租 (≤ 6个月)",
+    "new_listing": "最新房源 (48小时)",
     "contract_term": "最短租期",
     "all_contracts": "不限租期",
     "near_train": "靠近地铁",

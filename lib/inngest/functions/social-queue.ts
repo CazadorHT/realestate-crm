@@ -254,24 +254,21 @@ export const queuedTikTokPostWorker = inngest.createFunction(
                 background: { r: 255, g: 255, b: 255, alpha: 1 },
               })
               .flatten({ background: { r: 255, g: 255, b: 255 } })
-              .jpeg({ quality: 85 })
+              .jpeg({ quality: 80, mozjpeg: true })
               .toBuffer();
 
             const tempPath = `tiktok-cache/${propertyId}/img_${Date.now()}_${idx + 1}.jpg`;
-            const { error: uploadError } = await supabase.storage
-              .from("property-images")
-              .upload(tempPath, jpegBuf, {
-                contentType: "image/jpeg",
-                cacheControl: "31536000",
-                upsert: true,
-              });
+            const { uploadTempSocialImage } = await import("@/lib/r2-worker");
+            const uploadRes = await uploadTempSocialImage(tempPath, jpegBuf);
 
-            if (uploadError) {
-              logger.error("[Inngest TikTok] Image upload error", uploadError);
+            if (!uploadRes.url) {
+              logger.error("[Inngest TikTok] Image upload error", uploadRes.error);
               return null;
             }
-            tempPaths.push(tempPath);
-            return `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempPath}`;
+            if (!uploadRes.storedInR2) {
+              tempPaths.push(tempPath);
+            }
+            return uploadRes.url;
           } catch (err) {
             logger.error("[Inngest TikTok] Image convert error", err);
             return null;

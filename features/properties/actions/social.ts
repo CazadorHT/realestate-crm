@@ -1296,35 +1296,32 @@ export async function postPropertyToMetaAction(
             const tempCoverPath = `social-covers/${propertyId}/cover_${Date.now()}.jpg`;
 
             const jpegBuf = await sharp(buffer)
-              .jpeg({ quality: 90 })
+              .jpeg({ quality: 80, mozjpeg: true })
               .toBuffer();
 
-            const { error: coverUploadErr } = await adminSupabase.storage
-              .from("property-images")
-              .upload(tempCoverPath, jpegBuf, {
-                contentType: "image/jpeg",
-                cacheControl: "31536000",
-                upsert: true,
-              });
+            const { uploadTempSocialImage } = await import("@/lib/r2-worker");
+            const uploadRes = await uploadTempSocialImage(tempCoverPath, jpegBuf);
 
-            if (!coverUploadErr) {
-              const cdnCoverUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempCoverPath}`;
+            if (uploadRes.url) {
+              const cdnCoverUrl = uploadRes.url;
               rawImages = [cdnCoverUrl, ...rawImages.filter((u) => u !== cdnCoverUrl)];
-              import("@/lib/inngest/client")
-                .then(({ inngest }) =>
-                  inngest.send({
-                    name: "storage.temp_media.schedule_delete",
-                    data: {
-                      bucket: "property-images",
-                      paths: [tempCoverPath],
-                      delayMinutes: 15,
-                      reason: "meta_custom_cover",
-                    },
-                  })
-                )
-                .catch(() => {});
+              if (!uploadRes.storedInR2) {
+                import("@/lib/inngest/client")
+                  .then(({ inngest }) =>
+                    inngest.send({
+                      name: "storage.temp_media.schedule_delete",
+                      data: {
+                        bucket: "property-images",
+                        paths: [tempCoverPath],
+                        delayMinutes: 15,
+                        reason: "meta_custom_cover",
+                      },
+                    })
+                  )
+                  .catch(() => {});
+              }
             } else {
-              console.error("[Meta Custom Cover Upload Error]:", coverUploadErr);
+              console.error("[Meta Custom Cover Upload Error]:", uploadRes.error);
             }
           }
         } catch (coverErr) {
@@ -1457,17 +1454,12 @@ export async function queueMetaPostAction(
         if (base64Data) {
           const buffer = Buffer.from(base64Data, "base64");
           const path = `social-covers/${propertyId}/cover_${Date.now()}.jpg`;
-          const jpegBuf = await sharp(buffer).jpeg({ quality: 90 }).toBuffer();
-          const { error: uploadErr } = await adminSupabase.storage
-            .from("property-images")
-            .upload(path, jpegBuf, {
-              contentType: "image/jpeg",
-              cacheControl: "31536000",
-              upsert: true,
-            });
-          if (!uploadErr) {
-            tempCoverPath = path;
-            const cdnCoverUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${path}`;
+          const jpegBuf = await sharp(buffer).jpeg({ quality: 80, mozjpeg: true }).toBuffer();
+          const { uploadTempSocialImage } = await import("@/lib/r2-worker");
+          const uploadRes = await uploadTempSocialImage(path, jpegBuf);
+          if (uploadRes.url) {
+            tempCoverPath = uploadRes.storedInR2 ? null : path;
+            const cdnCoverUrl = uploadRes.url;
             rawImages = [cdnCoverUrl, ...rawImages.filter((u) => u !== cdnCoverUrl)];
           }
         }
@@ -1793,36 +1785,33 @@ export async function uploadCoverBannerAction(
         background: { r: 255, g: 255, b: 255, alpha: 1 },
       })
       .flatten({ background: { r: 255, g: 255, b: 255 } })
-      .jpeg({ quality: 90 })
+      .jpeg({ quality: 80, mozjpeg: true })
       .toBuffer();
 
-    const { error: coverUploadErr } = await adminSupabase.storage
-      .from("property-images")
-      .upload(tempCoverPath, jpegBuf, {
-        contentType: "image/jpeg",
-        cacheControl: "31536000",
-        upsert: true,
-      });
+    const { uploadTempSocialImage } = await import("@/lib/r2-worker");
+    const uploadRes = await uploadTempSocialImage(tempCoverPath, jpegBuf);
 
-    if (coverUploadErr) {
-      console.error("[uploadCoverBannerAction] Admin Storage upload error:", coverUploadErr);
-      return { success: false, message: `อัปโหลดภาพปกไม่สำเร็จ: ${coverUploadErr.message}` };
+    if (!uploadRes.url) {
+      console.error("[uploadCoverBannerAction] Admin Storage upload error:", uploadRes.error);
+      return { success: false, message: `อัปโหลดภาพปกไม่สำเร็จ: ${uploadRes.error || "Unknown error"}` };
     }
 
-    const cdnUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempCoverPath}`;
-    import("@/lib/inngest/client")
-      .then(({ inngest }) =>
-        inngest.send({
-          name: "storage.temp_media.schedule_delete",
-          data: {
-            bucket: "property-images",
-            paths: [tempCoverPath],
-            delayMinutes: 15,
-            reason: "social_cover_banner",
-          },
-        })
-      )
-      .catch(() => {});
+    const cdnUrl = uploadRes.url;
+    if (!uploadRes.storedInR2) {
+      import("@/lib/inngest/client")
+        .then(({ inngest }) =>
+          inngest.send({
+            name: "storage.temp_media.schedule_delete",
+            data: {
+              bucket: "property-images",
+              paths: [tempCoverPath],
+              delayMinutes: 15,
+              reason: "social_cover_banner",
+            },
+          })
+        )
+        .catch(() => {});
+    }
     return { success: true, url: cdnUrl };
   } catch (err: any) {
     console.error("[uploadCoverBannerAction] Exception:", err);

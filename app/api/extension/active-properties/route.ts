@@ -17,7 +17,7 @@ const CORS_HEADERS = {
 };
 
 const ACTIVE_PROPS_CACHE_KEY = "vcc_ext_active_props_v6:all";
-const ACTIVE_PROPS_CACHE_TTL_SEC = 3600; // 1 hour (invalidated on property CRUD via revalidatePropertyPublicCache)
+const ACTIVE_PROPS_CACHE_TTL_SEC = 21600; // 6 hours (invalidated via Inngest 3m debounced purge on property CRUD; manual ?refresh=1 always bypasses)
 
 function computePropertiesEtag(properties: Array<{ id?: string; updatedAt?: string }>, closedIds: string[]): string {
   const latest = properties[0]?.updatedAt || "0";

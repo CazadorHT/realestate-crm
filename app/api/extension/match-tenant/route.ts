@@ -249,7 +249,7 @@ export async function POST(req: NextRequest) {
         .eq("status", PROPERTY_STATUS_DB_VALUE.ACTIVE)
         .is("deleted_at", null)
         .order("updated_at", { ascending: false })
-        .limit(120);
+        .limit(500);
 
       if (error) throw error;
       data = (rows || []) as Array<Record<string, unknown>>;
@@ -285,6 +285,7 @@ export async function POST(req: NextRequest) {
           amenities?: {
             allow_airbnb?: boolean;
             has_flexible_lease?: boolean;
+            is_pet_friendly?: boolean;
           };
           meta_data?: { slug?: string };
         };
@@ -415,6 +416,24 @@ export async function POST(req: NextRequest) {
               ? `📅 ขั้นต่ำ ${propMinMonths} เดือน`
               : "📅 รับเช่าระยะสั้น",
           );
+        }
+
+        // 5) Pet-Friendly gate & scoring
+        if (needs.petFriendly) {
+          const propForbidsPets =
+            /(?:ไม่รับสัตว์เลี้ยง|ห้ามเลี้ยงสัตว์|งดสัตว์เลี้ยง|no\s*pets?\b|pets?\s*not\s*allowed)/i.test(
+              searchable,
+            );
+          const propAllowsPets =
+            Boolean(details.amenities?.is_pet_friendly) ||
+            /(?:เลี้ยงสัตว์ได้|รับสัตว์เลี้ยง|pet[\s-]?friendly|pets?\s*(?:allowed|ok|welcome))/i.test(
+              searchable,
+            );
+          if (propForbidsPets || !propAllowsPets) {
+            return null;
+          }
+          score += 25;
+          reasons.push("🐾 เลี้ยงสัตว์ได้");
         }
 
         const rawImages = (Array.isArray(row.property_images) ? row.property_images : []) as Array<{

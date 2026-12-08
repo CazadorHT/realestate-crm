@@ -110,13 +110,23 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Compute KPI snapshot (weekly new listings + today's post counter in Redis)
-    const now = new Date();
-    const dayOfWeek = now.getDay();
-    const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    const weekStart = new Date(now);
-    weekStart.setDate(now.getDate() - diffToMonday);
-    weekStart.setHours(0, 0, 0, 0);
+    // Compute KPI snapshot using Thailand timezone (ICT = UTC+7)
+    const ICT_OFFSET_MS = 7 * 60 * 60 * 1000;
+    const nowIct = new Date(Date.now() + ICT_OFFSET_MS);
+    const todayIctStr = nowIct.toISOString().slice(0, 10);
+    const dayOfWeekIct = nowIct.getUTCDay();
+    const diffToMonday = dayOfWeekIct === 0 ? 6 : dayOfWeekIct - 1;
+    const weekStartIctMs =
+      Date.UTC(
+        nowIct.getUTCFullYear(),
+        nowIct.getUTCMonth(),
+        nowIct.getUTCDate() - diffToMonday,
+        0,
+        0,
+        0,
+        0
+      ) - ICT_OFFSET_MS;
+    const weekStartUtcIso = new Date(weekStartIctMs).toISOString();
 
     let weeklyNewListings = 0;
     try {
@@ -124,18 +134,29 @@ export async function POST(req: NextRequest) {
       const { count } = await supabase
         .from("properties_core")
         .select("id", { count: "exact", head: true })
-        .gte("created_at", weekStart.toISOString())
+        .gte("created_at", weekStartUtcIso)
         .is("deleted_at", null);
       weeklyNewListings = count ?? 0;
     } catch {
       // ignore
     }
 
-    const todayKey = `vcc_ext_daily_posts:${now.toISOString().slice(0, 10)}`;
-    let todayPosts = body.totalPosts || 0;
+    // Store per-agent counts in a Redis Hash so multiple agents reporting on the same day never overwrite each other
+    const todayKey = `vcc_ext_daily_posts_v2:${todayIctStr}`;
+    const agentField = (body.agentName || "default").trim().toLowerCase() || "default";
+    const reportedPosts = Math.max(body.totalPosts || 0, 0);
+    let todayPosts = reportedPosts;
     if (redis) {
       try {
-        await redis.set(todayKey, Math.max(todayPosts, 0), { ex: 60 * 60 * 48 });
+        await redis.hset(todayKey, { [agentField]: reportedPosts });
+        await redis.expire(todayKey, 60 * 60 * 48);
+        const allCounts = await redis.hgetall<Record<string, number | string>>(todayKey);
+        if (allCounts && typeof allCounts === "object") {
+          todayPosts = Object.values(allCounts).reduce<number>(
+            (sum, val) => sum + (Number(val) || 0),
+            0
+          );
+        }
       } catch {
         // ignore
       }

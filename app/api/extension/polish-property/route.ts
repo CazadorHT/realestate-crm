@@ -2,10 +2,37 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import sharp from "sharp";
 import { generateText } from "@/lib/ai/gemini";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAuthContext } from "@/lib/authz";
 import { redis } from "@/lib/redis";
 
 export const maxDuration = 60;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+
+function isSafeExternalImageUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    const h = u.hostname.toLowerCase();
+    if (
+      h === "localhost" ||
+      h === "0.0.0.0" ||
+      h === "::1" ||
+      h === "[::1]" ||
+      h.endsWith(".local") ||
+      h.endsWith(".internal") ||
+      /^127\./.test(h) ||
+      /^10\./.test(h) ||
+      /^192\.168\./.test(h) ||
+      /^169\.254\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(h)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -29,11 +56,10 @@ async function uploadImagesToStorage(
   draftId: string,
 ): Promise<string[]> {
   const uniqueUrls = Array.from(
-    new Set(imageUrls.filter((u) => /^https?:\/\//i.test(u))),
+    new Set(imageUrls.filter((u) => isSafeExternalImageUrl(u))),
   ).slice(0, 25);
   if (uniqueUrls.length === 0) return [];
 
-  const adminSupabase = createAdminClient();
   const uploadedPaths: string[] = [];
 
   // Process in batches of 4 for speed without overwhelming memory
@@ -56,26 +82,38 @@ async function uploadImagesToStorage(
           clearTimeout(timer);
           if (!res.ok) return null;
 
+          const contentLength = Number(res.headers.get("content-length") || 0);
+          if (contentLength > MAX_IMAGE_BYTES) return null;
+
           const rawBuf = Buffer.from(await res.arrayBuffer());
-          if (rawBuf.length < 2000) return null;
+          if (rawBuf.length < 2000 || rawBuf.length > MAX_IMAGE_BYTES) return null;
 
-          const webpBuf = await sharp(rawBuf)
-            .rotate()
-            .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-            .webp({ quality: 84 })
-            .toBuffer();
+          const [webpBuf, thumbBuf] = await Promise.all([
+            sharp(rawBuf)
+              .rotate()
+              .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+              .webp({ quality: 84 })
+              .toBuffer(),
+            sharp(rawBuf)
+              .rotate()
+              .resize({ width: 720, height: 720, fit: "inside", withoutEnlargement: true })
+              .webp({ quality: 78 })
+              .toBuffer(),
+          ]);
 
-          const storagePath = `vcc-import/${draftId}/${num}.webp`;
-          const { error } = await adminSupabase.storage
-            .from("property-images")
-            .upload(storagePath, webpBuf, {
-              contentType: "image/webp",
-              cacheControl: "31536000",
-              upsert: true,
-            });
+          // Use vcc-import-v2/ prefix so getThumbnailUrl() serves -thumb.webp without breaking legacy vcc-import/ assets
+          const storagePath = `vcc-import-v2/${draftId}/${num}.webp`;
+          const thumbPath = `vcc-import-v2/${draftId}/${num}-thumb.webp`;
+          const { uploadPropertyImageR2First } = await import("@/lib/r2-worker");
+          const [mainRes] = await Promise.all([
+            uploadPropertyImageR2First(storagePath, webpBuf, "image/webp", { upsert: true }),
+            uploadPropertyImageR2First(thumbPath, thumbBuf, "image/webp", { upsert: true }).catch(
+              () => ({ ok: false, storedInR2: false })
+            ),
+          ]);
 
-          if (error) {
-            console.warn("[VCC Extension] image upload error:", error.message);
+          if (!mainRes.ok) {
+            console.warn("[VCC Extension] image upload error:", mainRes.error);
             return null;
           }
           return storagePath;
@@ -150,6 +188,24 @@ export async function OPTIONS() {
 
 export async function GET(req: NextRequest) {
   pruneExpiredDrafts();
+
+  // Require either valid Extension Bearer token OR authenticated CRM session (used by /protected/properties/new)
+  const expectedToken = process.env.VCC_EXTENSION_API_TOKEN?.trim();
+  const authHeader = req.headers.get("authorization") || "";
+  const provided = authHeader.replace(/^Bearer\s+/i, "").trim();
+  const hasValidToken = Boolean(expectedToken && provided && provided === expectedToken);
+
+  if (!hasValidToken) {
+    try {
+      const { user } = await requireAuthContext();
+      if (!user) {
+        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401, headers: CORS_HEADERS });
+      }
+    } catch {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401, headers: CORS_HEADERS });
+    }
+  }
+
   const id = req.nextUrl.searchParams.get("id");
   if (!id) {
     return NextResponse.json(
@@ -274,7 +330,7 @@ ${rawText}
   "office_capacity": "จำนวนที่นั่ง/พนักงานที่รองรับ เช่น 10-15 หรือ null" หรือ null,
   "halls": number หรือ null (จำนวนห้องโถง/ห้องรับแขก ถ้ามี),
   "dining_rooms": number หรือ null (จำนวนห้องอาหาร ถ้ามี),
-  "min_contract_months": number หรือ null,
+  "min_contract_months": number หรือ null (จำนวนเดือนของสัญญาเช่าขั้นต่ำ เช่น 1 เดือน=1, 3 เดือน=3, 6 เดือน=6, 1 ปี=12, 2 ปี=24, 3 ปี=36; ห้ามใส่เลขปีตรงๆ ต้องแปลงเป็นเดือนเสมอ),
   "orientation": "N" | "S" | "E" | "W" | "NE" | "NW" | "SE" | "SW" | null,
   "province": "ชื่อจังหวัดภาษาไทย เช่น กรุงเทพมหานคร" หรือ null,
   "district": "ชื่อเขต/อำเภอภาษาไทย เช่น วัฒนา" หรือ null,
@@ -755,6 +811,29 @@ ${rawText}
     }
     if (detectedFeatures.is_bare_shell) {
       delete detectedFeatures.is_fully_furnished;
+    }
+
+    // Auto-mark is_tax_registered for dedicated Office Buildings unless explicitly disallowed
+    if (propTypeStr === "OFFICE_BUILDING" && !noTaxReg) {
+      detectedFeatures.is_tax_registered = true;
+    }
+
+    // Auto-mark has_flexible_lease from min_contract_months:
+    // - Office / Home Office: <= 12 months (1 year)
+    // - All other property types: <= 6 months
+    if (
+      !noShortTerm &&
+      typeof parsed.min_contract_months === "number" &&
+      parsed.min_contract_months > 0
+    ) {
+      const isOfficeType =
+        propTypeStr === "OFFICE_BUILDING" ||
+        propTypeStr === "HOME_OFFICE" ||
+        propTypeStr === "COMMERCIAL_BUILDING";
+      const maxFlexibleMonths = isOfficeType ? 12 : 6;
+      if (parsed.min_contract_months <= maxFlexibleMonths) {
+        detectedFeatures.has_flexible_lease = true;
+      }
     }
 
     // Derived signals from floor / total floors / parking / maid / office capacity / orientation / transit

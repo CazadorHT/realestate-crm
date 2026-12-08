@@ -29,6 +29,7 @@ import {
 } from "@/lib/inngest/functions/social-queue";
 import { weeklyExtensionLearningDistillCron } from "@/lib/inngest/functions/extension-learning-cron";
 import { dailyOwnerAvailabilityCheckDigest } from "@/lib/inngest/functions/owner-availability-check";
+import { weeklyR2DatabaseBackupCron } from "@/lib/inngest/functions/r2-backup";
 
 // ✅ Export the Inngest API route handler
 export const maxDuration = 300; // 5 minutes max duration for Vercel functions
@@ -61,6 +62,7 @@ export const { GET, POST, PUT } = serve({
     queuedTikTokPostWorker,
     weeklyExtensionLearningDistillCron,
     dailyOwnerAvailabilityCheckDigest,
+    weeklyR2DatabaseBackupCron,
   ],
 });
 

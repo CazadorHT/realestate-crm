@@ -680,6 +680,18 @@ function PropertySearchPageInner({
         properties={inventorySource}
         matchesFilters={matchesFilters}
         setBulkFilters={filters.setBulkFilters}
+        isShortTermPage={Boolean(basePath?.includes("/short-term-rent"))}
+        lockedQuickFilters={[
+          ...(basePath?.includes("/short-term-rent") || defaultFilters?.maxContract === "6"
+            ? ["shortTerm"]
+            : []),
+          ...(basePath?.includes("/pet-friendly") || defaultFilters?.petFriendly
+            ? ["petFriendly"]
+            : []),
+          ...(basePath?.includes("/prime-cbd") || defaultFilters?.cbd
+            ? ["cbd"]
+            : []),
+        ]}
       />
 
       <div className="max-w-screen-2xl mx-auto px-4 py-6 sm:px-6 lg:px-8">

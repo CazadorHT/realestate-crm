@@ -23,7 +23,15 @@ async function fetchSuggestions(): Promise<SuggestionItem[]> {
     return [];
   }
 
-  fetchSuggestionsPromise = fetch("/api/public/search-suggestions")
+  const cdnOrigin = (
+    process.env.NEXT_PUBLIC_CDN_URL?.trim() && process.env.NEXT_PUBLIC_CDN_URL.trim() !== "none"
+      ? process.env.NEXT_PUBLIC_CDN_URL.trim()
+      : "https://cdn.vccasset.com"
+  ).replace(/\/+$/, "");
+
+  fetchSuggestionsPromise = fetch(`${cdnOrigin}/cache/search-suggestions.json`)
+    .then((res) => (res.ok ? res : fetch("/api/public/search-suggestions")))
+    .catch(() => fetch("/api/public/search-suggestions"))
     .then((res) => {
       if (!res.ok) throw new Error("Failed to load search suggestions");
       return res.json();

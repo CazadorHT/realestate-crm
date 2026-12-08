@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { useMapPins, __resetMapPinsClientCacheForTest } from "./useMapPins";
+import { useMapPins, R2_MAP_PINS_URL, __resetMapPinsClientCacheForTest } from "./useMapPins";
 import type { MapPinsPayload, SlimMapPin } from "@/lib/services/map-pins";
 
 function makePin(id: string): SlimMapPin {
@@ -49,7 +49,26 @@ describe("useMapPins", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.pins.map((p) => p.id)).toEqual(["p1", "p2"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/public/map-pins");
+    expect(fetchMock.mock.calls[0][0]).toBe(R2_MAP_PINS_URL);
+  });
+
+  it("falls back to /api/public/map-pins when R2 snapshot returns 404", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => makePayload(["p1", "p2"]),
+      });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useMapPins(true, null, ["p1", "p2"]));
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.pins.map((p) => p.id)).toEqual(["p1", "p2"]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(R2_MAP_PINS_URL);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/public/map-pins");
   });
 
   it("triggers exactly ONE cache-bust refetch when a requiredId is missing and updates pins", async () => {

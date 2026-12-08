@@ -121,6 +121,10 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
   const [focusedPropertyId, setFocusedPropertyId] = useState<string | null>(
     null
   );
+  const [focusRequest, setFocusRequest] = useState<{
+    propertyId: string | null;
+    nonce: number;
+  } | null>(null);
   const [focusedProjectGroup, setFocusedProjectGroup] =
     useState<MapLocationGroup | null>(null);
   const [isTransitCompareOpen, setIsTransitCompareOpen] =
@@ -525,17 +529,39 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
                   const isHighlighted =
                     hoveredPropertyId === item.id ||
                     focusedPropertyId === item.id;
+                  const toggleFocusOnMap = () => {
+                    if (focusedPropertyId === item.id) {
+                      setFocusedPropertyId(null);
+                      setActivePopupGroup(null);
+                      setFocusRequest({
+                        propertyId: null,
+                        nonce: Date.now(),
+                      });
+                    } else {
+                      setFocusedPropertyId(item.id);
+                      setFocusRequest({
+                        propertyId: item.id,
+                        nonce: Date.now(),
+                      });
+                    }
+                  };
                   return (
                     <div
                       key={item.id}
                       onMouseEnter={() => setHoveredPropertyId(item.id)}
                       onMouseLeave={() => setHoveredPropertyId(null)}
-                      onClick={() => setFocusedPropertyId(item.id)}
+                      onClick={(e) => {
+                        const target = e.target as HTMLElement | null;
+                        if (target?.closest("a, button, input, label")) return;
+                        toggleFocusOnMap();
+                      }}
                     >
                       <PropertyCard
                         property={item}
                         priority={idx < 2}
                         isHighlighted={isHighlighted}
+                        isMapFocused={focusedPropertyId === item.id}
+                        onLocateOnMap={toggleFocusOnMap}
                       />
                     </div>
                   );
@@ -603,9 +629,15 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
             hoveredPropertyId={hoveredPropertyId}
             onHoverPropertyId={setHoveredPropertyId}
             focusedPropertyId={focusedPropertyId}
+            focusRequest={focusRequest}
             focusedGroupId={focusedProjectGroup?.groupId}
             onFocusProjectGroup={setFocusedProjectGroup}
-            onSelectGroup={setActivePopupGroup}
+            onSelectGroup={(group) => {
+              setActivePopupGroup(group);
+              if (!group) {
+                setFocusedPropertyId(null);
+              }
+            }}
             enableSearchAsMove
             searchAsMove={searchAsMove}
             onSearchAsMoveChange={setSearchAsMove}

@@ -552,6 +552,25 @@ export function getSocialProofStats(
   return { savedCount, recentViews24h };
 }
 
+/**
+ * Returns true if the property was newly created within `maxAgeHours` (default 48h,
+ * i.e. still NEW through "1 วันที่แล้ว" until it reaches "2 วันที่แล้ว").
+ * Strictly checks `created_at` (never `updated_at` or `bumped_at`) so edited or bumped
+ * listings are not mislabeled as newly listed.
+ */
+export function isNewListing(
+  createdAt: string | Date | null | undefined,
+  now: Date = new Date(),
+  maxAgeHours = 48
+): boolean {
+  if (!createdAt) return false;
+  const date = createdAt instanceof Date ? createdAt : new Date(createdAt);
+  if (isNaN(date.getTime())) return false;
+  const diffMs = now.getTime() - date.getTime();
+  // Allow up to 5 minutes of clock skew between server and client
+  return diffMs >= -5 * 60 * 1000 && diffMs < maxAgeHours * 3600 * 1000;
+}
+
 
 
 

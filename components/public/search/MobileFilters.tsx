@@ -1,7 +1,8 @@
 "use client";
 import { useState, useMemo } from "react";
+import Link from "next/link";
 import { UNIT_LAYOUT_CONFIG, UNIT_LAYOUT_ENUM, unitLayoutLabel, MAX_CONTRACT_OPTIONS, maxContractLabel } from "@/features/properties/labels";
-import { CalendarClock } from "lucide-react";
+import { CalendarClock, ArrowUpRight } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -156,6 +157,8 @@ interface MobileFiltersProps {
   setCompanyRegistered: (v: boolean) => void;
   isHotDeal: boolean;
   setIsHotDeal: (v: boolean) => void;
+  newListing?: boolean;
+  setNewListing?: (v: boolean) => void;
   allowAirbnb: boolean;
   setAllowAirbnb: (v: boolean) => void;
   cbd?: boolean;
@@ -187,6 +190,8 @@ interface MobileFiltersProps {
   setUnitLayout?: (v: string) => void;
   maxContract?: string;
   setMaxContract?: (v: string) => void;
+  isShortTermPage?: boolean;
+  lockedQuickFilters?: string[];
   maxTransitDist?: string;
   setMaxTransitDist?: (v: string) => void;
   minFloor?: string;
@@ -256,6 +261,8 @@ export function MobileFilters({
   setCompanyRegistered,
   isHotDeal,
   setIsHotDeal,
+  newListing = false,
+  setNewListing,
   allowAirbnb,
   setAllowAirbnb,
   cbd,
@@ -287,6 +294,8 @@ export function MobileFilters({
   setUnitLayout,
   maxContract = "ALL",
   setMaxContract,
+  isShortTermPage = false,
+  lockedQuickFilters = [],
   maxTransitDist = "ALL",
   setMaxTransitDist,
   minFloor = "ALL",
@@ -371,6 +380,7 @@ export function MobileFilters({
     if (isForeigner) count++;
     if (companyRegistered) count++;
     if (isHotDeal) count++;
+    if (newListing) count++;
     if (allowAirbnb) count++;
     if (cbd) count++;
     return count;
@@ -378,7 +388,7 @@ export function MobileFilters({
     keyword, listingType, type, province, selectedAreaList,
     hasActivePrice, hasActiveSize, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, transitStation,
     nearTrain, petFriendly, fullyFurnished, isForeigner,
-    companyRegistered, isHotDeal, allowAirbnb, cbd,
+    companyRegistered, isHotDeal, newListing, allowAirbnb, cbd,
   ]);
 
   const hasActiveFilters = activeFilterCount > 0;
@@ -788,6 +798,19 @@ export function MobileFilters({
                       color: "rose",
                       size: "h-[22px] w-[22px]",
                     },
+                    ...(setNewListing
+                      ? [
+                          {
+                            key: "newListing",
+                            state: !!newListing,
+                            setState: setNewListing,
+                            icon: Sparkles,
+                            label: "new_listing",
+                            color: "emerald",
+                            size: "h-[22px] w-[22px]",
+                          },
+                        ]
+                      : []),
                     {
                       key: "allowAirbnb",
                       state: allowAirbnb,
@@ -812,6 +835,7 @@ export function MobileFilters({
                       : []),
                   ].map((f) => {
                     const qCount = availableQuickFilters[f.key] || 0;
+                    const isLocked = lockedQuickFilters.includes(f.key);
                     const isDisabled = !f.state && qCount === 0;
                     const c = QUICK_COLOR_MAP[f.color] || QUICK_COLOR_MAP.blue;
 
@@ -819,14 +843,15 @@ export function MobileFilters({
                       <div
                         key={f.label}
                         className={cn(
-                          "flex flex-col items-center justify-center gap-2 px-2 py-4 rounded-2xl border-2 transition-colors duration-200 cursor-pointer relative",
+                          "flex flex-col items-center justify-center gap-2 px-2 py-4 rounded-2xl border-2 transition-colors duration-200 relative",
+                          isLocked ? "cursor-default opacity-95" : "cursor-pointer",
                           f.state
                             ? `${c.activeBg} ${c.activeBorder} text-white shadow-md ${c.activeShadow}`
                             : isDisabled
                               ? "bg-slate-100 border-transparent text-slate-300 pointer-events-none"
                               : "bg-slate-50 border-transparent text-slate-600 hover:border-slate-200",
                         )}
-                        onClick={() => !isDisabled && f.setState(!f.state)}
+                        onClick={() => !isLocked && !isDisabled && f.setState(!f.state)}
                       >
                         {qCount > 0 && (
                           <span
@@ -1000,22 +1025,28 @@ export function MobileFilters({
                   </div>
 
                   <div className="grid grid-rows-3 grid-flow-col overflow-x-auto gap-2 pb-1 -mx-1 px-1 scrollbar-hide">
-                    {filteredStations.map((s: any) => (
+                    {filteredStations.map((s: any) => {
+                      const selectedList = transitStation
+                        ? transitStation.split(",").map((x) => x.trim()).filter(Boolean)
+                        : [];
+                      const isStationSelected = selectedList.includes(s.name);
+                      return (
                       <button
                         key={s.name}
-                        onClick={() =>
-                          setTransitStation(
-                            transitStation === s.name ? "" : s.name,
-                          )
-                        }
+                        onClick={() => {
+                          const next = isStationSelected
+                            ? selectedList.filter((x) => x !== s.name)
+                            : [...selectedList, s.name];
+                          setTransitStation(next.join(","));
+                        }}
                         className={cn(
                           "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all border shadow-xs",
-                          transitStation === s.name
+                          isStationSelected
                             ? "bg-blue-600 border-blue-600 text-white shadow-blue-200"
                             : "bg-white border-slate-100 text-slate-600",
                         )}
                       >
-                        {transitStation === s.name && (
+                        {isStationSelected && (
                           <svg
                             className="w-3.5 h-3.5 animate-in zoom-in-50 text-white shrink-0"
                             fill="none"
@@ -1068,7 +1099,7 @@ export function MobileFilters({
                         <span
                           className={cn(
                             "text-[10px]",
-                            transitStation === s.name
+                            isStationSelected
                               ? "text-blue-100"
                               : "text-blue-600",
                           )}
@@ -1076,7 +1107,8 @@ export function MobileFilters({
                           ({s.count})
                         </span>
                       </button>
-                    ))}
+                      );
+                    })}
                     {filteredStations.length === 0 && (
                       <span className="text-[10px] text-slate-400 italic py-2 px-2">
                         {t("search.no_stations_type")}
@@ -1632,43 +1664,89 @@ export function MobileFilters({
                         </div>
                       )}
 
-                      {setMaxContract && listingType !== "SALE" && (
+                      {setMaxContract && listingType !== "SALE" && (() => {
+                        const langKey = language === "cn" || language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
+                        const localePrefix =
+                          language === "en"
+                            ? "/en"
+                            : language === "cn" || language === "zh"
+                              ? "/zh"
+                              : language === "ru"
+                                ? "/ru"
+                                : "";
+                        const contractOptionsToShow = isShortTermPage
+                          ? MAX_CONTRACT_OPTIONS.filter((opt) => opt === "1" || opt === "3" || opt === "6")
+                          : MAX_CONTRACT_OPTIONS;
+                        const allShortTermLabel =
+                          langKey === "en"
+                            ? "All Short-Term (1–6 mo)"
+                            : langKey === "cn"
+                              ? "全部短租 (1–6个月)"
+                              : langKey === "ru"
+                                ? "Вся краткосрочная (1–6 мес)"
+                                : "ทุกสัญญาระยะสั้น (1–6 ด.)";
+                        const longTermRedirectLabel =
+                          langKey === "en"
+                            ? "1+ Year · Main Search"
+                            : langKey === "cn"
+                              ? "1年以上 · 返回主搜索"
+                              : langKey === "ru"
+                                ? "От 1 года · Главный поиск"
+                                : "1 ปีขึ้นไป · กลับหน้าค้นหาหลัก";
+                        return (
                         <div className="space-y-3">
                           <label className="text-sm font-medium text-slate-900 flex items-center gap-1.5">
                             <CalendarClock className="w-4 h-4 text-teal-600" />
                             <span>{t("search.contract_term")}</span>
                           </label>
                           <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setMaxContract("ALL")}
-                              className={cn(
-                                "h-9 px-3 rounded-xl border transition-all font-medium text-xs",
-                                maxContract === "ALL"
-                                  ? "bg-teal-600 text-white border-teal-600 shadow-sm"
-                                  : "bg-white text-slate-700 border-slate-200",
-                              )}
-                            >
-                              {t("search.all_contracts")}
-                            </button>
-                            {MAX_CONTRACT_OPTIONS.map((opt) => {
+                            {isShortTermPage ? (
+                              <button
+                                type="button"
+                                onClick={() => setMaxContract("6")}
+                                className={cn(
+                                  "h-9 px-3 rounded-xl border transition-all font-medium text-xs",
+                                  maxContract === "6" || maxContract === "ALL"
+                                    ? "bg-teal-600 text-white border-teal-600 shadow-sm font-semibold"
+                                    : "bg-white text-slate-700 border-slate-200",
+                                )}
+                              >
+                                {allShortTermLabel}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setMaxContract("ALL")}
+                                className={cn(
+                                  "h-9 px-3 rounded-xl border transition-all font-medium text-xs",
+                                  maxContract === "ALL"
+                                    ? "bg-teal-600 text-white border-teal-600 shadow-sm"
+                                    : "bg-white text-slate-700 border-slate-200",
+                                )}
+                              >
+                                {t("search.all_contracts")}
+                              </button>
+                            )}
+                            {contractOptionsToShow.map((opt) => {
                               const count = availableContractTerms[opt] || 0;
-                              const isSelected = maxContract === opt;
-                              const isDisabled = !isSelected && count === 0;
-                              const langKey = language === "cn" || language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
+                              const isSelected = isShortTermPage
+                                ? opt !== "6" && maxContract === opt
+                                : maxContract === opt;
+                              if (!isSelected && count === 0) return null;
                               return (
                                 <button
                                   key={opt}
                                   type="button"
-                                  disabled={isDisabled}
-                                  onClick={() => setMaxContract(isSelected ? "ALL" : opt)}
+                                  onClick={() =>
+                                    setMaxContract(
+                                      isSelected ? (isShortTermPage ? "6" : "ALL") : opt,
+                                    )
+                                  }
                                   className={cn(
                                     "h-9 px-3 rounded-xl border transition-all font-medium text-xs flex items-center gap-1.5",
                                     isSelected
                                       ? "bg-teal-600 text-white border-teal-600 shadow-sm"
-                                      : isDisabled
-                                        ? "bg-slate-50 text-slate-300 border-slate-100 opacity-60 cursor-not-allowed"
-                                        : "bg-white text-slate-700 border-slate-200",
+                                      : "bg-white text-slate-700 border-slate-200",
                                   )}
                                 >
                                   <span>{maxContractLabel(opt, langKey)}</span>
@@ -1688,8 +1766,20 @@ export function MobileFilters({
                               );
                             })}
                           </div>
+                          {isShortTermPage && (
+                            <div className="pt-2 border-t border-slate-100">
+                              <Link
+                                href={`${localePrefix}/properties?listing_type=RENT&max_contract=12`}
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700"
+                              >
+                                <span>{longTermRedirectLabel}</span>
+                                <ArrowUpRight className="w-3.5 h-3.5" />
+                              </Link>
+                            </div>
+                          )}
                         </div>
-                      )}
+                        );
+                      })()}
 
                       {setMaxTransitDist && (
                         <div className="space-y-3">
@@ -1963,14 +2053,26 @@ export function MobileFilters({
               variant="slate"
             />
           )}
-          {transitStation && (
-            <MobileBadge
-              label={transitStation.split("|")[0].replace("_", " ")}
-              onClear={() => setTransitStation("")}
-              variant="blue"
-              icon={<TrainIcon className="w-3 h-3" />}
-            />
-          )}
+          {transitStation &&
+            transitStation
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .map((stationVal) => (
+                <MobileBadge
+                  key={stationVal}
+                  label={stationVal.split("|")[0].replace(/_/g, " ")}
+                  onClear={() => {
+                    const remaining = transitStation
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter((s) => s && s !== stationVal);
+                    setTransitStation(remaining.join(","));
+                  }}
+                  variant="blue"
+                  icon={<TrainIcon className="w-3 h-3" />}
+                />
+              ))}
           {nearTrain && (
             <MobileBadge
               label={t("search.near_train")}
@@ -2021,6 +2123,14 @@ export function MobileFilters({
               onClear={() => setIsHotDeal(false)}
               variant="rose"
               icon={<FireIcon className="w-3 h-3" />}
+            />
+          )}
+          {newListing && setNewListing && (
+            <MobileBadge
+              label={t("search.new_listing")}
+              onClear={() => setNewListing(false)}
+              variant="emerald"
+              icon={<Sparkles className="w-3 h-3" />}
             />
           )}
           {allowAirbnb && (

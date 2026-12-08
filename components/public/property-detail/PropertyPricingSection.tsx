@@ -283,81 +283,152 @@ export function PropertyPricingSection({
           const isCn = language === "cn";
           const isRu = language === "ru";
 
+          const hasValidYield = grossYieldPct !== null && grossYieldPct >= 2 && grossYieldPct <= 18;
+          const bothShown = showMoveIn && showSaleCalc;
+
           return (
-            <div className="w-full mt-2 pt-2.5 border-t border-slate-200/80 space-y-2 text-left">
+            <div
+              className={`w-full mt-1 text-left ${
+                bothShown ? "grid grid-cols-2 gap-1.5" : "space-y-1.5"
+              }`}
+            >
               {showMoveIn && (() => {
-                const minMo = Number((property as any).min_contract_months || 0);
-                const depositMonths = minMo > 0 && minMo <= 3 ? 1 : 2;
+                // Standard Thai rental terms: 2 months deposit + 1 month advance (2+1).
+                // Only use 1 month deposit if explicitly stated in description (and not 2+1).
+                const descText = `${property.description || ""} ${property.description_en || ""}`;
+                const explicitTwo =
+                  /(?:ประกัน|มัดจำ)\s*2|2\s*\+\s*1|2\s*months?\s*(?:security\s*)?deposit/i.test(descText);
+                const explicitOne =
+                  !explicitTwo &&
+                  /(?:ประกัน|มัดจำ)\s*1\b|1\s*\+\s*1|1\s*month\s*(?:security\s*)?deposit/i.test(descText);
+                const depositMonths = explicitOne ? 1 : 2;
                 const totalMultiplier = depositMonths + 1;
-                return (
-                  <div className="rounded-lg bg-teal-50/70 border border-teal-200/70 px-3 py-2 text-[11px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-teal-800 flex items-center gap-1">
-                        <Calculator className="w-3.5 h-3.5 shrink-0" />
-                        {isEn
-                          ? "Est. Move-in Cost"
-                          : isCn
-                            ? "预计入住费用"
-                            : isRu
-                              ? "При заселении"
-                              : "เตรียมเงินวันเข้าอยู่"}
-                      </span>
-                      <span className="font-extrabold text-teal-900">
+                const breakdownShort = isEn
+                  ? `${depositMonths}+1 mo`
+                  : isCn
+                    ? `押${depositMonths}付1`
+                    : isRu
+                      ? `${depositMonths}+1 мес`
+                      : `${depositMonths}+1 ด.`;
+
+                if (bothShown) {
+                  return (
+                    <div
+                      className="rounded-lg bg-teal-50/70 border border-teal-200/70 px-2.5 py-1.5 min-w-0"
+                      title={
+                        isEn
+                          ? `Est. Move-in Cost (${depositMonths} mo deposit + 1 mo advance)`
+                          : `เตรียมเงินวันเข้าอยู่ (ประกัน ${depositMonths} ด. + ล่วงหน้า 1 ด.)`
+                      }
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[10px] text-teal-700 font-medium leading-tight">
+                        <span className="truncate">
+                          {isEn ? "Move-in" : isCn ? "入住费" : isRu ? "Заезд" : "เข้าอยู่"}
+                        </span>
+                        <span className="text-[9px] text-teal-600/90 shrink-0">
+                          {breakdownShort}
+                        </span>
+                      </div>
+                      <div className="text-xs font-extrabold text-teal-900 mt-0.5 truncate">
                         {formatPrice(rentVal * totalMultiplier)}
+                      </div>
+                      <div className="text-[9px] text-teal-700/75 leading-tight mt-0.5 truncate">
+                        {isEn
+                          ? `${depositMonths}m dep + 1m adv`
+                          : isCn
+                            ? `押${depositMonths}个月 + 付1个月`
+                            : isRu
+                              ? `деп. ${depositMonths}м + 1м`
+                              : `ประกัน ${depositMonths} + ล่วงหน้า 1`}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="rounded-lg bg-teal-50/70 border border-teal-200/70 px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2">
+                    <span className="font-semibold text-teal-800 flex items-center gap-1 min-w-0">
+                      <Calculator className="w-3 h-3 shrink-0" />
+                      <span className="truncate">
+                        {isEn ? "Move-in" : isCn ? "入住费" : isRu ? "Заезд" : "เข้าอยู่"}
                       </span>
-                    </div>
-                    <div className="text-[10px] text-teal-700/80 mt-0.5">
-                      {isEn
-                        ? `1 mo advance + ${depositMonths} mo deposit`
-                        : isCn
-                          ? `付一押${depositMonths === 1 ? "一" : "二"}（1个月预付 + ${depositMonths}个月押金）`
-                          : isRu
-                            ? `1 мес. аренды + ${depositMonths} мес. депозит`
-                            : `ล่วงหน้า 1 ด. + ประกัน ${depositMonths} ด.`}
-                    </div>
+                      <span className="text-[10px] font-normal text-teal-700/80 shrink-0">
+                        ({breakdownShort})
+                      </span>
+                    </span>
+                    <span className="font-extrabold text-teal-900 shrink-0">
+                      {formatPrice(rentVal * totalMultiplier)}
+                    </span>
                   </div>
                 );
               })()}
 
-              {showSaleCalc && (
-                <div className="rounded-lg bg-blue-50/70 border border-blue-200/70 px-3 py-2 text-[11px] space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-blue-800 flex items-center gap-1">
-                      <Calculator className="w-3.5 h-3.5 shrink-0" />
-                      {isEn
-                        ? "Est. Mortgage"
-                        : isCn
-                          ? "预计月供"
-                          : isRu
-                            ? "Ипотека ~"
-                            : "ผ่อนเริ่มต้น ~"}
-                    </span>
-                    <span className="font-extrabold text-blue-900">
+              {showSaleCalc && (() => {
+                const mortgageNote = isEn
+                  ? "90% LTV · 5% · 30y"
+                  : isCn
+                    ? "贷90% · 5% · 30年"
+                    : isRu
+                      ? "90% · 5% · 30 лет"
+                      : "กู้ 90% · ดอก 5% · 30 ปี";
+
+                return bothShown ? (
+                  <div
+                    className="rounded-lg bg-blue-50/70 border border-blue-200/70 px-2.5 py-1.5 min-w-0"
+                    title={
+                      isEn
+                        ? "Est. Mortgage (90% LTV, 5% p.a., 30 yrs)"
+                        : "ผ่อนเริ่มต้นโดยประมาณ (กู้ 90%, ดอกเบี้ย 5%/ปี, 30 ปี)"
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px] leading-tight">
+                      <span className="text-blue-700 font-medium truncate">
+                        {isEn ? "Mortgage" : isCn ? "月供" : isRu ? "Ипотека" : "ผ่อนเริ่มต้น"}
+                      </span>
+                      {hasValidYield && (
+                        <span className="text-[9.5px] font-bold text-emerald-700 shrink-0">
+                          {grossYieldPct!.toFixed(1)}%/{isEn ? "yr" : isCn ? "年" : isRu ? "г" : "ปี"}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-extrabold text-blue-900 mt-0.5 truncate">
                       {formatPrice(estMonthlyMortgage)}
                       <span className="text-[10px] font-normal text-blue-700">
                         {isEn ? "/mo" : isCn ? "/月" : isRu ? "/мес" : "/ด."}
                       </span>
-                    </span>
-                  </div>
-                  {grossYieldPct !== null && grossYieldPct >= 2 && grossYieldPct <= 18 && (
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-blue-200/60">
-                      <span className="font-semibold text-emerald-700 flex items-center gap-1">
-                        <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-                        {isEn
-                          ? "Est. Gross Yield"
-                          : isCn
-                            ? "预计年化租金回报"
-                            : isRu
-                              ? "Доходность ~"
-                              : "ผลตอบแทนเช่า (Yield)"}
-                      </span>
-                      <span className="font-extrabold text-emerald-700">
-                        ~{grossYieldPct.toFixed(1)}%/{isEn ? "yr" : isCn ? "年" : isRu ? "год" : "ปี"}
-                      </span>
                     </div>
-                  )}
-                </div>
-              )}
+                    <div className="text-[9px] text-blue-700/75 leading-tight mt-0.5 truncate">
+                      {mortgageNote}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-lg bg-blue-50/70 border border-blue-200/70 px-2.5 py-1.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-blue-800 flex items-center gap-1 shrink-0">
+                        <Calculator className="w-3 h-3 shrink-0" />
+                        {isEn ? "Est. Mortgage" : isCn ? "预计月供" : isRu ? "Ипотека" : "ผ่อนเริ่มต้น"}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="font-extrabold text-blue-900">
+                          {formatPrice(estMonthlyMortgage)}
+                          <span className="text-[10px] font-normal text-blue-700">
+                            {isEn ? "/mo" : isCn ? "/月" : isRu ? "/мес" : "/ด."}
+                          </span>
+                        </span>
+                        {hasValidYield && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.5 rounded">
+                            <TrendingUp className="w-2.5 h-2.5 shrink-0" />
+                            {grossYieldPct!.toFixed(1)}%
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-[9.5px] text-blue-700/75 mt-0.5">
+                      {mortgageNote}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           );
         })()}
@@ -395,7 +466,7 @@ export function PropertyPricingSection({
           const waHref = `https://wa.me/${waPhone}?text=${encoded}`;
 
           return (
-            <div className="w-full mt-2 pt-2.5 border-t border-slate-200/80 grid grid-cols-2 gap-2">
+            <div className="w-full mt-1 grid grid-cols-2 gap-2">
               <a
                 href={lineHref}
                 target="_blank"

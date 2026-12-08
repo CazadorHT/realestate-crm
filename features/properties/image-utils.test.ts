@@ -91,4 +91,13 @@ describe("image-utils - CDN enforcement helpers", () => {
       "https://cdn.vccasset.com/storage/v1/object/public/property-images/abc.webp"
     );
   });
+
+  it("should serve -thumb.webp for new vcc-import-v2/ paths while skipping legacy vcc-import/ paths", () => {
+    expect(getThumbnailUrl("vcc-import-v2/batch1/01.webp")).toBe(
+      "https://cdn.vccasset.com/storage/v1/object/public/property-images/vcc-import-v2/batch1/01-thumb.webp"
+    );
+    expect(getThumbnailUrl("vcc-import/legacy1/01.webp")).toBe(
+      "https://cdn.vccasset.com/storage/v1/object/public/property-images/vcc-import/legacy1/01.webp"
+    );
+  });
 });

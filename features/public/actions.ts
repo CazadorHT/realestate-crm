@@ -104,16 +104,14 @@ export async function uploadDepositPreviewAction(formData: FormData) {
       .toBuffer();
 
     const fileName = `deposit-previews/${Date.now()}_${crypto.randomUUID()}.webp`;
-    const { error: uploadError } = await supabase.storage
-      .from("property-images")
-      .upload(fileName, compressedBuffer, {
-        contentType: "image/webp",
-        cacheControl: "31536000",
-        upsert: true,
-      });
+    const { uploadPropertyImageR2First } = await import("@/lib/r2-worker");
+    const uploadRes = await uploadPropertyImageR2First(fileName, compressedBuffer, "image/webp", {
+      upsert: true,
+      bucket: "property-images",
+    });
 
-    if (uploadError) {
-      console.error("[Deposit Preview Upload Error]:", uploadError);
+    if (!uploadRes.ok) {
+      console.error("[Deposit Preview Upload Error]:", uploadRes.error);
       return { success: false, message: "อัปโหลดรูปภาพไม่สำเร็จ" };
     }
 

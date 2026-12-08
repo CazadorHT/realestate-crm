@@ -32,15 +32,39 @@ function isMissingIds(payload: MapPinsPayload | null, requiredIds: string[]): bo
   return requiredIds.some((id) => !ids.has(id));
 }
 
-function fetchPins(bust: boolean): Promise<MapPinsPayload> {
+const CDN_ORIGIN = (
+  process.env.NEXT_PUBLIC_CDN_URL?.trim() && process.env.NEXT_PUBLIC_CDN_URL.trim() !== "none"
+    ? process.env.NEXT_PUBLIC_CDN_URL.trim()
+    : "https://cdn.vccasset.com"
+).replace(/\/+$/, "");
+
+export const R2_MAP_PINS_URL = `${CDN_ORIGIN}/cache/map-pins.json`;
+
+async function fetchPins(bust: boolean): Promise<MapPinsPayload> {
+  // Normal loads read the static R2 snapshot first (0 PostgREST + 0 Vercel Function Invocations),
+  // automatically falling back to /api/public/map-pins if R2 hasn't been populated yet.
+  if (!bust) {
+    try {
+      const r2Res = await fetch(R2_MAP_PINS_URL, { method: "GET", cache: "default" });
+      if (r2Res.ok) {
+        const json = (await r2Res.json()) as MapPinsPayload;
+        if (hasPins(json)) {
+          clientPinsSingleton = json;
+          return json;
+        }
+      }
+    } catch {
+      // Fall through to origin API
+    }
+  }
+
   // `v` creates a new CDN/browser cache key so a stale edge/browser copy is bypassed.
   const url = bust ? `/api/public/map-pins?v=${Date.now()}` : "/api/public/map-pins";
-  return fetch(url, { method: "GET", cache: bust ? "no-store" : "default" }).then(async (res) => {
-    if (!res.ok) throw new Error("Failed to load map pins");
-    const json = (await res.json()) as MapPinsPayload;
-    if (hasPins(json)) clientPinsSingleton = json;
-    return json;
-  });
+  const res = await fetch(url, { method: "GET", cache: bust ? "no-store" : "default" });
+  if (!res.ok) throw new Error("Failed to load map pins");
+  const json = (await res.json()) as MapPinsPayload;
+  if (hasPins(json)) clientPinsSingleton = json;
+  return json;
 }
 
 /**

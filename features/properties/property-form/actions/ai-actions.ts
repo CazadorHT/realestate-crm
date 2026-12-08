@@ -566,25 +566,23 @@ Return ONLY the sorted index array of numbers. The output format MUST be a valid
 
     contentParts.push(promptText);
 
-    // Download each image and append it as multimodal base64 content
+    // Fetch each image via Cloudflare CDN / R2 first (fallback to Supabase Storage)
+    const { fetchPropertyImageBuffer } = await import("@/lib/r2-worker");
     for (let i = 0; i < storagePaths.length; i++) {
       const path = storagePaths[i];
-      const { data: fileData, error } = await adminSupabase.storage
-        .from(PROPERTY_IMAGES_BUCKET)
-        .download(path);
+      const fetched = await fetchPropertyImageBuffer(path, PROPERTY_IMAGES_BUCKET);
 
-      if (error || !fileData) {
+      if (!fetched) {
         throw new Error(`Failed to download image from storage: ${path}`);
       }
 
-      const arrayBuffer = await fileData.arrayBuffer();
-      const base64Data = Buffer.from(arrayBuffer).toString("base64");
+      const base64Data = fetched.buffer.toString("base64");
 
       contentParts.push(`Image ${i}:`);
       contentParts.push({
         inlineData: {
           data: base64Data,
-          mimeType: fileData.type || "image/jpeg"
+          mimeType: fetched.contentType || "image/jpeg"
         }
       });
     }

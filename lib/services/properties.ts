@@ -127,7 +127,7 @@ const PUBLIC_LIST_COLUMNS = `
   id, slug, title, title_en, title_cn, title_ru, project_id,
   property_type, price, rental_price, original_price, original_rental_price,
   verified, min_contract_months, bedrooms, meta_keywords, bathrooms,
-  size_sqm, land_size_sqwah, parking_slots, floor, created_at, updated_at,
+  size_sqm, land_size_sqwah, parking_slots, floor, created_at, updated_at, display_order_at,
   bumped_at:meta_data->>bumped_at,
   listing_type, popular_area, popular_area_en, popular_area_cn, popular_area_ru, province, district, subdistrict,
   address_line1, address_line1_en,
@@ -354,6 +354,12 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
             query = query
               .gt("min_contract_months", 0)
               .lte("min_contract_months", options.maxContract);
+          } else if (options.maxContract === 24) {
+            query = query
+              .gt("min_contract_months", 12)
+              .lte("min_contract_months", 24);
+          } else if (options.maxContract >= 36) {
+            query = query.gt("min_contract_months", 24);
           } else {
             query = query.or(
               `min_contract_months.is.null,min_contract_months.lte.${options.maxContract}`
@@ -362,31 +368,25 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
         }
 
         if (options.transitStation) {
-          const [stationName, stationType] = options.transitStation.replace(/"/g, "").split("|");
-          if (stationType) {
-            const csTh = `[{"station_name":"${stationName}","type":"${stationType}"}]`;
-            const csEn = `[{"station_name_en":"${stationName}","type":"${stationType}"}]`;
-            const csCn = `[{"station_name_cn":"${stationName}","type":"${stationType}"}]`;
-            const csRu = `[{"station_name_ru":"${stationName}","type":"${stationType}"}]`;
-
-            query = query.or(
-              `nearby_transits.cs."${csTh.replace(/"/g, '\\"')}",` +
-              `nearby_transits.cs."${csEn.replace(/"/g, '\\"')}",` +
-              `nearby_transits.cs."${csCn.replace(/"/g, '\\"')}",` +
-              `nearby_transits.cs."${csRu.replace(/"/g, '\\"')}"`
-            );
-          } else {
-            const csTh = `[{"station_name":"${stationName}"}]`;
-            const csEn = `[{"station_name_en":"${stationName}"}]`;
-            const csCn = `[{"station_name_cn":"${stationName}"}]`;
-            const csRu = `[{"station_name_ru":"${stationName}"}]`;
-
-            query = query.or(
-              `nearby_transits.cs."${csTh.replace(/"/g, '\\"')}",` +
-              `nearby_transits.cs."${csEn.replace(/"/g, '\\"')}",` +
-              `nearby_transits.cs."${csCn.replace(/"/g, '\\"')}",` +
-              `nearby_transits.cs."${csRu.replace(/"/g, '\\"')}"`
-            );
+          const stationTokens = options.transitStation
+            .replace(/"/g, "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const orClauses: string[] = [];
+          for (const token of stationTokens) {
+            const [stationName, stationType] = token.split("|");
+            if (!stationName) continue;
+            const fields = ["station_name", "station_name_en", "station_name_cn", "station_name_ru"];
+            for (const f of fields) {
+              const payload = stationType
+                ? `[{"${f}":"${stationName}","type":"${stationType}"}]`
+                : `[{"${f}":"${stationName}"}]`;
+              orClauses.push(`nearby_transits.cs."${payload.replace(/"/g, '\\"')}"`);
+            }
+          }
+          if (orClauses.length > 0) {
+            query = query.or(orClauses.join(","));
           }
         }
 
@@ -1006,11 +1006,18 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
               }) 
             : getSafeImages(legacyImages);
 
-          const bumpedAt = ((row as any).meta_data?.bumped_at as string) || (row as any).bumped_at || null;
-          const bumpTime = bumpedAt ? new Date(bumpedAt).getTime() : 0;
+          const rawBumpedAt = ((row as any).meta_data?.bumped_at as string) || (row as any).bumped_at || null;
+          const displayOrderAt = ((row as any).display_order_at as string) || null;
           const createTime = row.created_at ? new Date(row.created_at).getTime() : 0;
-          const updateTime = row.updated_at ? new Date(row.updated_at).getTime() : 0;
-          const effectiveTime = Math.max(bumpTime, updateTime, createTime);
+          const bumpTime = rawBumpedAt ? new Date(rawBumpedAt).getTime() : 0;
+          const displayOrderTime = displayOrderAt ? new Date(displayOrderAt).getTime() : 0;
+          // Standard newest ordering: only created_at or explicit bumped_at / display_order_at (never updated_at from edits)
+          const effectiveTime = Math.max(displayOrderTime, bumpTime, createTime);
+          const bumpedAt =
+            rawBumpedAt ||
+            (displayOrderAt && displayOrderTime > createTime + 60 * 60 * 1000
+              ? displayOrderAt
+              : null);
 
           return {
             ...cardBase,
@@ -1054,7 +1061,7 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
 
         return { properties: finalProperties, facets };
       },
-      [`public-properties-v4-${cacheKeyOptions}`],
+      [`public-properties-v5-${cacheKeyOptions}`],
       {
         revalidate: 31536000, // 1 year long-term cache (tag-invalidated)
         tags: ["properties", "public-data"],

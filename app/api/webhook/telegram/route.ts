@@ -498,7 +498,9 @@ bot.on("callback_query:data", async (ctx) => {
               .send({
                 name: "cache.purge.requested",
                 data: {
-                  paths: ["/", "/properties", `/properties/${result.slug}`],
+                  paths: ["/", "/properties", `/properties/${result.slug}`, "/api/public/map-pins"],
+                  tags: ["properties", "public-properties"],
+                  redisKeys: ["vcc_ext_active_props_v6:all"],
                   reason: `telegram_owner_check:${action}`,
                 },
               })

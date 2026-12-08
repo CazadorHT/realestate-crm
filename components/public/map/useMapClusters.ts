@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import Supercluster, { type PointFeature } from "supercluster";
 import type { SlimMapPin } from "@/lib/services/map-pins";
+import { isNewListing } from "@/lib/property-utils";
 import { resolvePinPrice, formatCompactPillAmount } from "./map-price-utils";
 
 export interface MapLocationGroup {
@@ -17,6 +18,7 @@ export interface MapLocationGroup {
   leadListingType: "RENT" | "SALE" | "BOTH" | "POA";
   hasAnyDiscount: boolean;
   hasHotDeal: boolean;
+  hasNewListing?: boolean;
 }
 
 export type MapBoundsTuple = [number, number, number, number]; // [west, south, east, north]
@@ -93,6 +95,7 @@ export function useMapClusters(params: {
 
       const hasAnyDiscount = priced.some((p) => p.resolved.hasDiscount);
       const hasHotDeal = sortedUnits.some((u) => !!u.is_hot_deal);
+      const hasNewListing = sortedUnits.some((u) => isNewListing(u.created_at));
 
       const filterUpper = (activeListingFilter || "ALL").toUpperCase();
 
@@ -189,6 +192,7 @@ export function useMapClusters(params: {
         leadListingType,
         hasAnyDiscount,
         hasHotDeal,
+        hasNewListing,
       });
     }
 

@@ -92,10 +92,10 @@ export const smartPropertyMatchAlert = inngest.createFunction(
       const supabase = createAdminClient();
       const { data: leads, error } = await supabase
         .from("leads")
-        .select("id, status, budget_max, preferred_area, property_type, min_bedrooms")
+        .select("id, full_name, status, budget_max, preferred_area, property_type, min_bedrooms, created_at")
         .in("status", ["NEW", "CONTACTED", "QUALIFIED", "VIEWING"])
         .order("created_at", { ascending: false })
-        .limit(80);
+        .limit(120);
 
       if (error) throw error;
 
@@ -103,9 +103,17 @@ export const smartPropertyMatchAlert = inngest.createFunction(
       const effectivePrice = property.rental_price || property.price || 0;
 
       return (leads || []).filter((lead: any) => {
+        // Require at least one concrete preference so blank leads don't trigger false-positive alerts
+        const hasAnyCriteria = Boolean(
+          (lead.preferred_area && String(lead.preferred_area).trim()) ||
+            (lead.budget_max && Number(lead.budget_max) > 0) ||
+            (lead.min_bedrooms && Number(lead.min_bedrooms) > 0)
+        );
+        if (!hasAnyCriteria) return false;
+
         const areaMatch =
           !lead.preferred_area ||
-          propArea.includes(String(lead.preferred_area).toLowerCase());
+          propArea.includes(String(lead.preferred_area).toLowerCase().trim());
         const budgetMatch =
           !lead.budget_max ||
           effectivePrice <= 0 ||
@@ -134,6 +142,36 @@ export const smartPropertyMatchAlert = inngest.createFunction(
         });
       } catch (err) {
         console.error("[smartPropertyMatchAlert] Notification error:", err);
+      }
+
+      try {
+        const { sendAdminNotification } = await import("@/lib/telegram");
+        const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://vccasset.com").replace(/\/+$/, "");
+        const priceLabel = property.rental_price
+          ? `เช่า ฿${Number(property.rental_price).toLocaleString()}/ด.`
+          : property.price
+            ? `ขาย ฿${Number(property.price).toLocaleString()}`
+            : "-";
+        const topLeadsText = matchedLeads
+          .slice(0, 5)
+          .map((l: any, idx: number) => {
+            const name = l.full_name || "ลูกค้าไม่ระบุชื่อ";
+            const budget = l.budget_max ? `งบ ฿${Number(l.budget_max).toLocaleString()}` : "";
+            const area = l.preferred_area ? `ย่าน ${l.preferred_area}` : "";
+            const meta = [area, budget, l.status].filter(Boolean).join(" · ");
+            return `${idx + 1}. <b>${name}</b>${meta ? ` (${meta})` : ""}`;
+          })
+          .join("\n");
+
+        await sendAdminNotification(
+          `🎯 <b>พบ Lead ตรงสเปกทรัพย์ใหม่ ${matchedLeads.length} ราย!</b>\n` +
+            `🏠 <b>${property.title}</b>\n` +
+            `📍 ${property.popular_area || property.district || "Bangkok"} · ${priceLabel}\n\n` +
+            `${topLeadsText}${matchedLeads.length > 5 ? `\n...และอีก ${matchedLeads.length - 5} ราย` : ""}\n\n` +
+            `🔗 <a href="${siteUrl}/protected/properties/${property.id}">เปิดดูทรัพย์ใน CRM</a>`
+        );
+      } catch (err) {
+        console.warn("[smartPropertyMatchAlert] Telegram alert skipped:", err);
       }
     });
 

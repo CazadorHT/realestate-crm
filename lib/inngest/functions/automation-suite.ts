@@ -78,17 +78,17 @@ export const delayedTempMediaCleanup = inngest.createFunction(
 );
 
 /**
- * 2. Debounced Cloudflare Cache Purge
- * Coalesces rapid property/admin edits within 2 minutes into a single CDN purge
- * to prevent repeated Supabase origin cache-miss storms.
+ * 2. Debounced Hub Cache Purge (Next.js ISR + Data Cache Tags + Redis + Cloudflare CDN)
+ * Coalesces rapid property/admin edits within 3 minutes into a single hub purge
+ * to prevent repeated Supabase PostgREST origin storms and Vercel ISR Write spikes.
  */
 export const debouncedCachePurge = inngest.createFunction(
   {
     id: "debounced-cache-purge",
-    name: "Debounced Cloudflare Cache Purge",
+    name: "Debounced Hub Cache Purge (ISR + Redis + Cloudflare)",
     debounce: {
-      period: "2m",
-      timeout: "5m",
+      period: "3m",
+      timeout: "10m",
     },
     retries: 2,
     triggers: [{ event: "cache.purge.requested" }],
@@ -98,19 +98,192 @@ export const debouncedCachePurge = inngest.createFunction(
     const uniquePaths = Array.from(
       new Set(rawPaths.filter((p): p is string => typeof p === "string" && p.trim().length > 0))
     );
+    const rawTags = Array.isArray(event.data.tags) ? event.data.tags : [];
+    const uniqueTags = Array.from(
+      new Set(rawTags.filter((t): t is string => typeof t === "string" && t.trim().length > 0))
+    );
+    const rawRedisKeys = Array.isArray(event.data.redisKeys) ? event.data.redisKeys : [];
+    const uniqueRedisKeys = Array.from(
+      new Set(rawRedisKeys.filter((k): k is string => typeof k === "string" && k.trim().length > 0))
+    );
 
-    if (uniquePaths.length === 0) {
+    if (uniquePaths.length === 0 && uniqueTags.length === 0 && uniqueRedisKeys.length === 0) {
       return { status: "skipped", purged: 0 };
     }
 
-    await step.run("purge-cloudflare-urls", async () => {
-      await purgeCloudflareCache(uniquePaths);
-      return { purged: uniquePaths.length };
-    });
+    if (uniquePaths.length > 0 || uniqueTags.length > 0) {
+      await step.run("revalidate-nextjs-isr-and-tags", async () => {
+        const { revalidatePath, revalidateTag } = await import("next/cache");
+        const { invalidateMapPinsMemoryCache } = await import("@/lib/services/map-pins-memory");
+        invalidateMapPinsMemoryCache();
+
+        const uniqueRoutePaths = Array.from(new Set(uniquePaths.map((p) => p.split("?")[0])));
+        for (const p of uniqueRoutePaths) {
+          try {
+            revalidatePath(p);
+          } catch {
+            // Silent catch outside request context
+          }
+        }
+        for (const tag of uniqueTags) {
+          try {
+            revalidateTag(tag, "max");
+          } catch {
+            // Silent catch
+          }
+        }
+        return { routes: uniqueRoutePaths.length, tags: uniqueTags.length };
+      });
+    }
+
+    const ACTIVE_PROPS_KEY = "vcc_ext_active_props_v6:all";
+    const shouldPrewarmExtension = uniqueRedisKeys.includes(ACTIVE_PROPS_KEY);
+    const redisKeysToDeleteOnly = uniqueRedisKeys.filter((k) => k !== ACTIVE_PROPS_KEY);
+
+    if (redisKeysToDeleteOnly.length > 0) {
+      await step.run("invalidate-redis-keys", async () => {
+        const { redis } = await import("@/lib/redis");
+        if (!redis) return { deleted: 0 };
+        await redis.del(...redisKeysToDeleteOnly);
+        return { deleted: redisKeysToDeleteOnly.length };
+      });
+    }
+
+    // Pre-warm Extension Redis cache atomically (overwrites key in-place so concurrent team opens cause 0 stampede)
+    if (shouldPrewarmExtension) {
+      await step.run("prewarm-extension-active-properties", async () => {
+        try {
+          const { NextRequest } = await import("next/server");
+          const { GET: getActiveProperties } = await import(
+            "@/app/api/extension/active-properties/route"
+          );
+          const token = process.env.VCC_EXTENSION_API_TOKEN?.trim();
+          const req = new NextRequest(
+            "https://vccasset.com/api/extension/active-properties?limit=1000&refresh=1",
+            {
+              headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+            }
+          );
+          const res = await getActiveProperties(req);
+          if (res.ok) {
+            return { prewarmed: true, status: res.status };
+          }
+          throw new Error(`active-properties returned ${res.status}`);
+        } catch (err) {
+          // Fallback: delete stale key if pre-warm fails so next request refreshes cleanly
+          const { redis } = await import("@/lib/redis");
+          if (redis) {
+            await redis.del(ACTIVE_PROPS_KEY).catch(() => {});
+          }
+          return {
+            prewarmed: false,
+            fallbackDeleted: true,
+            error: err instanceof Error ? err.message : "unknown",
+          };
+        }
+      });
+    }
+
+    if (uniquePaths.length > 0) {
+      await step.run("purge-cloudflare-urls", async () => {
+        await purgeCloudflareCache(uniquePaths);
+        return { purged: uniquePaths.length };
+      });
+    }
+
+    // Refresh static R2 JSON snapshots (map-pins, search-suggestions, popular-areas)
+    // so public visitors hit Cloudflare R2 directly (0 PostgREST + 0 Vercel Function)
+    const shouldSyncR2Snapshots =
+      uniquePaths.includes("/api/public/map-pins") ||
+      uniquePaths.includes("/api/public/search-suggestions") ||
+      uniquePaths.includes("/api/public/popular-areas");
+
+    if (shouldSyncR2Snapshots) {
+      await step.run("sync-r2-public-snapshots", async () => {
+        const { isR2WorkerConfigured, uploadToR2 } = await import("@/lib/r2-worker");
+        if (!isR2WorkerConfigured()) return { skipped: true };
+
+        const results: Record<string, unknown> = {};
+
+        await Promise.allSettled([
+          (async () => {
+            const { getPublicMapPins } = await import("@/lib/services/map-pins");
+            const payload = await getPublicMapPins();
+            if (payload.pins && payload.pins.length > 0) {
+              const res = await uploadToR2(
+                "cache/map-pins.json",
+                JSON.stringify(payload),
+                "application/json; charset=utf-8",
+                "public, max-age=60, s-maxage=31536000, stale-while-revalidate=86400"
+              );
+              results.mapPins = { ok: res.ok, count: payload.pins.length };
+            }
+          })(),
+          (async () => {
+            const { getDynamicSearchSuggestionsAction } = await import(
+              "@/features/public/popular-areas"
+            );
+            const suggestions = await getDynamicSearchSuggestionsAction();
+            if (Array.isArray(suggestions) && suggestions.length > 0) {
+              const res = await uploadToR2(
+                "cache/search-suggestions.json",
+                JSON.stringify(suggestions),
+                "application/json; charset=utf-8",
+                "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
+              );
+              results.searchSuggestions = { ok: res.ok, count: suggestions.length };
+            }
+          })(),
+          (async () => {
+            const { getPopularAreasAction } = await import("@/features/public/popular-areas");
+            const popularAreas = await getPopularAreasAction();
+            if (Array.isArray(popularAreas) && popularAreas.length > 0) {
+              const res = await uploadToR2(
+                "cache/popular-areas.json",
+                JSON.stringify(popularAreas),
+                "application/json; charset=utf-8",
+                "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
+              );
+              results.popularAreas = { ok: res.ok, count: popularAreas.length };
+            }
+          })(),
+          (async () => {
+            const { generateMetaCatalogFeed } = await import("@/lib/services/meta-catalog");
+            const xml = await generateMetaCatalogFeed(true);
+            if (xml && xml.length > 200 && (xml.includes("<listing") || xml.includes("<item"))) {
+              const res = await uploadToR2(
+                "cache/feed-meta.xml",
+                xml,
+                "application/xml; charset=utf-8",
+                "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+              );
+              results.feedMeta = { ok: res.ok, bytes: xml.length };
+            }
+          })(),
+          (async () => {
+            const { generateLivingInsiderXML } = await import("@/lib/services/syndication");
+            const xml = await generateLivingInsiderXML();
+            if (xml && xml.length > 200 && (xml.includes("<listing") || xml.includes("<item") || xml.includes("<property"))) {
+              const res = await uploadToR2(
+                "cache/feed-livinginsider.xml",
+                xml,
+                "application/xml; charset=utf-8",
+                "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+              );
+              results.feedLivingInsider = { ok: res.ok, bytes: xml.length };
+            }
+          })(),
+        ]);
+
+        return results;
+      });
+    }
 
     return {
       status: "completed",
       purged: uniquePaths.length,
+      tags: uniqueTags.length,
+      redisKeys: uniqueRedisKeys.length,
       reason: event.data.reason || null,
     };
   }
@@ -417,9 +590,11 @@ export const dailyStorageHygieneCron = inngest.createFunction(
             : [p]
         );
 
+      const { deletePropertyImagesFromR2 } = await import("@/lib/r2-worker");
       let filesRemoved = 0;
       for (let i = 0; i < paths.length; i += REMOVE_BATCH_SIZE) {
         const chunk = paths.slice(i, i + REMOVE_BATCH_SIZE);
+        await deletePropertyImagesFromR2(chunk, TEMP_MEDIA_BUCKET);
         const { error: rmErr } = await supabase.storage.from(TEMP_MEDIA_BUCKET).remove(chunk);
         if (!rmErr) filesRemoved += chunk.length;
       }

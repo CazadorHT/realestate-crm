@@ -86,7 +86,7 @@ export function usePropertyFilters(
   );
   const normalizeMaxContract = (val: string | null | undefined) => {
     if (!val || val === "ALL") return "ALL";
-    return ["1", "3", "6", "12"].includes(val) ? val : "ALL";
+    return ["1", "3", "6", "12", "24", "36"].includes(val) ? val : "ALL";
   };
   const normalizeTransitDist = (val: string | null | undefined) => {
     if (!val || val === "ALL") return "ALL";
@@ -117,6 +117,9 @@ export function usePropertyFilters(
   );
   const [isHotDeal, setIsHotDeal] = useState(
     () => searchParams.get("hot_deal") === "true",
+  );
+  const [newListing, setNewListing] = useState(
+    () => searchParams.get("new_listing") === "true",
   );
   const [allowAirbnb, setAllowAirbnb] = useState(
     () => searchParams.get("airbnb") === "true",
@@ -158,6 +161,7 @@ export function usePropertyFilters(
     setCompanyRegistered(searchParams.get("company_registered") === "true");
     setIsHotDeal(searchParams.get("hot_deal") === "true");
     setAllowAirbnb(searchParams.get("airbnb") === "true");
+    setNewListing(searchParams.get("new_listing") === "true");
     setBedrooms(searchParams.get("bedrooms") || "ALL");
     setUnitLayout(searchParams.get("unit_layout") || "ALL");
     setMaxContract(normalizeMaxContract(searchParams.get("max_contract") || defaultFilters?.maxContract));
@@ -203,8 +207,8 @@ export function usePropertyFilters(
 
     const params = new URLSearchParams(window.location.search);
     if (keyword) params.set("keyword", keyword); else params.delete("keyword");
-    if (type !== "ALL") params.set("property_type", type); else params.delete("property_type");
-    if (listingType !== "ALL") params.set("listing_type", listingType); else params.delete("listing_type");
+    if (type !== "ALL" && type !== defaultFilters?.propertyType) params.set("property_type", type); else params.delete("property_type");
+    if (listingType !== "ALL" && listingType !== defaultFilters?.listingType) params.set("listing_type", listingType); else params.delete("listing_type");
     if (minPrice) params.set("min_price", minPrice); else params.delete("min_price");
     if (maxPrice) params.set("max_price", maxPrice); else params.delete("max_price");
     if (area !== "ALL") params.set("popular_area", area); else params.delete("popular_area");
@@ -221,19 +225,20 @@ export function usePropertyFilters(
       params.delete("province");
     }
     if (nearTrain) params.set("near_train", "true"); else params.delete("near_train");
-    if (petFriendly) params.set("pet_friendly", "true"); else params.delete("pet_friendly");
+    if (petFriendly && !defaultFilters?.petFriendly) params.set("pet_friendly", "true"); else params.delete("pet_friendly");
     if (fullyFurnished) params.set("fully_furnished", "true"); else params.delete("fully_furnished");
     if (bedrooms !== "ALL") params.set("bedrooms", bedrooms); else params.delete("bedrooms");
     if (unitLayout !== "ALL") params.set("unit_layout", unitLayout); else params.delete("unit_layout");
-    if (maxContract !== "ALL") params.set("max_contract", maxContract); else params.delete("max_contract");
+    if (maxContract !== "ALL" && maxContract !== defaultFilters?.maxContract) params.set("max_contract", maxContract); else params.delete("max_contract");
     if (maxTransitDist !== "ALL") params.set("max_transit_dist", maxTransitDist); else params.delete("max_transit_dist");
     if (minFloor !== "ALL") params.set("min_floor", minFloor); else params.delete("min_floor");
     if (isForeigner) params.set("foreigner", "true"); else params.delete("foreigner");
     if (companyRegistered) params.set("company_registered", "true"); else params.delete("company_registered");
     if (isHotDeal) params.set("hot_deal", "true"); else params.delete("hot_deal");
+    if (newListing) params.set("new_listing", "true"); else params.delete("new_listing");
     if (allowAirbnb) params.set("airbnb", "true"); else params.delete("airbnb");
-    if (luxuryVilla) params.set("luxury_villa", "true"); else params.delete("luxury_villa");
-    if (cbd) params.set("cbd", "true"); else params.delete("cbd");
+    if (luxuryVilla && !defaultFilters?.luxuryVilla) params.set("luxury_villa", "true"); else params.delete("luxury_villa");
+    if (cbd && !defaultFilters?.cbd) params.set("cbd", "true"); else params.delete("cbd");
     if (transitStation) params.set("transit_station", transitStation); else params.delete("transit_station");
     if (minSize) params.set("min_size", minSize); else params.delete("min_size");
     if (maxSize) params.set("max_size", maxSize); else params.delete("max_size");
@@ -255,8 +260,8 @@ export function usePropertyFilters(
   }, [
     keyword, type, listingType, priceType, minPrice, maxPrice, area, province,
     nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, isForeigner,
-    companyRegistered, isHotDeal, allowAirbnb, luxuryVilla, cbd, minSize, maxSize, transitStation, sort,
-    basePath, language
+    companyRegistered, isHotDeal, newListing, allowAirbnb, luxuryVilla, cbd, minSize, maxSize, transitStation, sort,
+    basePath, language, defaultFilters
   ]);
 
   const clearFilters = useCallback(() => {
@@ -277,6 +282,7 @@ export function usePropertyFilters(
     setIsForeigner(false);
     setCompanyRegistered(false);
     setIsHotDeal(false);
+    setNewListing(false);
     setAllowAirbnb(false);
     setLuxuryVilla(!!defaultFilters?.luxuryVilla);
     setCbd(!!defaultFilters?.cbd);
@@ -310,6 +316,7 @@ export function usePropertyFilters(
     if (isForeigner) p.set("foreigner", "true");
     if (companyRegistered) p.set("company_registered", "true");
     if (isHotDeal) p.set("hot_deal", "true");
+    if (newListing) p.set("new_listing", "true");
     if (allowAirbnb) p.set("airbnb", "true");
     if (luxuryVilla) p.set("luxury_villa", "true");
     if (cbd) p.set("cbd", "true");
@@ -322,7 +329,7 @@ export function usePropertyFilters(
   }, [
     debouncedKeyword, type, listingType, priceType, minPrice, maxPrice, area, province,
     nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, isForeigner,
-    companyRegistered, isHotDeal, allowAirbnb, luxuryVilla, cbd, minSize, maxSize, transitStation, sort
+    companyRegistered, isHotDeal, newListing, allowAirbnb, luxuryVilla, cbd, minSize, maxSize, transitStation, sort
   ]);
 
   /**
@@ -346,6 +353,7 @@ export function usePropertyFilters(
     if (updates.maxTransitDist !== undefined) setMaxTransitDist(normalizeTransitDist(updates.maxTransitDist?.toString()));
     if (updates.minFloor !== undefined) setMinFloor(normalizeMinFloor(updates.minFloor?.toString()));
     if (updates.isHotDeal !== undefined) setIsHotDeal(updates.isHotDeal);
+    if (updates.newListing !== undefined) setNewListing(Boolean(updates.newListing));
     if (updates.allowAirbnb !== undefined) setAllowAirbnb(updates.allowAirbnb);
     if (updates.luxuryVilla !== undefined) setLuxuryVilla(updates.luxuryVilla);
     if (updates.cbd !== undefined) setCbd(updates.cbd);
@@ -377,6 +385,7 @@ export function usePropertyFilters(
     isForeigner, setIsForeigner,
     companyRegistered, setCompanyRegistered,
     isHotDeal, setIsHotDeal,
+    newListing, setNewListing,
     allowAirbnb, setAllowAirbnb,
     luxuryVilla, setLuxuryVilla,
     cbd, setCbd,

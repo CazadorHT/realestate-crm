@@ -109,16 +109,23 @@ export const processPropertyCreated = inngest.createFunction(
     const imagePart = await step.run("optimize-image", async () => {
       if (!coverImage?.storage_path) return null;
 
-      // 1. Generate a short-lived signed URL
-      const { data, error } = await supabase.storage
-        .from(PROPERTY_IMAGES_BUCKET)
-        .createSignedUrl(coverImage.storage_path, 60);
+      // 1. Resolve public CDN / R2 URL first (works for R2-only images & avoids Supabase Storage Egress)
+      const { getPublicImageUrl } = await import("@/features/properties/image-utils");
+      const cdnUrl = getPublicImageUrl(coverImage.storage_path, PROPERTY_IMAGES_BUCKET);
+      let fetchUrl = cdnUrl;
 
-      if (error || !data?.signedUrl) return null;
+      if (!fetchUrl) {
+        const { data, error } = await supabase.storage
+          .from(PROPERTY_IMAGES_BUCKET)
+          .createSignedUrl(coverImage.storage_path, 60);
+        if (error || !data?.signedUrl) return null;
+        fetchUrl = data.signedUrl;
+      }
 
       // 2. Download and Optimize with Sharp
       try {
-        const response = await fetch(data.signedUrl);
+        const response = await fetch(fetchUrl);
+        if (!response.ok) return null;
 
         // 🛡️ HARDENING: Check Content-Length to prevent OOM crashes on huge images
         const contentLength = response.headers.get("content-length");

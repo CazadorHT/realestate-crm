@@ -3,6 +3,7 @@ import {
   getPublicMapPins,
   invalidateMapPinsMemoryCache,
 } from "@/lib/services/map-pins";
+import { isR2WorkerConfigured, uploadToR2 } from "@/lib/r2-worker";
 
 /**
  * Lightweight Full-Inventory Map Pins Endpoint (~20 KB compressed)
@@ -20,6 +21,16 @@ export async function GET(request: NextRequest) {
     }
     const payload = await getPublicMapPins();
     const shouldCacheOnCdn = payload.pins.length > 0 && !isCacheBust;
+
+    // Opportunistically warm/refresh static R2 snapshot when /api/public/map-pins is hit
+    if (payload.pins.length > 0 && isR2WorkerConfigured()) {
+      void uploadToR2(
+        "cache/map-pins.json",
+        JSON.stringify(payload),
+        "application/json; charset=utf-8",
+        "public, max-age=60, s-maxage=31536000, stale-while-revalidate=86400"
+      );
+    }
 
     const headers: Record<string, string> = shouldCacheOnCdn
       ? {

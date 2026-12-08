@@ -160,10 +160,18 @@ function PropertyListingContent({
     threshold: 3, // At least 3 seconds
   });
 
-  // Fetch popular areas for localization support
+  // Fetch popular areas for localization support (R2 static snapshot first -> API fallback)
   const [popularAreas, setPopularAreas] = useState<PopularArea[]>([]);
   useEffect(() => {
-    fetch("/api/public/popular-areas")
+    const cdnOrigin = (
+      process.env.NEXT_PUBLIC_CDN_URL?.trim() && process.env.NEXT_PUBLIC_CDN_URL.trim() !== "none"
+        ? process.env.NEXT_PUBLIC_CDN_URL.trim()
+        : "https://cdn.vccasset.com"
+    ).replace(/\/+$/, "");
+
+    fetch(`${cdnOrigin}/cache/popular-areas.json`)
+      .then((res) => (res.ok ? res : fetch("/api/public/popular-areas")))
+      .catch(() => fetch("/api/public/popular-areas"))
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) setPopularAreas(data);

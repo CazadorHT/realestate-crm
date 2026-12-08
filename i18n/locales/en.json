@@ -593,6 +593,7 @@
     "hot_deal": "Hot Deal",
     "allow_airbnb": "Airbnb Friendly",
     "short_term": "Short-Term (≤ 6 Mo)",
+    "new_listing": "New (48h)",
     "contract_term": "Lease Term",
     "all_contracts": "Any Lease Term",
     "near_train": "Near Train",

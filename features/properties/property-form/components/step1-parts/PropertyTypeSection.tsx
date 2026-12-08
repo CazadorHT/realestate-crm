@@ -83,6 +83,9 @@ export function PropertyTypeSection({
                     type="button"
                     onClick={() => {
                       field.onChange(type);
+                      if (type === "OFFICE_BUILDING") {
+                        form.setValue("is_tax_registered", true, { shouldDirty: true });
+                      }
                       onPropertyTypeSelect?.();
                     }}
                     className={`rounded-2xl border transition-all duration-300 flex flex-col items-center justify-center gap-3 p-3 group relative cursor-pointer ${

@@ -44,6 +44,8 @@ interface SearchFilterBarProps {
   setCompanyRegistered: (v: boolean) => void;
   isHotDeal: boolean;
   setIsHotDeal: (v: boolean) => void;
+  newListing?: boolean;
+  setNewListing?: (v: boolean) => void;
   allowAirbnb: boolean;
   setAllowAirbnb: (v: boolean) => void;
   cbd?: boolean;
@@ -56,6 +58,8 @@ interface SearchFilterBarProps {
   setUnitLayout?: (v: string) => void;
   maxContract?: string;
   setMaxContract?: (v: string) => void;
+  isShortTermPage?: boolean;
+  lockedQuickFilters?: string[];
   maxTransitDist?: string;
   setMaxTransitDist?: (v: string) => void;
   minFloor?: string;
@@ -135,6 +139,8 @@ export function SearchFilterBar({
   setCompanyRegistered,
   isHotDeal,
   setIsHotDeal,
+  newListing = false,
+  setNewListing,
   allowAirbnb,
   setAllowAirbnb,
   cbd,
@@ -147,6 +153,8 @@ export function SearchFilterBar({
   setUnitLayout,
   maxContract = "ALL",
   setMaxContract,
+  isShortTermPage = false,
+  lockedQuickFilters = [],
   maxTransitDist = "ALL",
   setMaxTransitDist,
   minFloor = "ALL",
@@ -249,6 +257,7 @@ export function SearchFilterBar({
       isForeigner ||
       companyRegistered ||
       isHotDeal ||
+      newListing ||
       allowAirbnb ||
       (area && area !== "ALL")
     );
@@ -318,6 +327,7 @@ export function SearchFilterBar({
     isForeigner,
     companyRegistered,
     isHotDeal,
+    newListing,
     allowAirbnb,
     area,
   ]);
@@ -362,6 +372,7 @@ export function SearchFilterBar({
       isForeigner ||
       companyRegistered ||
       isHotDeal ||
+      newListing ||
       allowAirbnb ||
       (area && area !== "ALL")
     );
@@ -420,6 +431,7 @@ export function SearchFilterBar({
     isForeigner,
     companyRegistered,
     isHotDeal,
+    newListing,
     allowAirbnb,
     area,
   ]);
@@ -605,6 +617,8 @@ export function SearchFilterBar({
           setCompanyRegistered={setCompanyRegistered}
           isHotDeal={isHotDeal}
           setIsHotDeal={setIsHotDeal}
+          newListing={newListing}
+          setNewListing={setNewListing}
           allowAirbnb={allowAirbnb}
           setAllowAirbnb={setAllowAirbnb}
           cbd={cbd}
@@ -638,6 +652,8 @@ export function SearchFilterBar({
           setUnitLayout={setUnitLayout}
           maxContract={maxContract}
           setMaxContract={setMaxContract}
+          isShortTermPage={isShortTermPage}
+          lockedQuickFilters={lockedQuickFilters}
           maxTransitDist={maxTransitDist}
           setMaxTransitDist={setMaxTransitDist}
           minFloor={minFloor}
@@ -705,6 +721,8 @@ export function SearchFilterBar({
           setUnitLayout={setUnitLayout}
           maxContract={maxContract}
           setMaxContract={setMaxContract}
+          isShortTermPage={isShortTermPage}
+          lockedQuickFilters={lockedQuickFilters}
           maxTransitDist={maxTransitDist}
           setMaxTransitDist={setMaxTransitDist}
           minFloor={minFloor}
@@ -721,6 +739,8 @@ export function SearchFilterBar({
           setCompanyRegistered={setCompanyRegistered}
           isHotDeal={isHotDeal}
           setIsHotDeal={setIsHotDeal}
+          newListing={newListing}
+          setNewListing={setNewListing}
           allowAirbnb={allowAirbnb}
           setAllowAirbnb={setAllowAirbnb}
           cbd={cbd}

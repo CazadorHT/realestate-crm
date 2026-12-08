@@ -318,16 +318,16 @@ export async function uploadPropertyImageAction(formData: FormData): Promise<Upl
     }
 
     const path = `${tenantId}/properties/${user.id}/${sessionId}/${fileName}`;
+    const { uploadPropertyImageR2First, deletePropertyImagesFromR2 } = await import("@/lib/r2-worker");
 
-    const { error: uploadError } = await adminSupabase.storage
-      .from(PROPERTY_IMAGES_BUCKET)
-      .upload(path, processedBuffer, {
-        cacheControl: "31536000",
-        upsert: false,
-        contentType: finalFileType,
-      });
+    const uploadRes = await uploadPropertyImageR2First(path, processedBuffer, finalFileType, {
+      upsert: false,
+      bucket: PROPERTY_IMAGES_BUCKET,
+    });
 
-    if (uploadError) throw uploadError;
+    if (!uploadRes.ok) {
+      throw new Error(uploadRes.error || "Image upload failed");
+    }
 
     // Insert TEMP tracking row
     const { error: trackErr } = await adminSupabase
@@ -340,12 +340,15 @@ export async function uploadPropertyImageAction(formData: FormData): Promise<Upl
       });
 
     if (trackErr) {
-      // ถ้า track ไม่ได้ -> ลบไฟล์ทิ้งกัน orphan
+      // ถ้า track ไม่ได้ -> ลบไฟล์ทิ้งกัน orphan (ทั้ง R2 และ Supabase)
       const rollbackPaths = [path];
       if (thumbBuffer && fileName.endsWith(".webp")) {
         rollbackPaths.push(path.replace(/\.webp$/i, "-thumb.webp"));
       }
-      await adminSupabase.storage.from(PROPERTY_IMAGES_BUCKET).remove(rollbackPaths);
+      await Promise.allSettled([
+        deletePropertyImagesFromR2(rollbackPaths, PROPERTY_IMAGES_BUCKET),
+        adminSupabase.storage.from(PROPERTY_IMAGES_BUCKET).remove(rollbackPaths),
+      ]);
       throw trackErr;
     }
 
@@ -353,14 +356,10 @@ export async function uploadPropertyImageAction(formData: FormData): Promise<Upl
     if (thumbBuffer && fileName.endsWith(".webp")) {
       const thumbFileName = fileName.replace(/\.webp$/i, "-thumb.webp");
       const thumbPath = `${tenantId}/properties/${user.id}/${sessionId}/${thumbFileName}`;
-      adminSupabase.storage
-        .from(PROPERTY_IMAGES_BUCKET)
-        .upload(thumbPath, thumbBuffer, {
-          cacheControl: "31536000",
-          upsert: false,
-          contentType: "image/webp",
-        })
-        .catch((err) => console.warn("Thumbnail upload non-fatal warning:", err));
+      uploadPropertyImageR2First(thumbPath, thumbBuffer, "image/webp", {
+        upsert: false,
+        bucket: PROPERTY_IMAGES_BUCKET,
+      }).catch((err) => console.warn("Thumbnail upload non-fatal warning:", err));
     }
 
     // Construct CDN-ready public URL via getPublicImageUrl
@@ -426,16 +425,14 @@ export async function deletePropertyImageFromStorage(storagePath: string) {
     pathsToRemove.push(storagePath.replace(/\.webp$/i, "-thumb.webp"));
   }
 
-  const { error: storageErr } = await adminSupabase.storage
-    .from(PROPERTY_IMAGES_BUCKET)
-    .remove(pathsToRemove);
+  const { deletePropertyImagesFromR2 } = await import("@/lib/r2-worker");
+  const [, { error: storageErr }] = await Promise.all([
+    deletePropertyImagesFromR2(pathsToRemove, PROPERTY_IMAGES_BUCKET),
+    adminSupabase.storage.from(PROPERTY_IMAGES_BUCKET).remove(pathsToRemove),
+  ]);
 
   if (storageErr) {
-    console.error(
-      "deletePropertyImageFromStorage → storage error:",
-      storageErr,
-    );
-    throw storageErr;
+    console.warn("deletePropertyImageFromStorage → Supabase storage remove warning:", storageErr);
   }
 
   // ✅ Soft delete tracking row TEMP (เปลี่ยนสถานะเป็น DELETED แทนการลบจริง เพื่อกันการบายพาส Rate Limit)
@@ -488,7 +485,11 @@ export async function cleanupUploadSessionAction(sessionId: string) {
         ? [p, p.replace(/\.webp$/i, "-thumb.webp")]
         : [p],
     );
-    await adminSupabase.storage.from(PROPERTY_IMAGES_BUCKET).remove(allPaths);
+    const { deletePropertyImagesFromR2 } = await import("@/lib/r2-worker");
+    await Promise.allSettled([
+      deletePropertyImagesFromR2(allPaths, PROPERTY_IMAGES_BUCKET),
+      adminSupabase.storage.from(PROPERTY_IMAGES_BUCKET).remove(allPaths),
+    ]);
 
     await adminSupabase
       .from("property_image_uploads")

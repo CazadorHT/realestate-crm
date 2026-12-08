@@ -1,6 +1,7 @@
 import { revalidateTag, revalidatePath } from "next/cache";
 import { purgeCloudflareCache } from "@/lib/cloudflare";
 import { redis } from "@/lib/redis";
+import { inngest } from "@/lib/inngest/client";
 import { invalidateMapPinsMemoryCache } from "@/lib/services/map-pins-memory";
 import { invalidateDashboardStatsCache } from "@/features/properties/queries/stats";
 import { invalidateFilterMetadataCache } from "./filter-metadata";
@@ -83,14 +84,24 @@ export const PROPERTY_PUBLIC_PATHS = [
   "/api/public/search-suggestions",
 ];
 
-export const PROPERTY_CACHE_TAGS = [
-  "properties",
-  "public-data",
-  "public-properties",
-  "property-facets",
+export const PROPERTY_DASHBOARD_CACHE_TAGS = [
   "dashboard-stats",
   "dashboard-charts",
   "dashboard-performance",
+];
+
+// Hub tags invalidated via Inngest 3m debounce on normal CRUD.
+// Intentionally excludes "public-data" so saving 1 property never wipes blogs, services,
+// agent profiles, partners, provinces, or transit station caches across the whole site.
+export const PROPERTY_HUB_CACHE_TAGS = [
+  "properties",
+  "public-properties",
+  "property-facets",
+];
+
+export const PROPERTY_CACHE_TAGS = [
+  ...PROPERTY_HUB_CACHE_TAGS,
+  ...PROPERTY_DASHBOARD_CACHE_TAGS,
 ];
 
 export interface PropertyCacheRevalidateOptions {
@@ -114,40 +125,39 @@ function cleanPathSegment(segment?: string | null): string | null {
 }
 
 /**
- * [S-Tier] Comprehensive Multilingual Cache Purge and Revalidation
- * Revalidates Next.js ISR, Data Cache tags, and Cloudflare CDN Edge Cache
- * for all supported languages (TH, EN, ZH, RU) simultaneously.
+ * [S-Tier] Two-Tier Multilingual Cache Purge & Revalidation
+ * - Tier 1 (Immediate): Revalidates the mutated property/project pages (TH/EN/ZH/RU)
+ *   and CRM dashboard stats so editors see their change right away.
+ * - Tier 2 (Debounced 3m via Inngest): Coalesces rapid CRUD bursts into a single
+ *   hub purge (50+ listing/category/map/API paths + hub tags + Extension Redis + Cloudflare CDN)
+ *   to prevent PostgREST egress spikes and Vercel ISR Write storms.
  */
 export async function revalidatePropertyPublicCache(options?: PropertyCacheRevalidateOptions) {
-  invalidateMapPinsMemoryCache();
   invalidateDashboardStatsCache();
   invalidateFilterMetadataCache();
   invalidateDashboardMetricsCache();
   invalidateExecutiveAISummaryCache();
-  if (redis) {
-    const keysToDelete = [
-      "vcc_ext_active_props_v6:all",
-      "vcc_ext_match_props_v1",
-      "vcc_ext_match_props_v2",
-      "vcc_active_props_lead_match_v1",
-      "vcc_active_props_lead_match_v2:all",
-    ];
-    if (options?.tenantId) {
-      keysToDelete.push(`vcc_active_props_lead_match_v2:${options.tenantId}`);
-    }
-    redis
-      .del(...keysToDelete)
-      .catch((err) => console.warn("[Redis] Extension cache invalidation failed:", err));
+
+  const redisKeysToDelete = [
+    "vcc_ext_active_props_v6:all",
+    "vcc_ext_match_props_v1",
+    "vcc_ext_match_props_v2",
+    "vcc_active_props_lead_match_v1",
+    "vcc_active_props_lead_match_v2:all",
+  ];
+  if (options?.tenantId) {
+    redisKeysToDelete.push(`vcc_active_props_lead_match_v2:${options.tenantId}`);
   }
+
   const slug = cleanPathSegment(options?.slug);
   const oldSlug = cleanPathSegment(options?.oldSlug);
   const projectSlug = cleanPathSegment(options?.projectSlug);
   const oldProjectSlug = cleanPathSegment(options?.oldProjectSlug);
 
-  const paths: string[] = [...PROPERTY_PUBLIC_PATHS];
+  const entityPaths: string[] = [];
 
   if (slug) {
-    paths.push(
+    entityPaths.push(
       `/properties/${slug}`,
       `/en/properties/${slug}`,
       `/zh/properties/${slug}`,
@@ -156,7 +166,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   }
 
   if (oldSlug && oldSlug !== slug) {
-    paths.push(
+    entityPaths.push(
       `/properties/${oldSlug}`,
       `/en/properties/${oldSlug}`,
       `/zh/properties/${oldSlug}`,
@@ -165,7 +175,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   }
 
   if (projectSlug) {
-    paths.push(
+    entityPaths.push(
       `/projects/${projectSlug}`,
       `/en/projects/${projectSlug}`,
       `/zh/projects/${projectSlug}`,
@@ -174,7 +184,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   }
 
   if (oldProjectSlug && oldProjectSlug !== projectSlug) {
-    paths.push(
+    entityPaths.push(
       `/projects/${oldProjectSlug}`,
       `/en/projects/${oldProjectSlug}`,
       `/zh/projects/${oldProjectSlug}`,
@@ -182,22 +192,12 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
     );
   }
 
-  // 1. Next.js On-Demand ISR Route Revalidation (deduplicate pathnames without query strings)
-  const uniqueRoutePaths = Array.from(new Set(paths.map((p) => p.split("?")[0])));
-  for (const p of uniqueRoutePaths) {
-    try {
-      revalidatePath(p);
-    } catch {
-      // Silent catch if outside Next.js request context (e.g., test or background worker)
-    }
-  }
-
-  // 2. Next.js Unstable Data Cache Tags
-  for (const tag of PROPERTY_CACHE_TAGS) {
+  // Tier 1 (Immediate): Revalidate dashboard tags + mutated entity pages/tags
+  for (const tag of PROPERTY_DASHBOARD_CACHE_TAGS) {
     try {
       revalidateTag(tag, "max");
     } catch {
-      // Silent catch
+      // Silent catch outside Next.js request context
     }
   }
 
@@ -219,14 +219,102 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
     }
   }
 
-  // 3. Purge Cloudflare Edge CDN Cache
-  try {
-    if (options?.purgeAll) {
-      await purgeCloudflareCache();
-    } else if (paths.length > 0) {
-      await purgeCloudflareCache(paths);
+  for (const p of Array.from(new Set(entityPaths))) {
+    try {
+      revalidatePath(p);
+    } catch {
+      // Silent catch
     }
-  } catch (error) {
-    console.error("[Cloudflare] Edge cache purge failed:", error);
+  }
+
+  // Full manual admin purge: run everything synchronously (including "public-data" & full zone purge)
+  if (options?.purgeAll) {
+    invalidateMapPinsMemoryCache();
+    if (redis) {
+      redis
+        .del(...redisKeysToDelete)
+        .catch((err) => console.warn("[Redis] Extension cache invalidation failed:", err));
+    }
+    const allRoutePaths = Array.from(
+      new Set([...PROPERTY_PUBLIC_PATHS, ...entityPaths].map((p) => p.split("?")[0]))
+    );
+    for (const p of allRoutePaths) {
+      try {
+        revalidatePath(p);
+      } catch {
+        // Silent catch
+      }
+    }
+    for (const tag of [...PROPERTY_HUB_CACHE_TAGS, "public-data"]) {
+      try {
+        revalidateTag(tag, "max");
+      } catch {
+        // Silent catch
+      }
+    }
+    try {
+      await purgeCloudflareCache();
+    } catch (error) {
+      console.error("[Cloudflare] Full edge cache purge failed:", error);
+    }
+    return;
+  }
+
+  // Purge mutated entity URLs on Cloudflare immediately so the editor sees fresh pages right away
+  if (entityPaths.length > 0) {
+    purgeCloudflareCache(entityPaths).catch((error) =>
+      console.error("[Cloudflare] Entity cache purge failed:", error)
+    );
+  }
+
+  // Tier 2 (Debounced 3m via Inngest): Coalesce hub paths, hub tags, map-pins, Redis & Cloudflare
+  let queuedToInngest = false;
+  if (process.env.INNGEST_EVENT_KEY || process.env.NODE_ENV === "production") {
+    try {
+      await inngest.send({
+        name: "cache.purge.requested",
+        data: {
+          paths: [...PROPERTY_PUBLIC_PATHS],
+          tags: [...PROPERTY_HUB_CACHE_TAGS],
+          redisKeys: redisKeysToDelete,
+          reason: slug ? `property_crud:${slug}` : "property_crud_batch",
+        },
+      });
+      queuedToInngest = true;
+    } catch (err) {
+      console.warn("[Inngest] Debounced hub cache purge enqueue failed, falling back to sync:", err);
+    }
+  }
+
+  // Graceful fallback (local dev or Inngest unavailable): run hub purge synchronously without "public-data"
+  if (!queuedToInngest) {
+    invalidateMapPinsMemoryCache();
+    if (redis) {
+      redis
+        .del(...redisKeysToDelete)
+        .catch((err) => console.warn("[Redis] Extension cache invalidation failed:", err));
+    }
+    const hubRoutePaths = Array.from(
+      new Set(PROPERTY_PUBLIC_PATHS.map((p) => p.split("?")[0]))
+    );
+    for (const p of hubRoutePaths) {
+      try {
+        revalidatePath(p);
+      } catch {
+        // Silent catch
+      }
+    }
+    for (const tag of PROPERTY_HUB_CACHE_TAGS) {
+      try {
+        revalidateTag(tag, "max");
+      } catch {
+        // Silent catch
+      }
+    }
+    try {
+      await purgeCloudflareCache([...PROPERTY_PUBLIC_PATHS]);
+    } catch (error) {
+      console.error("[Cloudflare] Fallback hub cache purge failed:", error);
+    }
   }
 }

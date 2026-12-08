@@ -5,7 +5,7 @@ import { MdOutlinePets, MdWork } from "react-icons/md";
 import { RiArmchairFill } from "react-icons/ri";
 import { GiEarthAmerica } from "react-icons/gi";
 import { FaFire } from "react-icons/fa6";
-import { CalendarClock } from "lucide-react";
+import { CalendarClock, Sparkles } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
@@ -27,10 +27,13 @@ interface QuickFeatureFiltersProps {
   setCompanyRegistered: (v: boolean) => void;
   isHotDeal: boolean;
   setIsHotDeal: (v: boolean) => void;
+  newListing?: boolean;
+  setNewListing?: (v: boolean) => void;
   allowAirbnb: boolean;
   setAllowAirbnb: (v: boolean) => void;
   shortTerm?: boolean;
   setShortTerm?: (v: boolean) => void;
+  lockedQuickFilters?: string[];
   cbd?: boolean;
   setCbd?: (v: boolean) => void;
   availableQuickFilters: Record<string, number>;
@@ -50,10 +53,13 @@ export function QuickFeatureFilters({
   setCompanyRegistered,
   isHotDeal,
   setIsHotDeal,
+  newListing,
+  setNewListing,
   allowAirbnb,
   setAllowAirbnb,
   shortTerm,
   setShortTerm,
+  lockedQuickFilters = [],
   cbd,
   setCbd,
   availableQuickFilters,
@@ -67,6 +73,7 @@ export function QuickFeatureFilters({
     { key: "isForeigner", state: isForeigner, setState: setIsForeigner, icon: GiEarthAmerica, label: "foreigner", color: "purple" },
     { key: "companyRegistered", state: companyRegistered, setState: setCompanyRegistered, icon: MdWork, label: "company_registered", color: "indigo" },
     { key: "isHotDeal", state: isHotDeal, setState: setIsHotDeal, icon: FaFire, label: "hot_deal", color: "rose" },
+    ...(setNewListing ? [{ key: "newListing", state: !!newListing, setState: setNewListing, icon: Sparkles, label: "new_listing", color: "emerald" }] : []),
     { key: "allowAirbnb", state: allowAirbnb, setState: setAllowAirbnb, icon: FaAirbnb, label: "allow_airbnb", color: "pink" },
     ...(setShortTerm ? [{ key: "shortTerm", state: !!shortTerm, setState: setShortTerm, icon: CalendarClock, label: "short_term", color: "teal" }] : []),
   ];
@@ -159,6 +166,7 @@ export function QuickFeatureFilters({
       <TooltipProvider delayDuration={100}>
         {features.map((f) => {
           const count = availableQuickFilters?.[f.key] || 0;
+          const isLocked = lockedQuickFilters.includes(f.key);
           const isDisabled = !f.state && count === 0;
           const colors = colorMap[f.color] || colorMap.blue;
  
@@ -166,10 +174,16 @@ export function QuickFeatureFilters({
             <Tooltip key={f.label}>
               <TooltipTrigger asChild>
                 <button
+                  type="button"
                   disabled={isDisabled}
-                  onClick={() => f.setState(!f.state)}
+                  aria-disabled={isLocked || isDisabled}
+                  onClick={() => {
+                    if (isLocked || isDisabled) return;
+                    f.setState(!f.state);
+                  }}
                   className={cn(
                     "flex items-center justify-center w-10 h-10 rounded-xl border-2 transition-all duration-200 font-medium text-sm relative",
+                    isLocked && "cursor-default opacity-95",
                     f.state
                       ? `${colors.activeBg} ${colors.activeBorder} text-white shadow-md ${colors.activeShadow}`
                       : isDisabled

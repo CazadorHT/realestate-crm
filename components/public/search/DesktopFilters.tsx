@@ -1,5 +1,6 @@
 "use client";
 import { useState, useMemo, useRef, useEffect } from "react";
+import Link from "next/link";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { MagicAiSearch } from "./MagicAiSearch";
@@ -27,6 +28,7 @@ import {
   Maximize,
   BedDouble,
   CalendarClock,
+  ArrowUpRight,
 } from "lucide-react";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import {
@@ -110,6 +112,8 @@ interface DesktopFiltersProps {
   setUnitLayout?: (v: string) => void;
   maxContract?: string;
   setMaxContract?: (v: string) => void;
+  isShortTermPage?: boolean;
+  lockedQuickFilters?: string[];
   maxTransitDist?: string;
   setMaxTransitDist?: (v: string) => void;
   minFloor?: string;
@@ -126,6 +130,8 @@ interface DesktopFiltersProps {
   setCompanyRegistered: (v: boolean) => void;
   isHotDeal: boolean;
   setIsHotDeal: (v: boolean) => void;
+  newListing?: boolean;
+  setNewListing?: (v: boolean) => void;
   allowAirbnb: boolean;
   setAllowAirbnb: (v: boolean) => void;
   cbd?: boolean;
@@ -258,6 +264,8 @@ export function DesktopFilters({
   setUnitLayout,
   maxContract = "ALL",
   setMaxContract,
+  isShortTermPage = false,
+  lockedQuickFilters = [],
   maxTransitDist = "ALL",
   setMaxTransitDist,
   minFloor = "ALL",
@@ -274,6 +282,8 @@ export function DesktopFilters({
   setCompanyRegistered,
   isHotDeal,
   setIsHotDeal,
+  newListing = false,
+  setNewListing,
   allowAirbnb,
   setAllowAirbnb,
   cbd,
@@ -647,6 +657,7 @@ export function DesktopFilters({
       isForeigner ||
       companyRegistered ||
       isHotDeal ||
+      newListing ||
       allowAirbnb ||
       !!cbd
     );
@@ -671,6 +682,7 @@ export function DesktopFilters({
     isForeigner,
     companyRegistered,
     isHotDeal,
+    newListing,
     allowAirbnb,
     cbd,
   ]);
@@ -695,6 +707,7 @@ export function DesktopFilters({
     if (isForeigner) count += 1;
     if (companyRegistered) count += 1;
     if (isHotDeal) count += 1;
+    if (newListing) count += 1;
     if (allowAirbnb) count += 1;
     if (keyword && keyword.trim() !== "") count += 1;
     return count;
@@ -720,6 +733,7 @@ export function DesktopFilters({
     isForeigner,
     companyRegistered,
     isHotDeal,
+    newListing,
     allowAirbnb,
     keyword,
   ]);
@@ -1365,6 +1379,43 @@ export function DesktopFilters({
         {setMaxContract && listingType !== "SALE" && (() => {
           const langKey = language === "cn" || language === "zh" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th";
           const isContractActive = Boolean(maxContract && maxContract !== "ALL");
+          const localePrefix =
+            language === "en"
+              ? "/en"
+              : language === "cn" || language === "zh"
+                ? "/zh"
+                : language === "ru"
+                  ? "/ru"
+                  : "";
+          const contractOptionsToShow = isShortTermPage
+            ? MAX_CONTRACT_OPTIONS.filter((opt) => opt === "1" || opt === "3" || opt === "6")
+            : MAX_CONTRACT_OPTIONS;
+          const allShortTermLabel =
+            langKey === "en"
+              ? "All Short-Term (1–6 mo)"
+              : langKey === "cn"
+                ? "全部短租 (1–6个月)"
+                : langKey === "ru"
+                  ? "Вся краткосрочная (1–6 мес)"
+                  : "ทุกสัญญาระยะสั้น (1–6 ด.)";
+          const longTermRedirectLabel =
+            langKey === "en"
+              ? "1+ Year (Main Search)"
+              : langKey === "cn"
+                ? "1年以上（返回主搜索）"
+                : langKey === "ru"
+                  ? "От 1 года (Главный поиск)"
+                  : "1 ปีขึ้นไป · กลับหน้าค้นหาหลัก";
+          const longTermCount = availableContractTerms["12"] || 0;
+          const isAllShortTermSelected = isShortTermPage && (maxContract === "6" || maxContract === "ALL");
+          const triggerShortTermLabel =
+            langKey === "en"
+              ? "All Short-Term"
+              : langKey === "cn"
+                ? "全部短租"
+                : langKey === "ru"
+                  ? "Вся краткосрочная"
+                  : "ทุกสัญญาระยะสั้น";
           return (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -1379,47 +1430,77 @@ export function DesktopFilters({
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
                     <CalendarClock className={cn("w-3.5 h-3.5 shrink-0", isContractActive ? "text-teal-600" : "text-blue-600")} />
-                    <span className="truncate max-w-[115px]">
-                      {isContractActive
-                        ? maxContractLabel(maxContract, langKey)
-                        : t("search.contract_term")}
+                    <span className={cn("truncate", isShortTermPage ? "max-w-[140px]" : "max-w-[115px]")}>
+                      {isAllShortTermSelected
+                        ? triggerShortTermLabel
+                        : isContractActive
+                          ? maxContractLabel(maxContract, langKey)
+                          : t("search.contract_term")}
                     </span>
                   </span>
                   <ChevronDown className={cn("w-3.5 h-3.5 shrink-0 opacity-60", isContractActive ? "text-teal-600" : "text-slate-400")} />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-52 p-1.5 rounded-xl">
+              <DropdownMenuContent align="start" className="w-56 p-1.5 rounded-xl">
                 <DropdownMenuLabel className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-2 py-1">
                   {t("search.contract_term")}
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => setMaxContract("ALL")}
-                  className={cn(
-                    "flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium cursor-pointer",
-                    maxContract === "ALL" && "bg-teal-50 text-teal-700 font-semibold",
-                  )}
-                >
-                  <span>{t("search.all_contracts")}</span>
-                  {(availableContractTerms.ALL || 0) > 0 && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                      {availableContractTerms.ALL}
-                    </span>
-                  )}
-                </DropdownMenuItem>
-                {MAX_CONTRACT_OPTIONS.map((opt) => {
+                {isShortTermPage ? (
+                  <DropdownMenuItem
+                    onClick={() => setMaxContract("6")}
+                    className={cn(
+                      "flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium cursor-pointer",
+                      isAllShortTermSelected && "bg-teal-600 text-white focus:bg-teal-600 focus:text-white font-semibold",
+                    )}
+                  >
+                    <span>{allShortTermLabel}</span>
+                    {(availableContractTerms["6"] || 0) > 0 && (
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                          isAllShortTermSelected
+                            ? "bg-white/20 text-white"
+                            : "bg-teal-50 text-teal-700",
+                        )}
+                      >
+                        {availableContractTerms["6"]}
+                      </span>
+                    )}
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem
+                    onClick={() => setMaxContract("ALL")}
+                    className={cn(
+                      "flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium cursor-pointer",
+                      maxContract === "ALL" && "bg-teal-50 text-teal-700 font-semibold",
+                    )}
+                  >
+                    <span>{t("search.all_contracts")}</span>
+                    {(availableContractTerms.ALL || 0) > 0 && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                        {availableContractTerms.ALL}
+                      </span>
+                    )}
+                  </DropdownMenuItem>
+                )}
+                {contractOptionsToShow.map((opt) => {
                   const count = availableContractTerms[opt] || 0;
-                  const isSelected = maxContract === opt;
-                  const isDisabled = !isSelected && count === 0;
+                  const isSelected = isShortTermPage
+                    ? opt !== "6" && maxContract === opt
+                    : maxContract === opt;
+                  if (!isSelected && count === 0) return null;
                   return (
                     <DropdownMenuItem
                       key={opt}
-                      disabled={isDisabled}
-                      onClick={() => setMaxContract(isSelected ? "ALL" : opt)}
+                      onClick={() =>
+                        setMaxContract(
+                          isSelected ? (isShortTermPage ? "6" : "ALL") : opt,
+                        )
+                      }
                       className={cn(
                         "flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium cursor-pointer",
                         isSelected && "bg-teal-600 text-white focus:bg-teal-600 focus:text-white font-semibold",
-                        isDisabled && "opacity-45 cursor-not-allowed",
                       )}
                     >
                       <span>{maxContractLabel(opt, langKey)}</span>
@@ -1438,6 +1519,27 @@ export function DesktopFilters({
                     </DropdownMenuItem>
                   );
                 })}
+                {isShortTermPage && (
+                  <>
+                    <DropdownMenuSeparator className="my-1" />
+                    <DropdownMenuItem asChild className="p-0">
+                      <Link
+                        href={`${localePrefix}/properties?listing_type=RENT&max_contract=12`}
+                        className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-blue-600 hover:text-blue-700 hover:bg-blue-50 cursor-pointer w-full"
+                      >
+                        <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                          <span className="truncate">{longTermRedirectLabel}</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                        </span>
+                        {longTermCount > 0 && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-600 shrink-0">
+                            {longTermCount}
+                          </span>
+                        )}
+                      </Link>
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           );
@@ -1456,6 +1558,8 @@ export function DesktopFilters({
           setCompanyRegistered={setCompanyRegistered}
           isHotDeal={isHotDeal}
           setIsHotDeal={setIsHotDeal}
+          newListing={newListing}
+          setNewListing={setNewListing}
           allowAirbnb={allowAirbnb}
           setAllowAirbnb={setAllowAirbnb}
           shortTerm={maxContract === "1" || maxContract === "3" || maxContract === "6"}
@@ -1464,6 +1568,7 @@ export function DesktopFilters({
               ? (next) => setMaxContract(next ? "6" : "ALL")
               : undefined
           }
+          lockedQuickFilters={lockedQuickFilters}
           cbd={cbd}
           setCbd={setCbd}
           availableQuickFilters={availableQuickFilters}
@@ -1594,58 +1699,69 @@ export function DesktopFilters({
                           );
                         })
                       )}
-                      {transitStation && (
-                        <Badge
-                          label={(() => {
+                      {transitStation &&
+                        transitStation
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                          .map((stationVal) => {
                             const found = (allStations || availableStations).find(
-                              (s) => s.name === transitStation,
+                              (s) => s.name === stationVal,
                             );
-                            if (!found) return transitStation.split("|")[0].replace("_", " ");
-                            const localized = getLocaleValue(
-                              {
-                                name: found.name.split("|")[0],
-                                name_en: found.name_en,
-                                name_cn: found.name_cn,
-                                name_ru: found.name_ru,
-                              },
-                              "name",
-                              language,
-                            ).replace("_", " ");
-                            return found.type ? formatStationLabel(found.type, localized, language) : localized;
-                          })()}
-                          onClear={() => setTransitStation("")}
-                          variant={(() => {
-                            const found = (allStations || availableStations).find(
-                              (s) => s.name === transitStation,
+                            const label = (() => {
+                              if (!found) return stationVal.split("|")[0].replace(/_/g, " ");
+                              const localized = getLocaleValue(
+                                {
+                                  name: found.name.split("|")[0],
+                                  name_en: found.name_en,
+                                  name_cn: found.name_cn,
+                                  name_ru: found.name_ru,
+                                },
+                                "name",
+                                language,
+                              ).replace(/_/g, " ");
+                              return found.type ? formatStationLabel(found.type, localized, language) : localized;
+                            })();
+                            const variant = (() => {
+                              if (!found) return "blue" as const;
+                              const t = found.type.toUpperCase();
+                              if (t === "BTS") return "emerald" as const;
+                              if (t === "GOLD") return "slate" as const;
+                              if (t === "MRT_PURPLE") return "purple" as const;
+                              if (t === "MRT_YELLOW") return "slate" as const;
+                              if (t === "MRT_PINK" || t === "ARL") return "rose" as const;
+                              if (t === "SRT" || t === "SRT_RED") return "red" as const;
+                              if (t === "BRT") return "teal" as const;
+                              return "blue" as const;
+                            })();
+                            const icon = (() => {
+                              if (!found) return <TrainIcon className="w-3 h-3 text-blue-500" />;
+                              const logoPath = LOGO_PATHS[found.type.toUpperCase()];
+                              return logoPath ? (
+                                <div className="w-4.5 h-4.5 shrink-0 flex items-center justify-center bg-white rounded-md p-0.5 border border-slate-200/50 mr-0.5">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={logoPath} alt="Logo" className="w-full h-full object-contain" />
+                                </div>
+                              ) : (
+                                <TrainIcon className="w-3 h-3 text-blue-500" />
+                              );
+                            })();
+                            return (
+                              <Badge
+                                key={stationVal}
+                                label={label}
+                                onClear={() => {
+                                  const remaining = transitStation
+                                    .split(",")
+                                    .map((s) => s.trim())
+                                    .filter((s) => s && s !== stationVal);
+                                  setTransitStation(remaining.join(","));
+                                }}
+                                variant={variant}
+                                icon={icon}
+                              />
                             );
-                            if (!found) return "blue";
-                            const t = found.type.toUpperCase();
-                            if (t === "BTS") return "emerald";
-                            if (t === "GOLD") return "slate";
-                            if (t === "MRT_PURPLE") return "purple";
-                            if (t === "MRT_YELLOW") return "slate";
-                            if (t === "MRT_PINK" || t === "ARL") return "rose";
-                            if (t === "SRT" || t === "SRT_RED") return "red";
-                            if (t === "BRT") return "teal";
-                            return "blue";
-                          })()}
-                          icon={(() => {
-                            const found = (allStations || availableStations).find(
-                              (s) => s.name === transitStation,
-                            );
-                            if (!found) return <TrainIcon className="w-3 h-3 text-blue-500" />;
-                            const logoPath = LOGO_PATHS[found.type.toUpperCase()];
-                            return logoPath ? (
-                              <div className="w-4.5 h-4.5 shrink-0 flex items-center justify-center bg-white rounded-md p-0.5 border border-slate-200/50 mr-0.5">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={logoPath} alt="Logo" className="w-full h-full object-contain" />
-                              </div>
-                            ) : (
-                              <TrainIcon className="w-3 h-3 text-blue-500" />
-                            );
-                          })()}
-                        />
-                      )}
+                          })}
                       {bedrooms !== "ALL" && (
                         <Badge
                           label={`${bedrooms} ${t("search.bedrooms")}`}
@@ -1764,6 +1880,14 @@ export function DesktopFilters({
                           onClear={() => setIsHotDeal(false)}
                           variant="rose"
                           icon={<FireIcon className="w-3 h-3" />}
+                        />
+                      )}
+                      {newListing && setNewListing && (
+                        <Badge
+                          label={t("search.new_listing")}
+                          onClear={() => setNewListing(false)}
+                          variant="emerald"
+                          icon={<Sparkles className="w-3 h-3" />}
                         />
                       )}
                       {allowAirbnb && (

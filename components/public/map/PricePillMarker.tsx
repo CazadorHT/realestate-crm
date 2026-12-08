@@ -49,11 +49,11 @@ export const PricePillMarker = memo(function PricePillMarker({
 
       if (nameTh || nameEn || nameCn || nameRu) {
         if (isThai) {
-          // Thai user: Thai primary, English subtitle (if distinct)
-          const primary = nameTh || nameEn;
+          // Thai user: English project name primary, Thai project name subtitle (if distinct)
+          const primary = nameEn || nameTh;
           const secondary =
-            nameEn && nameEn.trim().toLowerCase() !== primary?.trim().toLowerCase()
-              ? nameEn
+            nameTh && nameTh.trim().toLowerCase() !== primary?.trim().toLowerCase()
+              ? nameTh
               : null;
 
           return {
@@ -154,6 +154,15 @@ export const PricePillMarker = memo(function PricePillMarker({
         : language === "ru"
           ? "Спецпредложение"
           : "ลดราคาพิเศษ";
+
+  const newTooltip =
+    language === "en"
+      ? "New Listing"
+      : language === "cn"
+        ? "最新房源"
+        : language === "ru"
+          ? "Новое объявление"
+          : "ทรัพย์ลงใหม่";
 
   // Dynamic Theme Styling by Listing Type
   const isRent = listingType === "RENT";
@@ -257,6 +266,14 @@ export const PricePillMarker = memo(function PricePillMarker({
 
       {/* 🏷️ Solid 32px Price Pill (Airbnb style: constant height, zero layout shift) */}
       <span className="relative flex flex-col items-center">
+        {group.hasNewListing && (
+          <span
+            title={newTooltip}
+            className="pointer-events-none absolute -top-2 -right-1.5 z-10 inline-flex items-center justify-center bg-emerald-500 text-white text-[8.5px] font-extrabold leading-none tracking-wide uppercase px-1.5 py-[2.5px] rounded-full ring-2 ring-white shadow-sm"
+          >
+            NEW
+          </span>
+        )}
         <span
           className={cn(
             "inline-flex items-center gap-1.5 h-[32px] px-2.5 py-1 rounded-full border font-bold transition-all duration-150 ease-out transform-gpu will-change-transform",

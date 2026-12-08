@@ -96,6 +96,8 @@ export const tempMediaScheduleDeleteEvent = eventType("storage.temp_media.schedu
 export const cachePurgeRequestedEvent = eventType("cache.purge.requested", {
   schema: staticSchema<{
     paths: string[];
+    tags?: string[];
+    redisKeys?: string[];
     reason?: string;
   }>(),
 });
@@ -154,6 +156,13 @@ export const tiktokPostRequestedEvent = eventType("social.tiktok.post_requested"
   }>(),
 });
 
+export const backupR2RequestedEvent = eventType("backup.r2.requested", {
+  schema: staticSchema<{
+    requestedBy?: string;
+    reason?: string;
+  }>(),
+});
+
 // 🔥 Create Inngest Client
 export const inngest = new Inngest({ 
   id: "real-estate-crm",
@@ -173,5 +182,6 @@ export const inngest = new Inngest({
     "property.price_dropped": propertyPriceDroppedEvent,
     "social.meta.post_requested": metaPostRequestedEvent,
     "social.tiktok.post_requested": tiktokPostRequestedEvent,
+    "backup.r2.requested": backupR2RequestedEvent,
   }
 });

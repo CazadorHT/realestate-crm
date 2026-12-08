@@ -609,7 +609,23 @@ export function PriceSection({
                     <FormField
                       control={form.control}
                       name="min_contract_months"
-                      render={({ field }) => (
+                      render={({ field }) => {
+                        const applyMinContract = (months: number | undefined) => {
+                          field.onChange(months);
+                          if (typeof months === "number" && months > 0) {
+                            const propType = String(form.getValues("property_type") || "").toUpperCase();
+                            const isOfficeType =
+                              propType === "OFFICE_BUILDING" ||
+                              propType === "HOME_OFFICE" ||
+                              propType === "COMMERCIAL_BUILDING";
+                            const maxFlexibleMonths = isOfficeType ? 12 : 6;
+                            form.setValue("has_flexible_lease", months <= maxFlexibleMonths, {
+                              shouldDirty: true,
+                            });
+                          }
+                        };
+
+                        return (
                         <FormItem>
                           <FormLabel className="flex items-center justify-between text-sm text-slate-500 font-normal ">
                             <span>{isEn ? "Minimum Contract" : "สัญญาขั้นต่ำ"}</span>
@@ -618,11 +634,11 @@ export function PriceSection({
                             </span>
                           </FormLabel>
                           <div className="flex flex-wrap gap-2">
-                            {[1, 3, 6, 12].map((m) => (
+                            {[1, 3, 6, 12, 24, 36].map((m) => (
                               <button
                                 key={m}
                                 type="button"
-                                onClick={() => field.onChange(m)}
+                                onClick={() => applyMinContract(m)}
                                 disabled={isReadOnly}
                                 className={`
                                 flex-1 min-w-[60px] h-11 rounded-lg border text-sm font-medium transition-all gap-2
@@ -642,7 +658,7 @@ export function PriceSection({
                             <div className="relative w-20">
                               <NumberInput
                                 value={field.value ?? undefined}
-                                onChange={field.onChange}
+                                onChange={(val) => applyMinContract(val)}
                                 placeholder="-"
                                 className="h-11 w-full rounded-lg border-slate-200 text-center text-sm font-medium "
                               />
@@ -654,7 +670,8 @@ export function PriceSection({
 
                           <FormMessage />
                         </FormItem>
-                      )}
+                        );
+                      }}
                     />
                   </div>
                 </div>

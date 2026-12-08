@@ -298,6 +298,7 @@ export interface PropertyVectorMapProps {
   onHoverPropertyId?: (id: string | null) => void;
   /** Externally controlled selected property ID (optional, e.g. mobile carousel sync) */
   focusedPropertyId?: string | null;
+  focusRequest?: { propertyId: string | null; nonce: number } | null;
   /** Group ID externally focused (e.g. from left drawer project filter) */
   focusedGroupId?: string | null;
   /** Callback when user clicks "View all units in this project" */
@@ -338,6 +339,7 @@ export function PropertyVectorMap({
   hoveredPropertyId = null,
   onHoverPropertyId,
   focusedPropertyId = null,
+  focusRequest = null,
   focusedGroupId = null,
   onFocusProjectGroup,
   onSelectGroup,
@@ -571,9 +573,58 @@ export function PropertyVectorMap({
       : `${radarProjectsCount} projects`;
   }, [radarProjectsCount, radarUnitsCount, language]);
 
+  const lastHandledFocusNonceRef = useRef<number | null>(null);
+
+  // External explicit "Show on map" button click: flyTo + uncluster + open map card (or clear selection when propertyId is null)
+  useEffect(() => {
+    if (!focusRequest) return;
+    if (lastHandledFocusNonceRef.current === focusRequest.nonce) return;
+
+    if (!focusRequest.propertyId) {
+      lastHandledFocusNonceRef.current = focusRequest.nonce;
+      setSelectedGroupId(null);
+      setSelectedInitialUnitId(null);
+      setInternalHoverGroupId(null);
+      onHoverPropertyId?.(null);
+      onSelectGroup?.(null);
+      return;
+    }
+
+    const targetGroup = groups.find((g) => g.unitIds.has(focusRequest.propertyId!));
+    if (!targetGroup) return;
+
+    lastHandledFocusNonceRef.current = focusRequest.nonce;
+
+    if (hoverTimeoutRef.current) {
+      clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = null;
+    }
+    setInternalHoverGroupId(null);
+    onHoverPropertyId?.(null);
+
+    setSelectedGroupId(targetGroup.groupId);
+    setSelectedInitialUnitId(focusRequest.propertyId);
+    onSelectGroup?.(targetGroup);
+
+    const map = mapRef.current?.getMap();
+    if (map) {
+      map.stop();
+      const targetZoom = Math.max(map.getZoom(), 15);
+      map.flyTo({
+        center: [targetGroup.longitude, targetGroup.latitude],
+        zoom: targetZoom,
+        duration: 600,
+      });
+      const pt = map.project([targetGroup.longitude, targetGroup.latitude]);
+      setPinScreenPos({ x: pt.x, y: pt.y });
+    }
+  }, [focusRequest, groups, onHoverPropertyId, onSelectGroup]);
+
   // External focused property (e.g. swiping bottom mobile strip in /map)
   useEffect(() => {
     if (!focusedPropertyId) return;
+    // Skip if already handled by explicit focusRequest flyTo
+    if (focusRequest?.propertyId === focusedPropertyId) return;
     const targetGroup = groups.find((g) => g.unitIds.has(focusedPropertyId));
     if (!targetGroup) return;
 
@@ -586,7 +637,7 @@ export function PropertyVectorMap({
         duration: 450,
       });
     }
-  }, [focusedPropertyId, groups]);
+  }, [focusedPropertyId, focusRequest, groups]);
 
   const syncViewportMetrics = useCallback(() => {
     const map = mapRef.current?.getMap();
@@ -780,6 +831,89 @@ export function PropertyVectorMap({
     filteredPins,
     fitToPins,
     syncViewportMetrics,
+  ]);
+
+  // Auto-zoom/fit map when user toggles quick filters or any non-location filter (e.g. Pet Friendly, Short-Term, Hot Deal)
+  // Respects `searchAsMove` so locked viewport searches are never hijacked.
+  const filteredPinsSignature = useMemo(() => {
+    if (filteredPins.length === 0) return "0";
+    const head = filteredPins
+      .slice(0, 4)
+      .map((p) => p.id)
+      .join(",");
+    const tail = filteredPins[filteredPins.length - 1]?.id || "";
+    return `${filteredPins.length}:${head}:${tail}`;
+  }, [filteredPins]);
+
+  const prevFilteredSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isMapLoaded || isLoading) return;
+    if (prevFilteredSigRef.current === null) {
+      prevFilteredSigRef.current = filteredPinsSignature;
+      return;
+    }
+    if (prevFilteredSigRef.current === filteredPinsSignature) return;
+    prevFilteredSigRef.current = filteredPinsSignature;
+
+    if (searchAsMove || filteredPins.length === 0) return;
+
+    // Check if any matching pin is already visible inside the current map viewport
+    const map = mapRef.current?.getMap();
+    const curBounds = map?.getBounds();
+    const hasVisiblePin = curBounds
+      ? filteredPins.some(
+          (p) =>
+            p.longitude >= curBounds.getWest() &&
+            p.longitude <= curBounds.getEast() &&
+            p.latitude >= curBounds.getSouth() &&
+            p.latitude <= curBounds.getNorth()
+        )
+      : false;
+
+    // Compute geographic span of matching pins
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    for (const p of filteredPins) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLng) minLng = p.longitude;
+      if (p.longitude > maxLng) maxLng = p.longitude;
+    }
+    const isNationwideSpan = maxLat - minLat > 1.2 || maxLng - minLng > 1.2;
+
+    // If user cleared a filter back to nationwide pins and pins are already visible, stay put (don't zoom out to whole country!)
+    if (isNationwideSpan && hasVisiblePin) return;
+
+    // If pins span distant regions (e.g. Bangkok + Phuket) with no explicit location filter,
+    // focus on the Greater Bangkok cluster if present instead of zooming out to all of Thailand.
+    if (isNationwideSpan && !locationFilterSignature) {
+      const bkkPins = filteredPins.filter(
+        (p) =>
+          p.latitude >= 13.45 &&
+          p.latitude <= 14.15 &&
+          p.longitude >= 100.3 &&
+          p.longitude <= 100.9
+      );
+      if (bkkPins.length > 0) {
+        fitToPins(bkkPins, true);
+        return;
+      }
+    }
+
+    // Auto-fit when map would otherwise be empty (0 visible pins) OR when narrowed to a localized set
+    if (!hasVisiblePin || !isNationwideSpan) {
+      fitToPins(filteredPins, true);
+    }
+  }, [
+    filteredPinsSignature,
+    isMapLoaded,
+    isLoading,
+    searchAsMove,
+    locationFilterSignature,
+    filteredPins,
+    fitToPins,
   ]);
 
   const handleGroupClick = useCallback(
@@ -1325,6 +1459,52 @@ export function PropertyVectorMap({
               </Marker>
             );
           })}
+
+          {/* Hover-Escape Pin: if hovered sidebar card is tucked inside a cluster, surface its pin temporarily */}
+          {(() => {
+            if (!externalHoveredGroupId) return null;
+            const alreadyVisible = visibleItems.some(
+              (item) =>
+                item.type === "group" && item.group.groupId === externalHoveredGroupId
+            );
+            if (alreadyVisible) return null;
+            const escapedGroup = groups.find(
+              (g) => g.groupId === externalHoveredGroupId
+            );
+            if (!escapedGroup) return null;
+            if (bounds) {
+              const [west, south, east, north] = bounds;
+              if (
+                escapedGroup.longitude < west ||
+                escapedGroup.longitude > east ||
+                escapedGroup.latitude < south ||
+                escapedGroup.latitude > north
+              ) {
+                return null;
+              }
+            }
+            return (
+              <Marker
+                key={`hover-escape-${escapedGroup.groupId}`}
+                longitude={escapedGroup.longitude}
+                latitude={escapedGroup.latitude}
+                anchor="bottom"
+                style={{ zIndex: 42 }}
+              >
+                <PricePillMarker
+                  group={escapedGroup}
+                  isSelected={selectedGroup?.groupId === escapedGroup.groupId}
+                  isHovered={true}
+                  isDimmed={false}
+                  isCompared={false}
+                  language={language}
+                  onClick={handleGroupClick}
+                  onMouseEnter={handleMarkerMouseEnter}
+                  onMouseLeave={handleMarkerMouseLeave}
+                />
+              </Marker>
+            );
+          })()}
         </Map>
 
         {/* Layer 3 Desktop (>= 640px): Collision-Aware 4-Way Floating Popup (Top / Bottom / Left / Right + Clamped) */}

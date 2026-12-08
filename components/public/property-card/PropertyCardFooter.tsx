@@ -502,16 +502,35 @@ export function PropertyCardFooter({
           
 
         {/* Timestamp Display (Right) */}
-        <div className="text-[10px] md:text-[11px]  text-stone-400 italic flex ml-auto">
+        <div className="text-[10px] md:text-[11px] text-stone-400 italic flex items-center ml-auto">
           {property.bumped_at || property.created_at ? (
-            <>
-              <Clock className="h-3 w-3 mr-1" />
-              <span className="text-slate-400 font-normal ">
-                {mounted
-                  ? getRelativeDateString(property.bumped_at || property.created_at, language)
-                  : ""}
-              </span>
-            </>
+            (() => {
+              const bumpedMs = property.bumped_at ? new Date(property.bumped_at).getTime() : 0;
+              const createdMs = property.created_at ? new Date(property.created_at).getTime() : 0;
+              const isBumped =
+                bumpedMs > 0 &&
+                createdMs > 0 &&
+                bumpedMs - createdMs > 60 * 60 * 1000;
+              const dateStr = property.bumped_at || property.created_at;
+              const updatedPrefix =
+                language === "th"
+                  ? "อัปเดต "
+                  : language === "cn"
+                    ? "更新 "
+                    : language === "ru"
+                      ? "Обн. "
+                      : "Updated ";
+              return (
+                <>
+                  <Clock className="h-3 w-3 mr-1 shrink-0" />
+                  <span className="text-slate-400 font-normal">
+                    {mounted
+                      ? `${isBumped ? updatedPrefix : ""}${getRelativeDateString(dateStr, language)}`
+                      : ""}
+                  </span>
+                </>
+              );
+            })()
           ) : null}
         </div>
       </div>

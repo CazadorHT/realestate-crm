@@ -20,24 +20,31 @@ export const handleStorageCleanup = inngest.createFunction(
 
     const supabase = createAdminClient();
 
-    // 📦 Perform deletion in chunks to avoid timeout or payload limits if necessary
-    // Supabase storage .remove() handles multiple paths at once.
+    // Expand .webp paths to also remove paired -thumb.webp files across both R2 and Supabase
+    const expandedPaths = paths.flatMap((p: string) =>
+      p.endsWith(".webp") && !p.endsWith("-thumb.webp")
+        ? [p, p.replace(/\.webp$/i, "-thumb.webp")]
+        : [p]
+    );
+
     const result = await step.run("delete-storage-files", async () => {
-      const { data, error } = await supabase.storage
-        .from(bucket)
-        .remove(paths);
-      
-      if (error) {
-        logger.error(`Failed to cleanup storage in bucket ${bucket}`, error, { paths });
-        throw error;
+      const { deletePropertyImagesFromR2 } = await import("../../r2-worker");
+      const [r2Deleted, supabaseRes] = await Promise.all([
+        deletePropertyImagesFromR2(expandedPaths, bucket),
+        supabase.storage.from(bucket).remove(expandedPaths),
+      ]);
+
+      if (supabaseRes.error) {
+        logger.warn(`Supabase storage cleanup warning in bucket ${bucket}`, {
+          error: supabaseRes.error.message,
+          count: expandedPaths.length,
+        });
       }
-      return data;
+      return { supabaseDeleted: supabaseRes.data?.length ?? 0, r2Deleted };
     });
 
-    logger.info(`Successfully cleaned up ${paths.length} files from bucket: ${bucket}`, { 
-        count: result?.length 
-    });
+    logger.info(`Successfully cleaned up ${expandedPaths.length} files from bucket: ${bucket}`, result);
 
-    return { status: "completed", deletedCount: result?.length, bucket };
+    return { status: "completed", ...result, bucket };
   }
 );

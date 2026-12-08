@@ -2,9 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Heart, PawPrint, ChevronLeft, ChevronRight, CheckSquare, Square, MoreVertical, Share2, Copy, Check } from "lucide-react";
+import { Heart, PawPrint, ChevronLeft, ChevronRight, CheckSquare, Square, MoreVertical, Share2, Copy, Check, Sparkles } from "lucide-react";
 import { IoShieldCheckmark } from "react-icons/io5";
-import { getTypeLabel, getListingBadge, isCbdProperty, getSocialProofStats } from "@/lib/property-utils";
+import { getTypeLabel, getListingBadge, isCbdProperty, getSocialProofStats, isNewListing } from "@/lib/property-utils";
 import type { PropertyCardProps } from "../PropertyCard";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { MdOutlinePets } from "react-icons/md";
@@ -56,7 +56,12 @@ export function PropertyCardImage({
   const [loadedImages, setLoadedImages] = useState<Record<number, boolean>>({});
   const [failedThumbnails, setFailedThumbnails] = useState<Record<number, boolean>>({});
   const [visibleCount, setVisibleCount] = useState(INITIAL_BATCH_SIZE);
+  const [isNew, setIsNew] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setIsNew(isNewListing(property.created_at));
+  }, [property.created_at]);
   
   // Quick Share States
   const [showShareMenu, setShowShareMenu] = useState(false);
@@ -592,6 +597,14 @@ export function PropertyCardImage({
 
       {/* Badge Overlay Container */}
       <div className="absolute top-3 left-3 flex flex-col items-start gap-2 z-20">
+        {/* New Listing Badge (< 48h from created_at) */}
+        {isNew && (
+          <div className="flex items-center gap-1 bg-emerald-500 text-white px-2.5 py-1 rounded-full shadow-md border border-white/25 select-none cursor-default font-extrabold tracking-wide text-[10px] md:text-xs uppercase">
+            <Sparkles className="w-3 h-3 md:w-3.5 md:h-3.5 shrink-0" />
+            <span>NEW</span>
+          </div>
+        )}
+
         {/* Hot Deal Badge */}
         {isHotDeal && (
           <div className="flex items-center gap-1 bg-red-600 text-white px-2.5 py-1 rounded-md shadow-md border border-white/20 select-none cursor-default font-bold text-[10px] md:text-xs">

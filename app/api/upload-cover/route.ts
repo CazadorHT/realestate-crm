@@ -58,39 +58,35 @@ export async function POST(req: Request) {
         background: { r: 255, g: 255, b: 255, alpha: 1 },
       })
       .flatten({ background: { r: 255, g: 255, b: 255 } })
-      .jpeg({ quality: 90 })
+      .jpeg({ quality: 80, mozjpeg: true })
       .toBuffer();
 
-    const adminSupabase = createAdminClient();
-    const { error: coverUploadErr } = await adminSupabase.storage
-      .from("property-images")
-      .upload(tempCoverPath, jpegBuf, {
-        contentType: "image/jpeg",
-        cacheControl: "31536000",
-        upsert: true,
-      });
+    const { uploadTempSocialImage } = await import("@/lib/r2-worker");
+    const uploadRes = await uploadTempSocialImage(tempCoverPath, jpegBuf);
 
-    if (coverUploadErr) {
-      console.error("[/api/upload-cover] Storage upload error:", coverUploadErr);
-      return NextResponse.json({ success: false, message: coverUploadErr.message }, { status: 500 });
+    if (!uploadRes.url) {
+      console.error("[/api/upload-cover] Storage upload error:", uploadRes.error);
+      return NextResponse.json({ success: false, message: uploadRes.error || "Upload failed" }, { status: 500 });
     }
 
-    const cdnUrl = `https://cdn.vccasset.com/storage/v1/object/public/property-images/${tempCoverPath}`;
+    const cdnUrl = uploadRes.url;
 
-    // Schedule automatic cleanup after 15 minutes via Inngest (fire-and-forget)
-    import("@/lib/inngest/client")
-      .then(({ inngest }) =>
-        inngest.send({
-          name: "storage.temp_media.schedule_delete",
-          data: {
-            bucket: "property-images",
-            paths: [tempCoverPath],
-            delayMinutes: 15,
-            reason: "api_upload_cover",
-          },
-        })
-      )
-      .catch((e) => console.warn("[/api/upload-cover] Inngest cleanup schedule skipped:", e?.message));
+    // Schedule Supabase cleanup only when fallback wrote to Supabase (R2 uses 2-day Lifecycle Rule)
+    if (!uploadRes.storedInR2) {
+      import("@/lib/inngest/client")
+        .then(({ inngest }) =>
+          inngest.send({
+            name: "storage.temp_media.schedule_delete",
+            data: {
+              bucket: "property-images",
+              paths: [tempCoverPath],
+              delayMinutes: 15,
+              reason: "api_upload_cover",
+            },
+          })
+        )
+        .catch((e) => console.warn("[/api/upload-cover] Inngest cleanup schedule skipped:", e?.message));
+    }
 
     return NextResponse.json({ success: true, url: cdnUrl });
   } catch (err: any) {

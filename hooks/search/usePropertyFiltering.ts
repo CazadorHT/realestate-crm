@@ -2,7 +2,7 @@ import { useMemo, useCallback } from "react";
 import { PropertyCardProps } from "@/components/public/PropertyCard";
 import { PropertyFacets } from "@/features/properties/types/search";
 import { detectSearchIntent } from "@/lib/search-config";
-import { isCbdProperty } from "@/lib/property-utils";
+import { isCbdProperty, isNewListing } from "@/lib/property-utils";
 import { getParentAreaName, AREA_PARENT_MAP } from "@/lib/utils/area-hierarchy";
 import { normalizeProvinceInput } from "@/lib/utils/provinces";
 import { inferUnitLayoutFromText } from "@/features/properties/labels";
@@ -27,6 +27,7 @@ interface FilteringOptions {
   isForeigner: boolean;
   companyRegistered: boolean;
   isHotDeal: boolean;
+  newListing?: boolean;
   allowAirbnb: boolean;
   minPrice: string;
   maxPrice: string;
@@ -50,7 +51,7 @@ export function usePropertyFiltering(
   const {
     keyword, province, type, listingType, priceType, area,
     nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout = "ALL", maxContract = "ALL", maxTransitDist = "ALL", minFloor = "ALL",
-    isForeigner, companyRegistered, isHotDeal, allowAirbnb,
+    isForeigner, companyRegistered, isHotDeal, newListing = false, allowAirbnb,
     minPrice, maxPrice, minSize, maxSize, sort, transitStation,
     luxuryVilla, cbd,
   } = options;
@@ -268,6 +269,7 @@ export function usePropertyFiltering(
     if (!excludeFilters.includes("isForeigner") && isForeigner && !p.is_foreigner_quota) return false;
     if (!excludeFilters.includes("companyRegistered") && companyRegistered && !p.is_tax_registered) return false;
     if (!excludeFilters.includes("isHotDeal") && isHotDeal && !p.is_hot_deal) return false;
+    if (!excludeFilters.includes("newListing") && newListing && !isNewListing(p.created_at)) return false;
     if (!excludeFilters.includes("allowAirbnb") && allowAirbnb && !p.allow_airbnb) return false;
 
     if (!excludeFilters.includes("luxuryVilla") && luxuryVilla) {
@@ -299,8 +301,14 @@ export function usePropertyFiltering(
         if (targetMonths < 12) {
           // Short-term filter (1, 3, 6 mo): require explicit min_contract_months <= targetMonths
           if (!propMin || propMin <= 0 || propMin > targetMonths) return false;
+        } else if (targetMonths === 24) {
+          // 2+ years: 13–24 months
+          if (!propMin || propMin <= 12 || propMin > 24) return false;
+        } else if (targetMonths >= 36) {
+          // 3+ years (typically office/commercial): > 24 months
+          if (!propMin || propMin <= 24) return false;
         } else {
-          // 12+ months: allow standard rentals (null defaults to 12) or <= targetMonths
+          // 12 months: allow standard rentals (null defaults to 12) or <= 12
           if (propMin && propMin > targetMonths) return false;
         }
       }
@@ -357,34 +365,54 @@ export function usePropertyFiltering(
     }
 
     if (!excludeFilters.includes("transitStation") && transitStation) {
-      const [stationName, stationType] = transitStation.toLowerCase().split("|");
-      const station = stationName.replace(/_/g, " ");
-      const pTransitsList = [
-        ...(Array.isArray(p.nearby_transits) ? p.nearby_transits : []),
-        ...(p.transit_station_name ? [{
-          station_name: p.transit_station_name,
-          station_name_en: p.transit_station_name_en,
-          station_name_cn: p.transit_station_name_cn,
-          station_name_ru: p.transit_station_name_ru,
-          type: p.transit_type || "BTS"
-        }] : [])
-      ];
-      const hasStation = pTransitsList.some(t => {
-        const matchesName = (t.station_name || "").toLowerCase() === station ||
-          (t.station_name_en || "").toLowerCase() === station ||
-          (t.station_name_cn || "").toLowerCase() === station ||
-          (t.station_name_ru || "").toLowerCase() === station;
-        if (!matchesName) return false;
-        if (stationType) {
-          return (t.type || "").toLowerCase() === stationType;
-        }
-        return true;
-      });
-      if (!hasStation) return false;
+      const selectedEntries = transitStation
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+        .map((entry) => {
+          const [stationName, stationType] = entry.split("|");
+          return {
+            station: (stationName || "").replace(/_/g, " ").trim(),
+            stationType: stationType?.trim() || "",
+          };
+        })
+        .filter((e) => e.station.length > 0);
+
+      if (selectedEntries.length > 0) {
+        const pTransitsList = [
+          ...(Array.isArray(p.nearby_transits) ? p.nearby_transits : []),
+          ...(p.transit_station_name
+            ? [
+                {
+                  station_name: p.transit_station_name,
+                  station_name_en: p.transit_station_name_en,
+                  station_name_cn: p.transit_station_name_cn,
+                  station_name_ru: p.transit_station_name_ru,
+                  type: p.transit_type || "BTS",
+                },
+              ]
+            : []),
+        ];
+        const hasAnyStation = selectedEntries.some(({ station, stationType }) =>
+          pTransitsList.some((t) => {
+            const matchesName =
+              (t.station_name || "").toLowerCase() === station ||
+              (t.station_name_en || "").toLowerCase() === station ||
+              (t.station_name_cn || "").toLowerCase() === station ||
+              (t.station_name_ru || "").toLowerCase() === station;
+            if (!matchesName) return false;
+            if (stationType) {
+              return (t.type || "").toLowerCase() === stationType;
+            }
+            return true;
+          })
+        );
+        if (!hasAnyStation) return false;
+      }
     }
 
     return true;
-  }, [searchIntent, province, type, listingType, priceType, area, expandedSelectedAreaSet, nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, resolveMinTransitMeters, resolvePropertyUnitLayout, isForeigner, companyRegistered, isHotDeal, allowAirbnb, luxuryVilla, cbd, CBD_AREAS, minPrice, maxPrice, minSize, maxSize, transitStation]);
+  }, [searchIntent, province, type, listingType, priceType, area, expandedSelectedAreaSet, nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, resolveMinTransitMeters, resolvePropertyUnitLayout, isForeigner, companyRegistered, isHotDeal, newListing, allowAirbnb, luxuryVilla, cbd, CBD_AREAS, minPrice, maxPrice, minSize, maxSize, transitStation]);
 
   // Single-Pass Engine (O(N))
   const results = useMemo(() => {
@@ -393,10 +421,10 @@ export function usePropertyFiltering(
     const areaMap = new Map<string, { count: number; name_en?: string | null; name_cn?: string | null; name_ru?: string | null }>();
     const typeCounts: Record<string, number> = {};
     const listingTypeCounts: Record<string, number> = { ALL: 0, SALE: 0, RENT: 0, SALE_AND_RENT: 0 };
-    const quickCounts = { nearTrain: 0, petFriendly: 0, fullyFurnished: 0, isForeigner: 0, companyRegistered: 0, isHotDeal: 0, allowAirbnb: 0, cbd: 0, shortTerm: 0 };
+    const quickCounts = { nearTrain: 0, petFriendly: 0, fullyFurnished: 0, isForeigner: 0, companyRegistered: 0, isHotDeal: 0, newListing: 0, allowAirbnb: 0, cbd: 0, shortTerm: 0 };
     const bedroomCounts: Record<string, number> = { ALL: 0, "1": 0, "2": 0, "3": 0, "4+": 0 };
     const unitLayoutCounts: Record<string, number> = { ALL: 0 };
-    const contractTermCounts: Record<string, number> = { ALL: 0, "1": 0, "3": 0, "6": 0, "12": 0 };
+    const contractTermCounts: Record<string, number> = { ALL: 0, "1": 0, "3": 0, "6": 0, "12": 0, "24": 0, "36": 0 };
     const transitDistCounts: Record<string, number> = { "300": 0, "500": 0, "800": 0 };
     const minFloorCounts: Record<string, number> = { "10": 0, "15": 0, "20": 0 };
 
@@ -538,6 +566,7 @@ export function usePropertyFiltering(
       if (checkMatch(p, ["isForeigner"]) && p.is_foreigner_quota) quickCounts.isForeigner++;
       if (checkMatch(p, ["companyRegistered"]) && p.is_tax_registered) quickCounts.companyRegistered++;
       if (checkMatch(p, ["isHotDeal"]) && p.is_hot_deal) quickCounts.isHotDeal++;
+      if (checkMatch(p, ["newListing"]) && isNewListing(p.created_at)) quickCounts.newListing++;
       if (checkMatch(p, ["allowAirbnb"]) && p.allow_airbnb) quickCounts.allowAirbnb++;
 
       if (checkMatch(p, ["maxContract"])) {
@@ -553,6 +582,8 @@ export function usePropertyFiltering(
               quickCounts.shortTerm++;
             }
             if (m <= 12) contractTermCounts["12"]++;
+            if (m > 12 && m <= 24) contractTermCounts["24"]++;
+            if (m > 24) contractTermCounts["36"]++;
           } else {
             // Unspecified contract on a rental defaults to 1 year (12 mo)
             contractTermCounts["12"]++;
@@ -745,7 +776,7 @@ export function usePropertyFiltering(
       keyword || searchIntent || transitStation ||
       petFriendly || luxuryVilla || cbd || nearTrain ||
       fullyFurnished || isForeigner || companyRegistered ||
-      isHotDeal || allowAirbnb
+      isHotDeal || newListing || allowAirbnb
     );
 
     // When full inventory (mapPins) is loaded in RAM (> 24 items) or any filter is active,
@@ -840,6 +871,7 @@ export function usePropertyFiltering(
     isForeigner,
     companyRegistered,
     isHotDeal,
+    newListing,
     allowAirbnb,
   ]);
 

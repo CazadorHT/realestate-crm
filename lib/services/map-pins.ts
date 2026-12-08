@@ -67,7 +67,8 @@ const SLIM_MAP_COLUMNS = `
   price_per_sqm, rent_price_per_sqm,
   verified, min_contract_months, bedrooms, bathrooms,
   size_sqm, land_size_sqwah, parking_slots, floor,
-  created_at, updated_at,
+  created_at, updated_at, display_order_at,
+  bumped_at:meta_data->>bumped_at,
   popular_area, popular_area_en, popular_area_cn, popular_area_ru,
   province, district, subdistrict,
   address_line1, address_line1_en, address_line1_cn, address_line1_ru,
@@ -292,7 +293,16 @@ const fetchCachedMapPinsPayload = unstable_cache(
 
       const amenitiesObj = (row.amenities || {}) as Record<string, any>;
       const createTime = row.created_at ? new Date(row.created_at).getTime() : 0;
-      const updateTime = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+      const rawBumpedAt = (row.bumped_at as string) || null;
+      const displayOrderAt = (row.display_order_at as string) || null;
+      const bumpTime = rawBumpedAt ? new Date(rawBumpedAt).getTime() : 0;
+      const displayOrderTime = displayOrderAt ? new Date(displayOrderAt).getTime() : 0;
+      const effectiveTime = Math.max(displayOrderTime, bumpTime, createTime);
+      const bumpedAt =
+        rawBumpedAt ||
+        (displayOrderAt && displayOrderTime > createTime + 60 * 60 * 1000
+          ? displayOrderAt
+          : null);
 
       const locationParts = [
         row.address_line1,
@@ -362,7 +372,8 @@ const fetchCachedMapPinsPayload = unstable_cache(
           : null,
         created_at: row.created_at,
         updated_at: row.updated_at,
-        created_at_time: Math.max(createTime, updateTime),
+        bumped_at: bumpedAt,
+        created_at_time: effectiveTime,
         image_url: coverUrl,
         images: [{ url: coverUrl }],
         location: locationParts.length > 0 ? locationParts.join(", ") : null,
@@ -385,8 +396,15 @@ const fetchCachedMapPinsPayload = unstable_cache(
         is_cbd: typeof amenitiesObj.is_cbd === "boolean" ? amenitiesObj.is_cbd : null,
         airbnb_daily_price: amenitiesObj.airbnb_daily_price ?? null,
         airbnb_monthly_price: amenitiesObj.airbnb_monthly_price ?? null,
-        amenities: amenitiesObj,
-        nearby_transits: getSafeNearbyTransits(row.nearby_transits),
+        // Slim amenities to only the fallback fields actually read by MapExplorerClient & MapSlideablePropertyCard
+        amenities:
+          parsedFloor != null || parsedParking != null
+            ? {
+                ...(parsedFloor != null ? { floor: parsedFloor } : {}),
+                ...(parsedParking != null ? { parking_slots: parsedParking } : {}),
+              }
+            : null,
+        nearby_transits: getSafeNearbyTransits(row.nearby_transits).slice(0, 2),
         latitude: lat,
         longitude: lng,
       });
@@ -471,7 +489,7 @@ const fetchCachedMapPinsPayload = unstable_cache(
       throw err;
     }
   },
-  ["public-map-pins-v4"],
+  ["public-map-pins-v5"],
   {
     revalidate: 31536000, // 1 year cache (purged on-demand via revalidatePropertyPublicCache)
     tags: ["properties", "public-data", "public-properties", "projects", "transit-stations"],

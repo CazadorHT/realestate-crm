@@ -26,6 +26,7 @@ import { getLocaleValue } from "@/lib/utils/locale-utils";
 import { getProvinceName } from "@/lib/utils/provinces";
 import { getEffectivePrice } from "@/lib/property-hardened-utils";
 import { cn } from "@/lib/utils";
+import { MapPin } from "lucide-react";
 
 // Re-using types or defining subset
 export type PropertyCardProps = {
@@ -150,6 +151,8 @@ function PropertyCardComponent({
   hideShare = false,
   className,
   isHighlighted = false,
+  isMapFocused = false,
+  onLocateOnMap,
 }: {
   property: PropertyCardProps;
   priority?: boolean;
@@ -162,6 +165,8 @@ function PropertyCardComponent({
   hideShare?: boolean;
   className?: string;
   isHighlighted?: boolean;
+  isMapFocused?: boolean;
+  onLocateOnMap?: () => void;
 }) {
   const { t, language, langPrefix } = useLanguage();
   const [isInCompare, setIsInCompare] = useState(false);
@@ -355,6 +360,44 @@ function PropertyCardComponent({
           onCompareClick={handleCompareClick}
         />
       </div>
+
+      {onLocateOnMap && (
+        <div className="relative z-20 px-4 pb-3 -mt-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onLocateOnMap();
+            }}
+            className={cn(
+              "w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl font-bold text-xs border transition-colors cursor-pointer",
+              isMapFocused
+                ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600 shadow-xs"
+                : "bg-blue-50/90 hover:bg-blue-100 text-blue-700 border-blue-200/70"
+            )}
+          >
+            <MapPin className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {isMapFocused
+                ? language === "th"
+                  ? "กำลังดูบนแผนที่ · ยกเลิก"
+                  : language === "cn"
+                    ? "已在地图中选中 · 取消"
+                    : language === "ru"
+                      ? "Выбрано · Снять"
+                      : "Focused · Clear"
+                : language === "th"
+                  ? "ดูบนแผนที่"
+                  : language === "cn"
+                    ? "在地图上查看"
+                    : language === "ru"
+                      ? "Показать на карте"
+                      : "Show on map"}
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

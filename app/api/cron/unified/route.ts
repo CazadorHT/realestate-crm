@@ -778,9 +778,11 @@ async function runTempMediaCleanup(startTime: number) {
               : [p]
           );
 
+        const { deletePropertyImagesFromR2 } = await import("@/lib/r2-worker");
         for (let i = 0; i < stalePaths.length; i += REMOVE_BATCH_SIZE) {
           if (performance.now() - startTime > MAX_RUNTIME_MS) break;
           const chunk = stalePaths.slice(i, i + REMOVE_BATCH_SIZE);
+          await deletePropertyImagesFromR2(chunk, "property-images");
           const { error: rmErr } = await supabase.storage
             .from("property-images")
             .remove(chunk);

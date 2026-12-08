@@ -225,7 +225,7 @@ export async function POST(req: NextRequest) {
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://vccasset.com").replace(/\/+$/, "");
     const slug = String(prop.slug || details.meta_data?.slug || prop.id);
     const publicUrl = `${siteUrl}/properties/${slug}`;
-    const crmEditUrl = `${siteUrl}/admin/properties/${prop.id}`;
+    const crmEditUrl = `${siteUrl}/protected/properties/${prop.id}`;
     const title = toSafeTitle(details.title);
     const area = details.address_info?.popular_area || details.address_info?.district || "";
     const propertySource = normalizeFbPostUrlForMobile((details.meta_data?.property_source || "").trim());

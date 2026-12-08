@@ -133,9 +133,18 @@ export async function deletePropertyAction(formData: FormData) {
           });
         } catch (e: any) {
           console.warn("[Storage Cleanup] Inngest skipped, performing direct cleanup:", e?.message);
-          await supabase.storage.from(PROPERTY_IMAGES_BUCKET).remove(pathsToRemove).catch((err) =>
-            console.error("[Storage Cleanup] Direct storage remove error:", err)
+          const { deletePropertyImagesFromR2 } = await import("@/lib/r2-worker");
+          const expandedPaths = pathsToRemove.flatMap((p) =>
+            p.endsWith(".webp") && !p.endsWith("-thumb.webp")
+              ? [p, p.replace(/\.webp$/i, "-thumb.webp")]
+              : [p]
           );
+          await Promise.allSettled([
+            deletePropertyImagesFromR2(expandedPaths, PROPERTY_IMAGES_BUCKET),
+            supabase.storage.from(PROPERTY_IMAGES_BUCKET).remove(expandedPaths).catch((err) =>
+              console.error("[Storage Cleanup] Direct storage remove error:", err)
+            ),
+          ]);
         }
       }
     }

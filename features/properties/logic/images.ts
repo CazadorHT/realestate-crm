@@ -78,7 +78,11 @@ export async function finalizeUploadSession(params: {
         ? [p, p.replace(/\.webp$/i, "-thumb.webp")]
         : [p],
     );
-    await supabase.storage.from(PROPERTY_IMAGES_BUCKET).remove(allToRemove);
+    const { deletePropertyImagesFromR2 } = await import("@/lib/r2-worker");
+    await Promise.allSettled([
+      deletePropertyImagesFromR2(allToRemove, PROPERTY_IMAGES_BUCKET),
+      supabase.storage.from(PROPERTY_IMAGES_BUCKET).remove(allToRemove),
+    ]);
 
     await supabase
       .from("property_image_uploads")

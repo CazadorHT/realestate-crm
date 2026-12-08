@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { MapSlideablePropertyCard } from "./MapSlideablePropertyCard";
+import { MapSlideablePropertyCard, formatListedDateLabel } from "./MapSlideablePropertyCard";
+import { isNewListing } from "@/lib/property-utils";
 import type { MapLocationGroup } from "./useMapClusters";
 
 // Mock next/image
@@ -185,5 +186,89 @@ describe("MapSlideablePropertyCard - Performance & Preload Suite (เทสไ�
 
     const img = screen.getByAltText(/Life Asoke/i);
     expect(img.getAttribute("src")).toBe("https://cdn.vccasset.com/storage/v1/object/public/property-images/photo-1.webp");
+  });
+
+  it("8. Should display concise listed date and days ago on the right when created_at is present", () => {
+    const fiveDaysAgo = new Date(Date.now() - 5 * 86400000 - 3600000).toISOString();
+    const groupWithDate = {
+      ...mockGroup,
+      units: [{ ...mockGroup.units[0], created_at: fiveDaysAgo }],
+      unitIds: new Set(["unit-1"]),
+    };
+
+    render(<MapSlideablePropertyCard group={groupWithDate as any} onClose={vi.fn()} />);
+
+    expect(screen.getByText(/· 5 วันที่แล้ว/)).toBeInTheDocument();
+  });
+
+  it("9. formatListedDateLabel should format concise dates and relative days across languages", () => {
+    const now = new Date("2026-12-08T12:00:00Z");
+
+    const th12Days = formatListedDateLabel("2026-11-26T10:00:00Z", "th", now);
+    expect(th12Days?.relativeText).toBe("12 วันที่แล้ว");
+
+    const en1Day = formatListedDateLabel("2026-12-07T10:00:00Z", "en", now);
+    expect(en1Day?.relativeText).toBe("1d ago");
+
+    const thHours = formatListedDateLabel("2026-12-08T09:00:00Z", "th", now);
+    expect(thHours?.relativeText).toBe("3 ชม.");
+
+    expect(formatListedDateLabel(null, "th", now)).toBeNull();
+    expect(formatListedDateLabel("invalid-date", "th", now)).toBeNull();
+  });
+
+  it("10. Should show NEW badge until 2 days (48 hours) from created_at", () => {
+    const oneDayOldIso = new Date(Date.now() - 30 * 3600 * 1000).toISOString();
+    const twoDaysOldIso = new Date(Date.now() - 50 * 3600 * 1000).toISOString();
+
+    const recentGroup = {
+      ...mockGroup,
+      units: [{ ...mockGroup.units[0], created_at: oneDayOldIso }],
+      unitIds: new Set(["unit-1"]),
+    };
+    const { rerender } = render(
+      <MapSlideablePropertyCard group={recentGroup as any} onClose={vi.fn()} />
+    );
+    expect(screen.getByText("NEW")).toBeInTheDocument();
+
+    const oldGroup = {
+      ...mockGroup,
+      groupId: "group-old",
+      units: [{ ...mockGroup.units[0], id: "unit-old", created_at: twoDaysOldIso }],
+      unitIds: new Set(["unit-old"]),
+    };
+    rerender(<MapSlideablePropertyCard group={oldGroup as any} onClose={vi.fn()} />);
+    expect(screen.queryByText("NEW")).toBeNull();
+
+    const now = new Date("2026-12-08T12:00:00Z");
+    expect(isNewListing("2026-12-07T00:00:00Z", now)).toBe(true); // 36h (1 วันที่แล้ว) -> NEW
+    expect(isNewListing("2026-12-06T12:00:00Z", now)).toBe(false); // 48h (2 วันที่แล้ว) -> not NEW
+    expect(isNewListing(null, now)).toBe(false);
+  });
+
+  it("11. Should render LINE chat button and special min-contract badge on map card", () => {
+    const shortTermGroup = {
+      ...mockGroup,
+      units: [{ ...mockGroup.units[0], min_contract_months: 1 }],
+      unitIds: new Set(["unit-1"]),
+    };
+
+    const { rerender } = render(
+      <MapSlideablePropertyCard group={shortTermGroup as any} onClose={vi.fn()} />
+    );
+
+    const lineLink = screen.getByRole("link", { name: /LINE Chat/i });
+    expect(lineLink).toBeInTheDocument();
+    expect(lineLink.getAttribute("href")).toContain("https://line.me/R/oaMessage/");
+    expect(screen.getByText("รับ 1 เดือน")).toBeInTheDocument();
+
+    const officeGroup = {
+      ...mockGroup,
+      groupId: "group-office",
+      units: [{ ...mockGroup.units[0], id: "unit-office", min_contract_months: 36 }],
+      unitIds: new Set(["unit-office"]),
+    };
+    rerender(<MapSlideablePropertyCard group={officeGroup as any} onClose={vi.fn()} />);
+    expect(screen.getByText("สัญญา 3 ปี")).toBeInTheDocument();
   });
 });

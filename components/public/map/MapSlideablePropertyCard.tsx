@@ -17,11 +17,16 @@ import {
   Car,
   Scale,
   Heart,
+  Clock,
+  Sparkles,
+  CalendarClock,
 } from "lucide-react";
-import { FaAirbnb, FaPersonWalking, FaCarSide, FaTrainSubway } from "react-icons/fa6";
+import { FaAirbnb, FaPersonWalking, FaCarSide, FaTrainSubway, FaLine } from "react-icons/fa6";
 import { PiFireFill } from "react-icons/pi";
 import { getEffectivePrice } from "@/lib/property-hardened-utils";
-import { formatPrice, getOfficePrice } from "@/lib/property-utils";
+import { formatPrice, getOfficePrice, isNewListing } from "@/lib/property-utils";
+import { shortTermBadgeLabel } from "@/features/properties/labels";
+import { siteConfig } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { isInCompare, toggleCompareId } from "@/lib/compare-store";
@@ -35,6 +40,64 @@ import {
 
 const FALLBACK_IMG =
   "https://images.unsplash.com/photo-1560518883-ce09059eeffa?q=80&w=800&auto=format&fit=crop";
+
+export function formatListedDateLabel(
+  dateStr: string | null | undefined,
+  language: string,
+  now: Date = new Date()
+): { dateText: string; relativeText: string } | null {
+  if (!dateStr) return null;
+  const date = new Date(dateStr);
+  if (isNaN(date.getTime())) return null;
+
+  const diffMs = Math.max(0, now.getTime() - date.getTime());
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMs / 3600000);
+  const diffDays = Math.floor(diffMs / 86400000);
+
+  const sameYear = date.getFullYear() === now.getFullYear();
+  const dateOptions: Intl.DateTimeFormatOptions = sameYear
+    ? { day: "numeric", month: "short" }
+    : { day: "numeric", month: "short", year: "2-digit" };
+
+  if (language === "th") {
+    const dateText = new Intl.DateTimeFormat("th-TH", dateOptions).format(date);
+    let relativeText: string;
+    if (diffMins < 1) relativeText = "เมื่อสักครู่";
+    else if (diffMins < 60) relativeText = `${diffMins} นาที`;
+    else if (diffHours < 24) relativeText = `${diffHours} ชม.`;
+    else relativeText = `${diffDays} วันที่แล้ว`;
+    return { dateText, relativeText };
+  }
+
+  if (language === "cn") {
+    const dateText = new Intl.DateTimeFormat("zh-CN", dateOptions).format(date);
+    let relativeText: string;
+    if (diffMins < 1) relativeText = "刚刚";
+    else if (diffMins < 60) relativeText = `${diffMins}分钟`;
+    else if (diffHours < 24) relativeText = `${diffHours}小时`;
+    else relativeText = `${diffDays}天前`;
+    return { dateText, relativeText };
+  }
+
+  if (language === "ru") {
+    const dateText = new Intl.DateTimeFormat("ru-RU", dateOptions).format(date);
+    let relativeText: string;
+    if (diffMins < 1) relativeText = "только что";
+    else if (diffMins < 60) relativeText = `${diffMins} мин.`;
+    else if (diffHours < 24) relativeText = `${diffHours} ч.`;
+    else relativeText = `${diffDays} дн.`;
+    return { dateText, relativeText };
+  }
+
+  const dateText = new Intl.DateTimeFormat("en-US", dateOptions).format(date);
+  let relativeText: string;
+  if (diffMins < 1) relativeText = "Just now";
+  else if (diffMins < 60) relativeText = `${diffMins}m`;
+  else if (diffHours < 24) relativeText = `${diffHours}h`;
+  else relativeText = `${diffDays}d ago`;
+  return { dateText, relativeText };
+}
 
 interface MapSlideablePropertyCardProps {
   group: MapLocationGroup;
@@ -236,6 +299,16 @@ export function MapSlideablePropertyCard({
     });
   }, [current, language]);
 
+  const listedDateInfo = useMemo(
+    () => formatListedDateLabel(current.created_at, language),
+    [current.created_at, language]
+  );
+
+  const isNew = useMemo(
+    () => isNewListing(current.created_at),
+    [current.created_at]
+  );
+
   return (
     <div
       onClick={(e) => e.stopPropagation()}
@@ -277,8 +350,14 @@ export function MapSlideablePropertyCard({
 
         <div className="absolute inset-0 bg-linear-to-t from-black/65 via-black/10 to-black/25 pointer-events-none" />
 
-        {/* Top-left Badges (Hot Deal / Listing Type) */}
+        {/* Top-left Badges (New / Hot Deal / Unit Count) */}
         <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 flex-wrap max-w-[75%]">
+          {isNew && (
+            <span className="inline-flex items-center gap-1 bg-emerald-500 text-white text-[10px] font-extrabold tracking-wide px-2 py-0.5 rounded-full shadow-xs border border-white/20 uppercase">
+              <Sparkles className="w-2.5 h-2.5 shrink-0" />
+              <span>NEW</span>
+            </span>
+          )}
           {current.is_hot_deal && (
             <span className="inline-flex items-center gap-1 bg-rose-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs">
               <PiFireFill className="w-3 h-3" />
@@ -549,32 +628,67 @@ export function MapSlideablePropertyCard({
           );
         })()}
 
-        {/* Transit Access Badge with Official Transit Line Logo under Room Specs */}
-        {transitLabel && (
-          <div className="flex items-center gap-1.5">
-            <div className="inline-flex items-center gap-1.5 bg-slate-50/90 text-slate-600 text-[11px] font-medium px-2 py-0.5 rounded-lg border border-slate-200/70 max-w-full">
-              <div className="relative w-3.5 h-3.5 shrink-0 flex items-center justify-center">
-                <Image
-                  src={getTransitLogo(current.transit_type)}
-                  alt={current.transit_type || "Transit"}
-                  width={14}
-                  height={14}
-                  className="object-contain w-3.5 h-3.5"
-                />
+        {/* Transit Access Badge + Special Min Contract Tag (Short-Term <= 6m or Long-Term >= 24m) */}
+        {(transitLabel ||
+          ((current.listing_type === "RENT" || current.listing_type === "SALE_AND_RENT") &&
+            current.min_contract_months &&
+            (current.min_contract_months <= 6 || current.min_contract_months >= 24))) && (
+          <div className="flex items-center flex-wrap gap-1.5">
+            {transitLabel && (
+              <div className="inline-flex items-center gap-1.5 bg-slate-50/90 text-slate-600 text-[11px] font-medium px-2 py-0.5 rounded-lg border border-slate-200/70 max-w-full">
+                <div className="relative w-3.5 h-3.5 shrink-0 flex items-center justify-center">
+                  <Image
+                    src={getTransitLogo(current.transit_type)}
+                    alt={current.transit_type || "Transit"}
+                    width={14}
+                    height={14}
+                    className="object-contain w-3.5 h-3.5"
+                  />
+                </div>
+                <span className="text-slate-700 font-semibold truncate">{transitLabel}</span>
+                {travelInfo && travelInfo.summaryLabel ? (
+                  <span className="inline-flex items-center gap-1 text-slate-500 font-normal shrink-0 text-[10px]">
+                    <span className="text-slate-300">•</span>
+                    {travelInfo.isWalk ? (
+                      <FaPersonWalking className="w-3 h-3 text-emerald-600 shrink-0" title="เดิน" />
+                    ) : (
+                      <FaCarSide className="w-3 h-3 text-blue-600 shrink-0" title="รถ/วิน" />
+                    )}
+                    <span>{travelInfo.summaryLabel}</span>
+                  </span>
+                ) : null}
               </div>
-              <span className="text-slate-700 font-semibold truncate">{transitLabel}</span>
-              {travelInfo && travelInfo.summaryLabel ? (
-                <span className="inline-flex items-center gap-1 text-slate-500 font-normal shrink-0 text-[10px]">
-                  <span className="text-slate-300">•</span>
-                  {travelInfo.isWalk ? (
-                    <FaPersonWalking className="w-3 h-3 text-emerald-600 shrink-0" title="เดิน" />
-                  ) : (
-                    <FaCarSide className="w-3 h-3 text-blue-600 shrink-0" title="รถ/วิน" />
-                  )}
-                  <span>{travelInfo.summaryLabel}</span>
+            )}
+            {(current.listing_type === "RENT" || current.listing_type === "SALE_AND_RENT") &&
+              current.min_contract_months &&
+              current.min_contract_months > 0 &&
+              current.min_contract_months <= 6 && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-lg whitespace-nowrap">
+                  <CalendarClock className="w-3 h-3 shrink-0" />
+                  <span>
+                    {shortTermBadgeLabel(
+                      current.min_contract_months,
+                      language === "cn" ? "cn" : language === "ru" ? "ru" : language === "en" ? "en" : "th"
+                    )}
+                  </span>
                 </span>
-              ) : null}
-            </div>
+              )}
+            {(current.listing_type === "RENT" || current.listing_type === "SALE_AND_RENT") &&
+              current.min_contract_months &&
+              current.min_contract_months >= 24 && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 rounded-lg whitespace-nowrap">
+                  <CalendarClock className="w-3 h-3 shrink-0" />
+                  <span>
+                    {language === "en"
+                      ? `Min ${Math.round(current.min_contract_months / 12)} Yr`
+                      : language === "cn"
+                        ? `${Math.round(current.min_contract_months / 12)}年起租`
+                        : language === "ru"
+                          ? `От ${Math.round(current.min_contract_months / 12)} л.`
+                          : `สัญญา ${Math.round(current.min_contract_months / 12)} ปี`}
+                  </span>
+                </span>
+              )}
           </div>
         )}
 
@@ -710,7 +824,7 @@ export function MapSlideablePropertyCard({
                 )}
               </div>
 
-              {current.allow_airbnb && current.airbnb_daily_price && (
+              {current.allow_airbnb && current.airbnb_daily_price ? (
                 <div className="text-right shrink-0">
                   <div className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#FF5A5F]">
                     <FaAirbnb className="w-3 h-3" />
@@ -723,9 +837,27 @@ export function MapSlideablePropertyCard({
                     </span>
                   </div>
                 </div>
-              )}
+              ) : listedDateInfo ? (
+                <div className="inline-flex items-center gap-1 text-[10px] text-slate-400 shrink-0 pb-0.5">
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span>
+                    {listedDateInfo.dateText} · {listedDateInfo.relativeText}
+                  </span>
+                </div>
+              ) : null}
             </div>
           )}
+
+          {listedDateInfo &&
+            (current.listing_type === "SALE_AND_RENT" ||
+              (current.allow_airbnb && current.airbnb_daily_price)) && (
+              <div className="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-slate-400">
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>
+                  {listedDateInfo.dateText} · {listedDateInfo.relativeText}
+                </span>
+              </div>
+            )}
         </div>
 
         {/* Action CTA Buttons */}
@@ -749,22 +881,65 @@ export function MapSlideablePropertyCard({
             </button>
           )}
 
-          <Link
-            prefetch={false}
-            href={detailHref}
-            className="w-full inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2.5 px-4 rounded-xl transition-colors shadow-xs"
-          >
-            <span>
-              {language === "th"
-                ? "ดูรายละเอียดทรัพย์นี้"
-                : language === "cn"
-                  ? "查看房源详情"
-                  : language === "ru"
-                    ? "Подробнее об объекте"
-                    : "View Property Details"}
-            </span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
+          <div className="flex items-center gap-1.5">
+            <Link
+              prefetch={false}
+              href={detailHref}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2.5 px-3 rounded-xl transition-colors shadow-xs"
+            >
+              <span>
+                {language === "th"
+                  ? "ดูรายละเอียดทรัพย์นี้"
+                  : language === "cn"
+                    ? "查看房源详情"
+                    : language === "ru"
+                      ? "Подробнее об объекте"
+                      : "View Property Details"}
+              </span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            </Link>
+            {(() => {
+              const priceLabel =
+                effectiveRentalPrice > 0
+                  ? `${formatPrice(effectiveRentalPrice, language)}${t("common.per_month_short") || "/ด."}`
+                  : effectiveSalePrice > 0
+                    ? formatPrice(effectiveSalePrice, language)
+                    : "";
+              const fullPropUrl = `${siteConfig.url}${detailHref}`;
+              const prefillMsg =
+                language === "en"
+                  ? `Hi, I'm interested in "${primaryTitle}" (${priceLabel}). Is it still available? ${fullPropUrl}`
+                  : language === "cn"
+                    ? `您好，我对"${primaryTitle}"(${priceLabel})感兴趣，请问目前空房吗？${fullPropUrl}`
+                    : language === "ru"
+                      ? `Здравствуйте! Интересует "${primaryTitle}" (${priceLabel}). Объект еще доступен? ${fullPropUrl}`
+                      : `สวัสดีครับ สนใจ "${primaryTitle}" (${priceLabel}) รบกวนเช็กห้องว่างให้หน่อยครับ ${fullPropUrl}`;
+              const lineHandle = siteConfig.links.line.split("/").pop() || "@811slazm";
+              const lineHref = `https://line.me/R/oaMessage/${lineHandle}/?${encodeURIComponent(prefillMsg)}`;
+              return (
+                <a
+                  href={lineHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  title={
+                    language === "en"
+                      ? "Chat on LINE"
+                      : language === "cn"
+                        ? "LINE 咨询"
+                        : language === "ru"
+                          ? "Написать в LINE"
+                          : "ทัก LINE เช็กห้องว่าง"
+                  }
+                  aria-label="LINE Chat"
+                  className="shrink-0 inline-flex items-center justify-center gap-1 bg-[#06C755] hover:bg-[#05b34c] text-white font-bold text-xs py-2.5 px-3 rounded-xl transition-colors shadow-xs"
+                >
+                  <FaLine className="w-4 h-4 shrink-0" />
+                  <span>LINE</span>
+                </a>
+              );
+            })()}
+          </div>
         </div>
       </div>
     </div>

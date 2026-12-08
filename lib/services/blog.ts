@@ -9,6 +9,22 @@ import type { BlogPost } from "@/features/blog/types";
 export type { BlogPost } from "@/features/blog/types";  // ✅
 
 
+function rewriteStructuredDataUrls<T>(input: T): T {
+  if (!input) return input;
+  try {
+    if (typeof input === "string") {
+      return rewriteSupabaseStorageUrls(input) as unknown as T;
+    }
+    const serialized = JSON.stringify(input);
+    if (!serialized.includes(".supabase.co/storage/v1/object/public/")) {
+      return input;
+    }
+    return JSON.parse(rewriteSupabaseStorageUrls(serialized)) as T;
+  } catch {
+    return input;
+  }
+}
+
 async function mapCmsRowsToBlogPosts(
   data: any[],
   supabase: any,
@@ -89,7 +105,9 @@ async function mapCmsRowsToBlogPosts(
       seo_score: row.seo_score || null,
       seo_feedback: metaObj.seo_feedback || null,
       social_snippets: metaObj.social_snippets || null,
-      structured_data: metaObj.structured_data || null,
+      structured_data: metaObj.structured_data
+        ? rewriteStructuredDataUrls(metaObj.structured_data)
+        : null,
       reading_time: metaObj.reading_time || null,
       profiles: row.author_id ? profilesMap[row.author_id] || null : null,
     } as BlogPost;

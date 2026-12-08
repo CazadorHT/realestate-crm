@@ -469,7 +469,7 @@ export function inferUnitLayoutFromText(
 }
 
 /** === MINIMUM CONTRACT / SHORT-TERM RENTAL OPTIONS === */
-export const MAX_CONTRACT_OPTIONS = ["1", "3", "6", "12"] as const;
+export const MAX_CONTRACT_OPTIONS = ["1", "3", "6", "12", "24", "36"] as const;
 export type MaxContractOption = (typeof MAX_CONTRACT_OPTIONS)[number];
 
 export const MAX_CONTRACT_LABELS: Record<MaxContractOption, MultiLangLabel> = {
@@ -496,6 +496,18 @@ export const MAX_CONTRACT_LABELS: Record<MaxContractOption, MultiLangLabel> = {
     en: "1+ Year",
     cn: "1年起租",
     ru: "От 1 года",
+  },
+  "24": {
+    th: "2 ปีขึ้นไป",
+    en: "2+ Years",
+    cn: "2年起租",
+    ru: "От 2 лет",
+  },
+  "36": {
+    th: "3 ปีขึ้นไป",
+    en: "3+ Years",
+    cn: "3年起租",
+    ru: "От 3 лет",
   },
 };
 

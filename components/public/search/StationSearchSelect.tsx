@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, ChevronsUpDown, Search, TrainFront } from "lucide-react";
+import { Check, ChevronsUpDown, Search, TrainFront, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { formatStationLabel } from "@/lib/property-utils";
@@ -180,29 +180,67 @@ export function StationSearchSelect({
     });
   }, [mergedStations, trainTypeFilter, subLineFilter, searchQuery, language, getLocaleValue]);
 
+  const selectedStationValues = React.useMemo(
+    () =>
+      transitStation
+        ? transitStation
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [],
+    [transitStation]
+  );
+
+  const selectedStationSet = React.useMemo(
+    () => new Set(selectedStationValues),
+    [selectedStationValues]
+  );
+
+  const toggleStation = React.useCallback(
+    (stationName: string) => {
+      const next = selectedStationSet.has(stationName)
+        ? selectedStationValues.filter((s) => s !== stationName)
+        : [...selectedStationValues, stationName];
+      setTransitStation(next.join(","));
+    },
+    [selectedStationSet, selectedStationValues, setTransitStation]
+  );
+
   const selectedStationObj = React.useMemo(() => {
+    const first = selectedStationValues[0];
+    if (!first) return null;
     return (allStations.length > 0 ? allStations : availableStations).find(
-      (s) => s.name === transitStation
+      (s) => s.name === first
     ) || null;
-  }, [allStations, availableStations, transitStation]);
+  }, [allStations, availableStations, selectedStationValues]);
+
+  const formatSingleStationName = React.useCallback(
+    (rawVal: string) => {
+      const found = (allStations.length > 0 ? allStations : availableStations).find(
+        (s) => s.name === rawVal
+      );
+      if (!found) return rawVal.split("|")[0].replace(/_/g, " ");
+      const localized = getLocaleValue(
+        {
+          name: found.name.split("|")[0],
+          name_en: found.name_en,
+          name_cn: found.name_cn,
+          name_ru: found.name_ru,
+        },
+        "name",
+        language
+      ).replace(/_/g, " ");
+      return found.type ? formatStationLabel(found.type, localized, language) : localized;
+    },
+    [allStations, availableStations, getLocaleValue, language]
+  );
 
   const displayLabel = React.useMemo(() => {
-    if (!transitStation) return t("search.all_stations") || "รถไฟฟ้าทุกสาย";
-    if (!selectedStationObj) return transitStation.split("|")[0].replace("_", " ");
-
-    const localized = getLocaleValue(
-      {
-        name: selectedStationObj.name.split("|")[0],
-        name_en: selectedStationObj.name_en,
-        name_cn: selectedStationObj.name_cn,
-        name_ru: selectedStationObj.name_ru,
-      },
-      "name",
-      language
-    ).replace("_", " ");
-
-    return selectedStationObj.type ? formatStationLabel(selectedStationObj.type, localized, language) : localized;
-  }, [transitStation, selectedStationObj, language, getLocaleValue, t]);
+    if (selectedStationValues.length === 0) return t("search.all_stations") || "รถไฟฟ้าทุกสาย";
+    const firstLabel = formatSingleStationName(selectedStationValues[0]);
+    if (selectedStationValues.length === 1) return firstLabel;
+    return `${firstLabel} +${selectedStationValues.length - 1}`;
+  }, [selectedStationValues, formatSingleStationName, t]);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
 
@@ -387,6 +425,40 @@ export function StationSearchSelect({
           </div>
         )}
 
+          {/* Selected Station Chips Bar (when 1+ stations selected) */}
+          {selectedStationValues.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 px-2.5 py-2 bg-blue-50/50 border-b border-blue-100/80">
+              {selectedStationValues.map((val) => (
+                <span
+                  key={val}
+                  className="inline-flex items-center gap-1 bg-white text-blue-700 border border-blue-200 text-[10.5px] font-semibold px-2 py-0.5 rounded-full shadow-3xs"
+                >
+                  <span className="max-w-[120px] truncate">{formatSingleStationName(val)}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleStation(val);
+                    }}
+                    aria-label={`Remove ${val}`}
+                    className="text-blue-400 hover:text-blue-700 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+              {selectedStationValues.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setTransitStation("")}
+                  className="ml-auto text-[10px] font-semibold text-rose-500 hover:text-rose-700 px-1 cursor-pointer"
+                >
+                  {language === "th" ? "ล้างทั้งหมด" : language === "cn" ? "清除" : language === "ru" ? "Сбросить" : "Clear all"}
+                </button>
+              )}
+            </div>
+          )}
+
         {/* Station List */}
         <div className="max-h-[280px] overflow-y-auto p-1 custom-scrollbar">
           {/* Reset / All option */}
@@ -399,13 +471,13 @@ export function StationSearchSelect({
               }}
               className={cn(
                 "relative flex w-full cursor-pointer select-none items-center rounded-lg py-2 px-2.5 text-xs text-left transition-colors",
-                !transitStation
+                selectedStationValues.length === 0
                   ? "bg-blue-50 text-blue-700 font-semibold"
                   : "text-slate-700 hover:bg-slate-50"
               )}
             >
               <span className="flex-1">{t("search.all_stations") || "ทุกสถานี"}</span>
-              {!transitStation && <Check className="h-3.5 w-3.5 text-blue-600 ml-auto" />}
+              {selectedStationValues.length === 0 && <Check className="h-3.5 w-3.5 text-blue-600 ml-auto" />}
             </button>
           )}
 
@@ -415,7 +487,7 @@ export function StationSearchSelect({
             </div>
           ) : (
             filteredStations.map((station, idx) => {
-              const isSelected = transitStation === station.name;
+              const isSelected = selectedStationSet.has(station.name);
               const isDisabled = station.count === 0 && !isSelected;
               const localizedName = getLocaleValue(
                 {
@@ -436,9 +508,7 @@ export function StationSearchSelect({
                   type="button"
                   disabled={isDisabled}
                   onClick={() => {
-                    setTransitStation(isSelected ? "" : station.name);
-                    setOpen(false);
-                    setSearchQuery("");
+                    toggleStation(station.name);
                   }}
                   className={cn(
                     "relative flex w-full select-none items-center rounded-lg py-2 px-2.5 text-xs text-left transition-colors",
