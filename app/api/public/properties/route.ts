@@ -57,6 +57,13 @@ export async function GET(request: Request) {
           rawParams["maxContract"] = parsed;
         }
       }
+    } else if (key === "max_age" || key === "maxAge") {
+      if (value !== "ALL") {
+        const parsed = Number(value);
+        if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 365) {
+          rawParams["maxAge"] = parsed;
+        }
+      }
     } else if (key === "listing_type") {
       rawParams["listingType"] = value === "ALL" ? "ALL" : value.toUpperCase();
     } else if (key === "property_type") {

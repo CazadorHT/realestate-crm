@@ -12,7 +12,7 @@ export function PetFriendlyFeatureCards({ initialLanguage }: PetFriendlyFeatureC
   const language = clientLanguage || initialLanguage || "th";
 
   return (
-    <section className="max-w-screen-2xl mx-auto px-5 md:px-6 lg:px-8 mb-16 mt-12 animate-fade-in-up delay-100">
+    <section className="max-w-screen-2xl mx-auto px-5 md:px-6 lg:px-8 mt-12 animate-fade-in-up delay-100">
       {/* Section Header */}
       <div className="text-center max-w-3xl mx-auto mb-14 space-y-4">
         <h2 className="text-3xl font-semibold tracking-tight text-transparent bg-clip-text bg-linear-to-r from-orange-600 to-amber-600 md:text-4xl">

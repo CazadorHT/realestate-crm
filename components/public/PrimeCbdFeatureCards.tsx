@@ -96,7 +96,7 @@ export function PrimeCbdFeatureCards({ initialLanguage }: PrimeCbdFeatureCardsPr
   ];
 
   return (
-    <section className="max-w-screen-2xl mx-auto px-5 md:px-6 lg:px-8 mb-16 mt-8 animate-fade-in-up delay-100">
+    <section className="max-w-screen-2xl mx-auto px-5 md:px-6 lg:px-8 mt-8 animate-fade-in-up delay-100">
       {/* Section Header */}
       <div className="text-center max-w-3xl mx-auto mb-10 space-y-3">
         <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-linear-to-r from-emerald-600 via-teal-600 to-cyan-600">

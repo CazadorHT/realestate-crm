@@ -539,7 +539,7 @@ bot.on("callback_query:data", async (ctx) => {
       .update({ assigned_to: profile.id, stage: "CONTACTED" })
       .eq("id", leadId)
       .is("assigned_to", null) 
-      .select("id, identity:identities_v3!crm_leads_v3_identity_id_fkey(display_name)")
+      .select("id, utm_data, identity:identities_v3!crm_leads_v3_identity_id_fkey(display_name)")
       .maybeSingle();
 
     const { decrypt } = await import("@/lib/crypto");
@@ -553,28 +553,141 @@ bot.on("callback_query:data", async (ctx) => {
       return ctx.answerCallbackQuery("⚠️ มีคนตัดหน้าคุณไปแล้วครับ! เคสนี้มีคนดูแลแล้ว");
     }
 
+    // ⏸️ Auto-pause AI Bot for 24h when an admin claims the lead
+    try {
+      const currentUtmData = (updatedLeadRow?.utm_data as Record<string, any>) || {};
+      const currentPrefs = (currentUtmData.preferences as Record<string, any>) || {};
+      await supabase
+        .from("crm_leads_v3")
+        .update({
+          utm_data: {
+            ...currentUtmData,
+            preferences: {
+              ...currentPrefs,
+              bot_paused: true,
+              bot_paused_at: new Date().toISOString(),
+            },
+          },
+        })
+        .eq("id", leadId);
+    } catch (pauseErr) {
+      console.error("[TELEGRAM] Auto-pause bot on claim failed:", pauseErr);
+    }
+
     // 🛡️ Edge Safe: Ensure background logging & mirroring
     after(() => {
       logAudit(auditCtx, {
         action: "lead.update",
         entity: "leads",
         entityId: leadId,
-        summary: `เจ้าหน้าที่ ${adminName} รับงาน Lead: ${updatedLead?.full_name || leadId} ผ่าน Telegram`
+        summary: `เจ้าหน้าที่ ${adminName} รับงาน Lead: ${updatedLead?.full_name || leadId} ผ่าน Telegram (หยุดบอทอัตโนมัติ)`
       });
 
       // 📢 Sync Bridge: Notify Admin Group
       if (adminGroupId) {
         ctx.api.sendMessage(
           adminGroupId,
-          `📢 <b>[INFO] รับงานแล้ว</b>\n━━━━━━━━━━━━━━━━━━\n\n<b>Lead:</b> ${updatedLead?.full_name || leadId}\n<b>ผู้รับงาน:</b> ${adminName}\n\n<i>สถานะ: ประสานงานต่อแล้ว</i>`,
+          `📢 <b>[INFO] รับงานแล้ว</b>\n━━━━━━━━━━━━━━━━━━\n\n<b>Lead:</b> ${updatedLead?.full_name || leadId}\n<b>ผู้รับงาน:</b> ${adminName}\n\n<i>สถานะ: ประสานงานต่อแล้ว (ระบบหยุดบอทให้อัตโนมัติ 24 ชม.)</i>`,
           { parse_mode: "HTML" }
         ).catch(console.error);
       }
     });
 
-    // Update message to notify everyone in group
-    await ctx.editMessageText(`✅ <b>คุณ ${adminName} รับงานนี้ไปดูแลแล้วครับ</b>\n━━━━━━━━━━━━━━━━━━\n\n<i>ลุยเลยทีมงาน! VCC Asset สู้ๆ 🚀</i>`, { parse_mode: "HTML" });
-    return ctx.answerCallbackQuery("รับงานเรียบร้อย! ลุยเลยครับ 🚀");
+    // Update message to notify everyone in group (with Resume Bot button)
+    const resumeKb = new InlineKeyboard().text("▶️ เปิดบอทคืน", `resume_bot:${leadId}`);
+    await ctx.editMessageText(
+      `✅ <b>คุณ ${adminName} รับงานนี้ไปดูแลแล้วครับ</b>\n━━━━━━━━━━━━━━━━━━\n<i>⏸️ ระบบหยุดบอทตอบกลับอัตโนมัติให้แล้ว (24 ชม.)\nลุยเลยทีมงาน! VCC Asset สู้ๆ 🚀</i>`,
+      { parse_mode: "HTML", reply_markup: resumeKb }
+    );
+    return ctx.answerCallbackQuery("รับงานและหยุดบอทเรียบร้อย! ลุยเลยครับ 🚀");
+  }
+
+  // ⏸️ Case: Pause Bot for Lead
+  if (data.startsWith("pause_bot:")) {
+    const leadId = data.split(":")[1];
+    if (!leadId) return ctx.answerCallbackQuery("❌ ไม่พบรหัสลูกค้า");
+
+    const { data: leadRow, error: fetchErr } = await supabase
+      .from("crm_leads_v3")
+      .select("id, utm_data")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (fetchErr || !leadRow) {
+      return ctx.answerCallbackQuery("❌ ไม่พบข้อมูลลูกค้าในระบบ");
+    }
+
+    const currentUtmData = (leadRow.utm_data as Record<string, any>) || {};
+    const currentPrefs = (currentUtmData.preferences as Record<string, any>) || {};
+
+    const { error: updateErr } = await supabase
+      .from("crm_leads_v3")
+      .update({
+        utm_data: {
+          ...currentUtmData,
+          preferences: {
+            ...currentPrefs,
+            bot_paused: true,
+            bot_paused_at: new Date().toISOString(),
+          },
+        },
+      })
+      .eq("id", leadId);
+
+    if (updateErr) {
+      return ctx.answerCallbackQuery("❌ ไม่สามารถหยุดบอทได้");
+    }
+
+    const resumeKb = new InlineKeyboard().text("▶️ เปิดบอทคืน", `resume_bot:${leadId}`);
+    await ctx.reply(
+      `⏸️ <b>หยุดบอทเรียบร้อยครับ</b> (โดย ${adminName})\n<i>ระบบจะพักบอทสำหรับลูกค้ารายนี้เป็นเวลา 24 ชม. คุณสามารถตอบใน LINE OA หรือ CRM ได้เลยครับ</i>`,
+      { parse_mode: "HTML", reply_markup: resumeKb }
+    );
+    return ctx.answerCallbackQuery("⏸️ หยุดบอทให้ลูกค้าคนนี้แล้ว (24 ชม.)");
+  }
+
+  // ▶️ Case: Resume Bot for Lead
+  if (data.startsWith("resume_bot:")) {
+    const leadId = data.split(":")[1];
+    if (!leadId) return ctx.answerCallbackQuery("❌ ไม่พบรหัสลูกค้า");
+
+    const { data: leadRow, error: fetchErr } = await supabase
+      .from("crm_leads_v3")
+      .select("id, utm_data")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (fetchErr || !leadRow) {
+      return ctx.answerCallbackQuery("❌ ไม่พบข้อมูลลูกค้าในระบบ");
+    }
+
+    const currentUtmData = (leadRow.utm_data as Record<string, any>) || {};
+    const currentPrefs: Record<string, any> = {
+      ...((currentUtmData.preferences as Record<string, any>) || {}),
+      bot_paused: false,
+    };
+    delete currentPrefs.bot_paused_at;
+
+    const { error: updateErr } = await supabase
+      .from("crm_leads_v3")
+      .update({
+        utm_data: {
+          ...currentUtmData,
+          preferences: currentPrefs,
+        },
+      })
+      .eq("id", leadId);
+
+    if (updateErr) {
+      return ctx.answerCallbackQuery("❌ ไม่สามารถเปิดบอทได้");
+    }
+
+    const pauseKb = new InlineKeyboard().text("⏸️ หยุดบอทอีกครั้ง", `pause_bot:${leadId}`);
+    await ctx.reply(
+      `▶️ <b>เปิดการทำงานของบอทคืนแล้วครับ 🤖</b> (โดย ${adminName})`,
+      { parse_mode: "HTML", reply_markup: pauseKb }
+    );
+    return ctx.answerCallbackQuery("▶️ เปิดบอทคืนเรียบร้อยครับ 🤖");
   }
 
   // ❌ Case: Sold Property

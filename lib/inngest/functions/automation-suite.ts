@@ -207,7 +207,8 @@ export const debouncedCachePurge = inngest.createFunction(
 
         await Promise.allSettled([
           (async () => {
-            const { getPublicMapPins } = await import("@/lib/services/map-pins");
+            const { getPublicMapPins, invalidateMapPinsMemoryCache } = await import("@/lib/services/map-pins");
+            invalidateMapPinsMemoryCache();
             const payload = await getPublicMapPins();
             if (payload.pins && payload.pins.length > 0) {
               const res = await uploadToR2(
@@ -273,6 +274,16 @@ export const debouncedCachePurge = inngest.createFunction(
               results.feedLivingInsider = { ok: res.ok, bytes: xml.length };
             }
           })(),
+        ]);
+
+        // Purge Cloudflare Edge for the updated R2 static cache URLs so edge serves fresh snapshots immediately
+        const cdnOrigin = (process.env.NEXT_PUBLIC_CDN_URL?.trim() || "https://cdn.vccasset.com").replace(/\/+$/, "");
+        await purgeCloudflareCache([
+          `${cdnOrigin}/cache/map-pins.json`,
+          `${cdnOrigin}/cache/search-suggestions.json`,
+          `${cdnOrigin}/cache/popular-areas.json`,
+          `${cdnOrigin}/cache/feed-meta.xml`,
+          `${cdnOrigin}/cache/feed-livinginsider.xml`,
         ]);
 
         return results;

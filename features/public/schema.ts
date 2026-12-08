@@ -62,6 +62,7 @@ export const publicPropertyFilterSchema = z.object({
   bathrooms: z.coerce.number().optional(),
   unitLayout: z.string().optional(),
   maxContract: z.coerce.number().int().min(1).max(36).optional(),
+  maxAge: z.coerce.number().int().min(1).max(365).optional(),
   ids: z.array(z.string()).max(50).optional(),
   filter: z.enum(["hot_deals", "all"]).default("all").optional(),
   limit: z.coerce.number().int().min(1).max(100).default(12).optional(),

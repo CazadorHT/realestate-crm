@@ -89,6 +89,7 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
     availableContractTerms,
     availableTransitDistances,
     availableMinFloors,
+    availableMaxAges,
     availablePrices,
     availableSizes,
     availableStations,
@@ -255,6 +256,7 @@ export function MapExplorerClient({ initialPayload }: MapExplorerClientProps) {
           availableContractTerms={availableContractTerms}
           availableTransitDistances={availableTransitDistances}
           availableMinFloors={availableMinFloors}
+          availableMaxAges={availableMaxAges}
           availableStations={availableStations}
           allStations={allStations}
           properties={pins}

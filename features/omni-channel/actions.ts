@@ -33,6 +33,7 @@ export async function sendDirectReplyAction(
       .from("crm_leads_v3")
       .select(`
         source,
+        utm_data,
         identity:identities_v3!crm_leads_v3_identity_id_fkey (
           line_id,
           phone,
@@ -144,6 +145,32 @@ export async function sendDirectReplyAction(
       },
       tenant_id: tenantId || undefined,
     });
+
+    // 3.5 Auto-pause AI Bot (Human Handover) when admin replies directly
+    try {
+      const currentUtmData = (leadData?.utm_data as Record<string, any>) || {};
+      const currentPrefs = (currentUtmData.preferences as Record<string, any>) || {};
+      let pauseQuery = userSupabase
+        .from("crm_leads_v3")
+        .update({
+          utm_data: {
+            ...currentUtmData,
+            preferences: {
+              ...currentPrefs,
+              bot_paused: true,
+              bot_paused_at: new Date().toISOString(),
+            },
+          },
+        })
+        .eq("id", leadId);
+
+      if (tenantId) {
+        pauseQuery = pauseQuery.eq("tenant_id", tenantId);
+      }
+      await pauseQuery;
+    } catch (pauseErr) {
+      console.warn("[sendDirectReplyAction] Auto-pause bot failed:", pauseErr);
+    }
 
     revalidatePath("/protected/inbox");
     return { success: true, data: saved, error: pushWarning };
@@ -711,6 +738,7 @@ export async function sendPropertyCardAction(
       .from("crm_leads_v3")
       .select(`
         source,
+        utm_data,
         identity:identities_v3!crm_leads_v3_identity_id_fkey (
           line_id,
           phone,
@@ -794,6 +822,32 @@ export async function sendPropertyCardAction(
       },
       tenant_id: tenantId || undefined,
     });
+
+    // 3.5 Auto-pause AI Bot (Human Handover) when admin replies directly
+    try {
+      const currentUtmData = (leadData?.utm_data as Record<string, any>) || {};
+      const currentPrefs = (currentUtmData.preferences as Record<string, any>) || {};
+      let pauseQuery = userSupabase
+        .from("crm_leads_v3")
+        .update({
+          utm_data: {
+            ...currentUtmData,
+            preferences: {
+              ...currentPrefs,
+              bot_paused: true,
+              bot_paused_at: new Date().toISOString(),
+            },
+          },
+        })
+        .eq("id", leadId);
+
+      if (tenantId) {
+        pauseQuery = pauseQuery.eq("tenant_id", tenantId);
+      }
+      await pauseQuery;
+    } catch (pauseErr) {
+      console.warn("[sendPropertyCardAction] Auto-pause bot failed:", pauseErr);
+    }
 
     revalidatePath("/protected/inbox");
     return { success: true, data: saved, error: pushWarning };

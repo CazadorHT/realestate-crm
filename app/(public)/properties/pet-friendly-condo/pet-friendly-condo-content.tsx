@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import Image from "next/image";
 import { PropertySearchPage } from "@/components/public/PropertySearchPage";
+import { ExploreMapBanner } from "@/components/public/search/ExploreMapBanner";
 import { AppBreadcrumbs } from "@/components/common/AppBreadcrumbs";
 import { FaqAccordion } from "@/components/public/FaqAccordion";
 import { siteConfig } from "@/lib/site-config";
@@ -323,6 +324,16 @@ export async function PetFriendlyCondoPageContent({ locale }: { locale: string }
 
       {/* Pet Illustrations & Custom Agile Designs Section */}
       <PetFriendlyFeatureCards initialLanguage={language} />
+
+      {/* Contextual Map Banner (Pre-filtered to Pet-Friendly) */}
+      <div className="pt-6">
+        <ExploreMapBanner
+          language={language}
+          href={`${langPrefix}/map?pet_friendly=true`}
+          size="lg"
+          className="mb-4 sm:mb-6"
+        />
+      </div>
 
       {/* Main Search Component */}
       <div id="pet-condos-list" className="animate-fade-in-up delay-200 scroll-mt-20">

@@ -28,6 +28,7 @@ import {
   Maximize,
   BedDouble,
   CalendarClock,
+  History,
   ArrowUpRight,
 } from "lucide-react";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
@@ -55,17 +56,17 @@ import {
 
 const EXTRA_PANEL_STRINGS: Record<string, Record<string, string>> = {
   hide_extras: {
-    th: "ยุบตัวกรอง/ทำเล",
-    en: "Hide Tags & Areas",
-    cn: "隐藏标签和区域",
-    ru: "Скрыть теги и области"
+    th: "ซ่อน",
+    en: "Hide",
+    cn: "收起",
+    ru: "Скрыть",
   },
   show_extras: {
-    th: "แสดงตัวกรอง/ทำเล",
-    en: "Show Tags & Areas",
-    cn: "显示标签和区域",
-    ru: "Показать теги и области"
-  }
+    th: "ตัวกรอง/ทำเล",
+    en: "Filters",
+    cn: "筛选",
+    ru: "Фильтры",
+  },
 };
 
 const LOGO_PATHS: Record<string, string> = {
@@ -118,6 +119,8 @@ interface DesktopFiltersProps {
   setMaxTransitDist?: (v: string) => void;
   minFloor?: string;
   setMinFloor?: (v: string) => void;
+  maxAge?: string;
+  setMaxAge?: (v: string) => void;
   nearTrain: boolean;
   setNearTrain: (v: boolean) => void;
   petFriendly: boolean;
@@ -141,6 +144,7 @@ interface DesktopFiltersProps {
   availableContractTerms?: Record<string, number>;
   availableTransitDistances?: Record<string, number>;
   availableMinFloors?: Record<string, number>;
+  availableMaxAges?: Record<string, number>;
   availableStations: {
     name: string;
     count: number;
@@ -270,6 +274,8 @@ export function DesktopFilters({
   setMaxTransitDist,
   minFloor = "ALL",
   setMinFloor,
+  maxAge = "ALL",
+  setMaxAge,
   nearTrain,
   setNearTrain,
   petFriendly,
@@ -293,6 +299,7 @@ export function DesktopFilters({
   availableContractTerms = {},
   availableTransitDistances = {},
   availableMinFloors = {},
+  availableMaxAges = {},
   availableStations,
   allStations,
   availableProvinces,
@@ -652,6 +659,7 @@ export function DesktopFilters({
       (maxContract && maxContract !== "ALL") ||
       (maxTransitDist && maxTransitDist !== "ALL") ||
       (minFloor && minFloor !== "ALL") ||
+      (maxAge && maxAge !== "ALL") ||
       petFriendly ||
       fullyFurnished ||
       isForeigner ||
@@ -677,6 +685,7 @@ export function DesktopFilters({
     maxContract,
     maxTransitDist,
     minFloor,
+    maxAge,
     petFriendly,
     fullyFurnished,
     isForeigner,
@@ -699,6 +708,7 @@ export function DesktopFilters({
     if (maxContract && maxContract !== "ALL") count += 1;
     if (maxTransitDist && maxTransitDist !== "ALL") count += 1;
     if (minFloor && minFloor !== "ALL") count += 1;
+    if (maxAge && maxAge !== "ALL") count += 1;
     if ((minPrice && minPrice !== "0") || (maxPrice && maxPrice !== "0")) count += 1;
     if ((minSize && minSize !== "0") || (maxSize && maxSize !== "0")) count += 1;
     if (petFriendly) count += 1;
@@ -750,12 +760,12 @@ export function DesktopFilters({
   return (
     <div className="hidden xl:block">
       {/* Row 1: Core Search */}
-      <div className="grid grid-cols-12 gap-2 mb-3">
-        <div className="col-span-3 ">
+      <div className="flex items-center gap-2 mb-3">
+        <div className="flex-[1.6] min-w-[220px]">
           <MagicAiSearch keyword={keyword} setKeyword={setKeyword} />
         </div>
 
-        <div className="col-span-2">
+        <div className="flex-1 min-w-[130px]">
           <Select
             value={province}
             onValueChange={(val) => {
@@ -808,7 +818,7 @@ export function DesktopFilters({
           </Select>
         </div>
 
-        <div className="col-span-2">
+        <div className="flex-1 min-w-[145px]">
           <Select value={type} onValueChange={setType}>
             <SelectTrigger className="h-10! w-full rounded-xl border-slate-200 bg-white shadow-sm hover:shadow-md transition-all text-xs">
               <SelectValue placeholder={t("search.property_type")} />
@@ -857,8 +867,8 @@ export function DesktopFilters({
           </Select>
         </div>
 
-        <div className="col-span-3">
-          <div className="grid grid-cols-4 gap-1 h-10! bg-white  rounded-xl border border-slate-200 shadow-sm">
+        <div className="flex-[1.45] min-w-[295px]">
+          <div className="grid grid-cols-4 gap-1 p-1 h-10! bg-white rounded-xl border border-slate-200 shadow-sm">
             {[
               {
                 val: "ALL",
@@ -907,7 +917,162 @@ export function DesktopFilters({
           </div>
         </div>
 
-        <div className="col-span-2">
+        {/* Listing Freshness Filter (7 / 14 / 30 / 60 / 90 days based on updated_at) */}
+        {setMaxAge && (() => {
+          const isCnLang = language === "cn" || language === "zh";
+          const isAgeActive = Boolean(maxAge && maxAge !== "ALL");
+          const ageOptions: Array<{ value: string; dot: string; label: string }> = [
+            {
+              value: "ALL",
+              dot: "bg-slate-300",
+              label: t("common.all") || (language === "en" ? "All" : "ทั้งหมด"),
+            },
+            {
+              value: "7",
+              dot: "bg-emerald-500",
+              label:
+                language === "en"
+                  ? "Last 7 days"
+                  : isCnLang
+                    ? "近7天更新"
+                    : language === "ru"
+                      ? "За 7 дней"
+                      : "ไม่เกิน 7 วัน",
+            },
+            {
+              value: "14",
+              dot: "bg-emerald-500",
+              label:
+                language === "en"
+                  ? "Last 14 days"
+                  : isCnLang
+                    ? "近14天更新"
+                    : language === "ru"
+                      ? "За 14 дней"
+                      : "ไม่เกิน 14 วัน",
+            },
+            {
+              value: "30",
+              dot: "bg-amber-400",
+              label:
+                language === "en"
+                  ? "Last 30 days"
+                  : isCnLang
+                    ? "近30天更新"
+                    : language === "ru"
+                      ? "За 30 дней"
+                      : "ไม่เกิน 30 วัน",
+            },
+            {
+              value: "60",
+              dot: "bg-slate-400",
+              label:
+                language === "en"
+                  ? "Last 60 days"
+                  : isCnLang
+                    ? "近60天更新"
+                    : language === "ru"
+                      ? "За 60 дней"
+                      : "ไม่เกิน 60 วัน",
+            },
+            {
+              value: "90",
+              dot: "bg-slate-400",
+              label:
+                language === "en"
+                  ? "Last 90 days"
+                  : isCnLang
+                    ? "近90天更新"
+                    : language === "ru"
+                      ? "За 90 дней"
+                      : "ไม่เกิน 90 วัน",
+            },
+          ];
+          const currentLabel = isAgeActive
+            ? ageOptions.find((o) => o.value === maxAge)?.label || `≤ ${maxAge}d`
+            : language === "en"
+              ? "Freshness"
+              : isCnLang
+                ? "更新时间"
+                : language === "ru"
+                  ? "Актуальность"
+                  : "ความใหม่";
+
+          return (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className={cn(
+                    "h-10 w-[160px] px-3 rounded-xl border text-xs font-medium inline-flex items-center justify-between gap-1.5 transition-all shrink-0 shadow-sm hover:shadow-md",
+                    isAgeActive
+                      ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+                      : "bg-white border-slate-200 text-slate-700 hover:border-slate-300",
+                  )}
+                >
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <History className={cn("w-4 h-4 shrink-0", isAgeActive ? "text-emerald-600" : "text-emerald-500")} />
+                    <span className="truncate">{currentLabel}</span>
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52 p-1.5 rounded-xl">
+                <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 px-2 py-1">
+                  {language === "en"
+                    ? "Last Updated"
+                    : isCnLang
+                      ? "按更新时间筛选"
+                      : language === "ru"
+                        ? "Дата обновления"
+                        : "อัปเดตล่าสุด"}
+                </DropdownMenuLabel>
+                {ageOptions.map((opt) => {
+                  const isSelected = (maxAge || "ALL") === opt.value;
+                  const count = availableMaxAges[opt.value];
+                  const hasCount = typeof count === "number";
+                  const isDisabled = !isSelected && opt.value !== "ALL" && hasCount && count === 0;
+                  return (
+                    <DropdownMenuItem
+                      key={opt.value}
+                      disabled={isDisabled}
+                      onClick={() => setMaxAge(opt.value)}
+                      className={cn(
+                        "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs cursor-pointer",
+                        isSelected
+                          ? "bg-emerald-600 text-white font-semibold focus:bg-emerald-600 focus:text-white"
+                          : isDisabled
+                            ? "text-slate-400 opacity-60 cursor-not-allowed"
+                            : "text-slate-700 hover:bg-slate-50",
+                      )}
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <span className={cn("w-2 h-2 rounded-full shrink-0", isSelected ? "bg-white" : opt.dot)} />
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      {hasCount && (
+                        <span
+                          className={cn(
+                            "text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0",
+                            isSelected
+                              ? "bg-white/20 text-white"
+                              : count > 0
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-slate-100 text-slate-400",
+                          )}
+                        >
+                          {count}
+                        </span>
+                      )}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          );
+        })()}
+
+        <div className="w-[160px] shrink-0">
           <Select value={sort} onValueChange={setSort}>
             <SelectTrigger className="w-full h-10! rounded-xl border-slate-200 bg-white text-xs">
               <SelectValue placeholder={t("search.sort_by")} />
@@ -963,7 +1128,7 @@ export function DesktopFilters({
       </div>
 
       {/* Row 2: Secondary Filters */}
-      <div className="flex items-center gap-2 mb-3">
+      <div className="flex items-center gap-1.5 mb-3">
         <PriceRangeSelect
           currentPriceOption={currentPriceOption}
           flatPriceOptions={flatPriceOptions}
@@ -977,7 +1142,7 @@ export function DesktopFilters({
           setMaxPrice={setMaxPrice}
           setPriceType={setPriceType}
           placeholder={t("search.price_range")}
-          className="w-[200px]"
+          className="w-[144px] shrink-0"
         />
 
         <AreaSizeSelect
@@ -989,7 +1154,7 @@ export function DesktopFilters({
           setMinSize={setMinSize}
           setMaxSize={setMaxSize}
           placeholder={t("search.area_size") || "ขนาดพื้นที่"}
-          className="w-[190px]"
+          className="w-[140px] shrink-0"
         />
 
         {/* Combined 1-slot Bedrooms + Unit Layout Trigger -> ResponsiveDialog with live counts */}
@@ -1372,7 +1537,7 @@ export function DesktopFilters({
           t={t}
           language={language}
           getLocaleValue={getLocaleValue}
-          className="w-[180px]"
+          className="w-[160px] shrink-0"
         />
 
         {/* Minimum Contract / Short-Term Lease Filter (contextual: hidden when SALE-only) */}
@@ -1579,7 +1744,7 @@ export function DesktopFilters({
         <button
           onClick={() => setShowBottomPanel(!showBottomPanel)}
           className={cn(
-            "ml-auto h-10 px-3.5 flex items-center gap-2 text-xs font-bold rounded-xl border transition-all duration-250 shadow-xs cursor-pointer",
+            "ml-auto h-10 px-3 flex items-center gap-1.5 text-xs font-bold rounded-xl border transition-all duration-250 shadow-xs cursor-pointer whitespace-nowrap shrink-0",
             showBottomPanel
               ? "bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border-slate-200"
               : activeFilterCount > 0
@@ -1796,6 +1961,21 @@ export function DesktopFilters({
                           label={language === "en" ? `Floor ${minFloor}+` : language === "cn" || language === "zh" ? `${minFloor}层以上` : language === "ru" ? `От ${minFloor} этажа` : `ชั้น ${minFloor}+`}
                           onClear={() => setMinFloor("ALL")}
                           variant="slate"
+                        />
+                      )}
+                      {maxAge && maxAge !== "ALL" && setMaxAge && (
+                        <Badge
+                          label={
+                            language === "en"
+                              ? `Updated ≤ ${maxAge}d`
+                              : language === "cn" || language === "zh"
+                                ? `近${maxAge}天更新`
+                                : language === "ru"
+                                  ? `За ${maxAge} дн.`
+                                  : `อัปเดตไม่เกิน ${maxAge} วัน`
+                          }
+                          onClear={() => setMaxAge("ALL")}
+                          variant="emerald"
                         />
                       )}
                       {/* Price Badge */}

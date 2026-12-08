@@ -24,6 +24,7 @@ interface FilteringOptions {
   maxContract?: string;
   maxTransitDist?: string;
   minFloor?: string;
+  maxAge?: string;
   isForeigner: boolean;
   companyRegistered: boolean;
   isHotDeal: boolean;
@@ -50,7 +51,7 @@ export function usePropertyFiltering(
 ) {
   const {
     keyword, province, type, listingType, priceType, area,
-    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout = "ALL", maxContract = "ALL", maxTransitDist = "ALL", minFloor = "ALL",
+    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout = "ALL", maxContract = "ALL", maxTransitDist = "ALL", minFloor = "ALL", maxAge = "ALL",
     isForeigner, companyRegistered, isHotDeal, newListing = false, allowAirbnb,
     minPrice, maxPrice, minSize, maxSize, sort, transitStation,
     luxuryVilla, cbd,
@@ -330,6 +331,18 @@ export function usePropertyFiltering(
       }
     }
 
+    if (!excludeFilters.includes("maxAge") && maxAge && maxAge !== "ALL") {
+      const targetDays = Number(maxAge);
+      if (Number.isFinite(targetDays) && targetDays > 0) {
+        const rawDate = p.updated_at || p.created_at;
+        if (!rawDate) return false;
+        const ts = new Date(rawDate).getTime();
+        if (!Number.isFinite(ts)) return false;
+        const cutoffMs = Date.now() - targetDays * 24 * 60 * 60 * 1000;
+        if (ts < cutoffMs) return false;
+      }
+    }
+
     if (!excludeFilters.includes("price")) {
       const min = minPrice ? Number(minPrice) : 0;
       const max = maxPrice ? Number(maxPrice) : Infinity;
@@ -412,7 +425,7 @@ export function usePropertyFiltering(
     }
 
     return true;
-  }, [searchIntent, province, type, listingType, priceType, area, expandedSelectedAreaSet, nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, resolveMinTransitMeters, resolvePropertyUnitLayout, isForeigner, companyRegistered, isHotDeal, newListing, allowAirbnb, luxuryVilla, cbd, CBD_AREAS, minPrice, maxPrice, minSize, maxSize, transitStation]);
+  }, [searchIntent, province, type, listingType, priceType, area, expandedSelectedAreaSet, nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, maxAge, resolveMinTransitMeters, resolvePropertyUnitLayout, isForeigner, companyRegistered, isHotDeal, newListing, allowAirbnb, luxuryVilla, cbd, CBD_AREAS, minPrice, maxPrice, minSize, maxSize, transitStation]);
 
   // Single-Pass Engine (O(N))
   const results = useMemo(() => {
@@ -427,6 +440,8 @@ export function usePropertyFiltering(
     const contractTermCounts: Record<string, number> = { ALL: 0, "1": 0, "3": 0, "6": 0, "12": 0, "24": 0, "36": 0 };
     const transitDistCounts: Record<string, number> = { "300": 0, "500": 0, "800": 0 };
     const minFloorCounts: Record<string, number> = { "10": 0, "15": 0, "20": 0 };
+    const maxAgeCounts: Record<string, number> = { ALL: 0, "7": 0, "14": 0, "30": 0, "60": 0, "90": 0 };
+    const nowMs = Date.now();
 
     // Market Price Insight (O(N) RAM benchmark by project_id and area+type — 0 egress!)
     const projRentSums = new Map<string, { sum: number; count: number }>();
@@ -609,6 +624,22 @@ export function usePropertyFiltering(
         }
       }
 
+      if (checkMatch(p, ["maxAge"])) {
+        maxAgeCounts.ALL++;
+        const rawDate = p.updated_at || p.created_at;
+        if (rawDate) {
+          const ts = new Date(rawDate).getTime();
+          if (Number.isFinite(ts)) {
+            const ageDays = (nowMs - ts) / (24 * 60 * 60 * 1000);
+            if (ageDays <= 7) maxAgeCounts["7"]++;
+            if (ageDays <= 14) maxAgeCounts["14"]++;
+            if (ageDays <= 30) maxAgeCounts["30"]++;
+            if (ageDays <= 60) maxAgeCounts["60"]++;
+            if (ageDays <= 90) maxAgeCounts["90"]++;
+          }
+        }
+      }
+
       if (checkMatch(p, ["bedrooms"])) {
         bedroomCounts.ALL++;
         const beds = p.bedrooms || 0;
@@ -725,6 +756,7 @@ export function usePropertyFiltering(
       availableContractTerms: contractTermCounts,
       availableTransitDistances: transitDistCounts,
       availableMinFloors: minFloorCounts,
+      availableMaxAges: maxAgeCounts,
       availableStations: Array.from(stationMap.entries()).map(([name, val]) => ({
         name,
         count: val.count,
@@ -772,6 +804,7 @@ export function usePropertyFiltering(
       (maxContract && maxContract !== "ALL") ||
       (maxTransitDist && maxTransitDist !== "ALL") ||
       (minFloor && minFloor !== "ALL") ||
+      (maxAge && maxAge !== "ALL") ||
       minPrice || maxPrice || minSize || maxSize ||
       keyword || searchIntent || transitStation ||
       petFriendly || luxuryVilla || cbd || nearTrain ||
@@ -856,6 +889,7 @@ export function usePropertyFiltering(
     maxContract,
     maxTransitDist,
     minFloor,
+    maxAge,
     minPrice,
     maxPrice,
     minSize,

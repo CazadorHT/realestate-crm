@@ -180,6 +180,7 @@ function PropertySearchPageInner({
     availableContractTerms,
     availableTransitDistances,
     availableMinFloors,
+    availableMaxAges,
     availablePrices,
     availableSizes,
     availableStations,
@@ -403,7 +404,8 @@ function PropertySearchPageInner({
       filters.allowAirbnb ||
       (filters.maxContract && filters.maxContract !== "ALL") ||
       (filters.maxTransitDist && filters.maxTransitDist !== "ALL") ||
-      (filters.minFloor && filters.minFloor !== "ALL")
+      (filters.minFloor && filters.minFloor !== "ALL") ||
+      (filters.maxAge && filters.maxAge !== "ALL")
     );
 
     // 1. If user filtered by price range (and no other narrowing compound filters like keyword, bedrooms, type, area, quick filters)
@@ -675,6 +677,7 @@ function PropertySearchPageInner({
         availableContractTerms={availableContractTerms}
         availableTransitDistances={availableTransitDistances}
         availableMinFloors={availableMinFloors}
+        availableMaxAges={availableMaxAges}
         availableStations={availableStations}
         allStations={allStations}
         properties={inventorySource}

@@ -96,6 +96,10 @@ export function usePropertyFilters(
     if (!val || val === "ALL") return "ALL";
     return ["10", "15", "20"].includes(val) ? val : "ALL";
   };
+  const normalizeMaxAge = (val: string | null | undefined) => {
+    if (!val || val === "ALL") return "ALL";
+    return ["7", "14", "30", "60", "90"].includes(val) ? val : "ALL";
+  };
 
   const [unitLayout, setUnitLayout] = useState(
     () => searchParams.get("unit_layout") || "ALL",
@@ -108,6 +112,9 @@ export function usePropertyFilters(
   );
   const [minFloor, setMinFloor] = useState(
     () => normalizeMinFloor(searchParams.get("min_floor")),
+  );
+  const [maxAge, setMaxAge] = useState(
+    () => normalizeMaxAge(searchParams.get("max_age") || searchParams.get("maxAge")),
   );
   const [isForeigner, setIsForeigner] = useState(
     () => searchParams.get("foreigner") === "true",
@@ -167,6 +174,7 @@ export function usePropertyFilters(
     setMaxContract(normalizeMaxContract(searchParams.get("max_contract") || defaultFilters?.maxContract));
     setMaxTransitDist(normalizeTransitDist(searchParams.get("max_transit_dist")));
     setMinFloor(normalizeMinFloor(searchParams.get("min_floor")));
+    setMaxAge(normalizeMaxAge(searchParams.get("max_age") || searchParams.get("maxAge")));
     setLuxuryVilla(searchParams.get("luxury_villa") === "true" || (searchParams.get("luxury_villa") === null && !!defaultFilters?.luxuryVilla));
     setCbd(searchParams.get("cbd") === "true" || (searchParams.get("cbd") === null && !!defaultFilters?.cbd));
     
@@ -232,6 +240,8 @@ export function usePropertyFilters(
     if (maxContract !== "ALL" && maxContract !== defaultFilters?.maxContract) params.set("max_contract", maxContract); else params.delete("max_contract");
     if (maxTransitDist !== "ALL") params.set("max_transit_dist", maxTransitDist); else params.delete("max_transit_dist");
     if (minFloor !== "ALL") params.set("min_floor", minFloor); else params.delete("min_floor");
+    if (maxAge !== "ALL") params.set("max_age", maxAge); else params.delete("max_age");
+    params.delete("maxAge");
     if (isForeigner) params.set("foreigner", "true"); else params.delete("foreigner");
     if (companyRegistered) params.set("company_registered", "true"); else params.delete("company_registered");
     if (isHotDeal) params.set("hot_deal", "true"); else params.delete("hot_deal");
@@ -259,7 +269,7 @@ export function usePropertyFilters(
     }
   }, [
     keyword, type, listingType, priceType, minPrice, maxPrice, area, province,
-    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, isForeigner,
+    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, maxAge, isForeigner,
     companyRegistered, isHotDeal, newListing, allowAirbnb, luxuryVilla, cbd, minSize, maxSize, transitStation, sort,
     basePath, language, defaultFilters
   ]);
@@ -291,6 +301,7 @@ export function usePropertyFilters(
     setMaxContract(defaultFilters?.maxContract || "ALL");
     setMaxTransitDist("ALL");
     setMinFloor("ALL");
+    setMaxAge("ALL");
     setTransitStation(defaultTransitStation);
     setAiInsight(null);
   }, [defaultFilters, defaultTransitStation]);
@@ -313,6 +324,7 @@ export function usePropertyFilters(
     if (maxContract !== "ALL") p.set("max_contract", maxContract);
     if (maxTransitDist !== "ALL") p.set("max_transit_dist", maxTransitDist);
     if (minFloor !== "ALL") p.set("min_floor", minFloor);
+    if (maxAge !== "ALL") p.set("max_age", maxAge);
     if (isForeigner) p.set("foreigner", "true");
     if (companyRegistered) p.set("company_registered", "true");
     if (isHotDeal) p.set("hot_deal", "true");
@@ -328,7 +340,7 @@ export function usePropertyFilters(
     return p.toString();
   }, [
     debouncedKeyword, type, listingType, priceType, minPrice, maxPrice, area, province,
-    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, isForeigner,
+    nearTrain, petFriendly, fullyFurnished, bedrooms, unitLayout, maxContract, maxTransitDist, minFloor, maxAge, isForeigner,
     companyRegistered, isHotDeal, newListing, allowAirbnb, luxuryVilla, cbd, minSize, maxSize, transitStation, sort
   ]);
 
@@ -352,6 +364,7 @@ export function usePropertyFilters(
     if (updates.maxContract !== undefined) setMaxContract(normalizeMaxContract(updates.maxContract?.toString()));
     if (updates.maxTransitDist !== undefined) setMaxTransitDist(normalizeTransitDist(updates.maxTransitDist?.toString()));
     if (updates.minFloor !== undefined) setMinFloor(normalizeMinFloor(updates.minFloor?.toString()));
+    if (updates.maxAge !== undefined) setMaxAge(normalizeMaxAge(updates.maxAge?.toString()));
     if (updates.isHotDeal !== undefined) setIsHotDeal(updates.isHotDeal);
     if (updates.newListing !== undefined) setNewListing(Boolean(updates.newListing));
     if (updates.allowAirbnb !== undefined) setAllowAirbnb(updates.allowAirbnb);
@@ -382,6 +395,7 @@ export function usePropertyFilters(
     maxContract, setMaxContract,
     maxTransitDist, setMaxTransitDist,
     minFloor, setMinFloor,
+    maxAge, setMaxAge,
     isForeigner, setIsForeigner,
     companyRegistered, setCompanyRegistered,
     isHotDeal, setIsHotDeal,

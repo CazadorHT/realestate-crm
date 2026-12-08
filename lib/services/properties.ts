@@ -197,6 +197,7 @@ export interface GetPropertiesOptions {
   companyRegistered?: boolean;
   unitLayout?: string;
   maxContract?: number;
+  maxAge?: number;
   allowAirbnb?: boolean;
   luxuryVilla?: boolean;
   cbd?: boolean;
@@ -366,6 +367,10 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
             );
           }
         }
+        if (options.maxAge && options.maxAge > 0) {
+          const cutoffIso = new Date(Date.now() - options.maxAge * 24 * 60 * 60 * 1000).toISOString();
+          query = query.gte("updated_at", cutoffIso);
+        }
 
         if (options.transitStation) {
           const stationTokens = options.transitStation
@@ -512,6 +517,7 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
           !options.companyRegistered &&
           !options.allowAirbnb &&
           !options.maxContract &&
+          !options.maxAge &&
           !(options.unitLayout && options.unitLayout !== "ALL") &&
           !options.transitStation &&
           !options.q;

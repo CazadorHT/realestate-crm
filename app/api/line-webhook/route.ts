@@ -184,6 +184,10 @@ export async function POST(req: NextRequest) {
           await handleIncomingChannelMessage(event, areaTranslations);
         }
 
+        if (event.type === "message" && event.message?.type === "image" && event.source.type === "user") {
+          await handleIncomingImageMessage(event);
+        }
+
         if (event.type === "postback") {
           await handlePostbackEvent(event, areaTranslations);
         }
@@ -896,6 +900,75 @@ async function handleIncomingChannelMessage(
   );
 }
 
+async function handleIncomingImageMessage(event: LineEvent) {
+  const userId = event.source.userId;
+  if (!userId) return;
+
+  const supabase = createAdminClient();
+  const lineIdHash = generateBlindIndex(userId);
+  let activeLeadId: string | undefined;
+  let activeTenantId: string | undefined;
+  let isAlreadyPaused = false;
+
+  if (lineIdHash) {
+    const { data: leadRow } = await supabase
+      .from("crm_leads_v3")
+      .select("id, tenant_id, utm_data, identity:identities_v3!crm_leads_v3_identity_id_fkey!inner(id)")
+      .eq("identity.social_links->>line_id_hash", lineIdHash)
+      .maybeSingle();
+
+    if (leadRow) {
+      activeLeadId = leadRow.id;
+      activeTenantId = leadRow.tenant_id || undefined;
+      const prefs = ((leadRow.utm_data as Record<string, any>)?.preferences as Record<string, any>) || {};
+      isAlreadyPaused = prefs.bot_paused === true;
+
+      await saveOmniMessage({
+        lead_id: activeLeadId,
+        source: "LINE",
+        external_message_id: event.message?.id,
+        content: "[ลูกค้าส่งรูปภาพ]",
+        payload: { ...event, message_type: "image" },
+        direction: "INCOMING",
+        tenant_id: activeTenantId,
+      });
+    }
+  }
+
+  // Debounce Telegram image alerts (60s per user) in case customer sends multiple photos at once
+  try {
+    if (redis) {
+      const debounceKey = `line:img_alert:${userId}`;
+      const allowed = await redis.set(debounceKey, "1", { nx: true, ex: 60 });
+      if (!allowed) return;
+    }
+  } catch (e) {
+    console.warn("[LINE Image] Redis debounce error:", e);
+  }
+
+  let displayName = "ลูกค้า LINE";
+  try {
+    const profile = await getLineProfile(userId);
+    if (profile?.displayName) displayName = profile.displayName;
+  } catch (e) {}
+
+  try {
+    const safeName = displayName.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const statusNote = isAlreadyPaused
+      ? "<i>(บอทอยู่ในโหมดพักอยู่แล้ว)</i>"
+      : "<i>(หากต้องการเข้าตอบใน LINE OA กดปุ่ม \"⏸️ หยุดบอท\" ด้านล่างได้เลยครับ)</i>";
+    const tgMessage = `🖼️ <b>ลูกค้าส่งรูปภาพเข้ามาใน LINE!</b>\n\n<b>ผู้ติดต่อ:</b> ${safeName}\n${statusNote}`;
+    const tgKeyboard = activeLeadId ? buildLeadActionKeyboard(activeLeadId, null) : undefined;
+
+    await sendAdminNotification(tgMessage, {
+      parseMode: "HTML",
+      replyMarkup: tgKeyboard,
+    });
+  } catch (tgErr) {
+    console.error("[LINE Image] Telegram notification failed:", tgErr);
+  }
+}
+
 // ============================
 // Interactive Command Handler
 // ============================
@@ -912,15 +985,26 @@ async function handleInteractiveCommand(
   const lang = getUserLang(userId);
   const supabase = createAdminClient();
 
-  // --- 🛡️ 0. Check if Bot is Paused for this Lead (Human Handover Mode) ---
+  // --- 🛡️ 0. Check if Bot is Paused for this Lead (Human Handover Mode, 24h auto-resume) ---
   if (currentPrefs?.bot_paused === true) {
-    // Command to re-enable bot
-    if (text === "/bot on" || text === "/startbot" || text === "เปิดบอท") {
+    const isUnpauseCmd =
+      text === "/bot on" ||
+      text === "/startbot" ||
+      text === "เปิดบอท" ||
+      text.toLowerCase() === "resume bot";
+    const pausedAtTime = currentPrefs.bot_paused_at
+      ? new Date(currentPrefs.bot_paused_at).getTime()
+      : 0;
+    const isExpired =
+      pausedAtTime > 0 && Date.now() - pausedAtTime > 24 * 60 * 60 * 1000;
+
+    if (isUnpauseCmd || isExpired) {
       if (activeLeadId) {
-        const updatedPrefs = {
+        const updatedPrefs: Record<string, any> = {
           ...currentPrefs,
           bot_paused: false,
         };
+        delete updatedPrefs.bot_paused_at;
         await supabase
           .from("crm_leads_v3")
           .update({
@@ -931,13 +1015,38 @@ async function handleInteractiveCommand(
           })
           .eq("id", activeLeadId);
       }
-      await replyText(replyToken, "เปิดการทำงานของ AI Bot เรียบร้อยครับ 🤖");
+      if (isUnpauseCmd) {
+        await replyText(replyToken, "เปิดการทำงานของ AI Bot เรียบร้อยครับ 🤖");
+        return;
+      }
+      console.log(`[BOT] Bot pause expired (>24h) for lead ${activeLeadId}. Auto-resuming.`);
+    } else {
+      // If bot is paused, stay silent so human admin can chat
+      console.log(`[BOT] Bot is currently PAUSED for lead ${activeLeadId}. Ignoring automatic response.`);
       return;
     }
+  }
 
-    // If bot is paused, stay silent so human admin can chat
-    console.log(`[BOT] Bot is currently PAUSED for lead ${activeLeadId}. Ignoring automatic response.`);
-    return;
+  // --- 🛡️ 0.1 Race Condition Guard: If admin sent an OUTGOING message in the last 3 minutes, stay silent ---
+  if (activeLeadId) {
+    try {
+      const threeMinutesAgo = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+      const { data: recentAdminMsg } = await supabase
+        .from("omni_messages")
+        .select("id")
+        .eq("lead_id", activeLeadId)
+        .eq("direction", "OUTGOING")
+        .gte("created_at", threeMinutesAgo)
+        .limit(1)
+        .maybeSingle();
+
+      if (recentAdminMsg) {
+        console.log(`[BOT] Recent admin reply detected (<3m) for lead ${activeLeadId}. Staying silent.`);
+        return;
+      }
+    } catch (guardErr) {
+      console.warn("[BOT] Recent admin message guard check failed:", guardErr);
+    }
   }
 
   // --- เปลี่ยนภาษา ---
@@ -1144,10 +1253,21 @@ async function handleInteractiveCommand(
     text === "ติดต่อ" ||
     lowerText === "contact" ||
     lowerText === "admin" ||
+    lowerText === "agent" ||
     lowerText.includes("แอดมิน") ||
     lowerText.includes("เจ้าหน้าที่") ||
     lowerText.includes("คุยกับคน") ||
-    lowerText.includes("ติดต่อคน");
+    lowerText.includes("ติดต่อคน") ||
+    lowerText.includes("ขอเบอร์") ||
+    lowerText.includes("เบอร์โทร") ||
+    lowerText.includes("เบอร์ติดต่อ") ||
+    lowerText.includes("โทรติดต่อ") ||
+    lowerText.includes("ติดต่อกลับ") ||
+    lowerText.includes("คุยกับเจ้าของ") ||
+    lowerText.includes("phone number") ||
+    lowerText.includes("call me") ||
+    lowerText.includes("talk to human") ||
+    lowerText.includes("speak to human");
 
   if (isContactAdminTrigger) {
     // 1. ตอบกลับการ์ด Flex Message ตกลงจะติดต่อกลับอย่างสวยงาม

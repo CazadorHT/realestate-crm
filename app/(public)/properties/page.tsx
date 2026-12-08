@@ -14,6 +14,7 @@ import { MdOutlinePets } from "react-icons/md";
 import { FaBuilding } from "react-icons/fa6";
 import { CategoryNavigationCards } from "@/components/public/CategoryNavigationCards";
 import { ExploreMapBanner } from "@/components/public/search/ExploreMapBanner";
+import { ShortTermRentBanner } from "@/components/public/search/ShortTermRentBanner";
 import { FeaturedStoryCarousel } from "@/components/public/FeaturedStoryCarousel";
 import { PropertiesHeroBanner } from "@/components/public/PropertiesHeroBanner";
 import { normalizeProvinceInput } from "@/lib/utils/provinces";
@@ -351,7 +352,10 @@ export default async function PublicPropertiesPage(props: { searchParams: Promis
 
         <CategoryNavigationCards language={language} />
 
-        <ExploreMapBanner language={language} />
+        <div className="max-w-screen-2xl mx-auto px-5 md:px-6 lg:px-8 mb-8 sm:mb-10 grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+          <ExploreMapBanner language={language} className="max-w-none mx-0 px-0! mb-0! h-full flex" />
+          <ShortTermRentBanner language={language} className="max-w-none mx-0 px-0! mb-0! h-full flex" />
+        </div>
 
         <div id="properties-list-section" >
           <PropertySearchPage

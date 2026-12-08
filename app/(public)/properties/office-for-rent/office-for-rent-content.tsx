@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import Image from "next/image";
 import { PropertySearchPage } from "@/components/public/PropertySearchPage";
+import { ExploreMapBanner } from "@/components/public/search/ExploreMapBanner";
 import { AppBreadcrumbs } from "@/components/common/AppBreadcrumbs";
 import { siteConfig } from "@/lib/site-config";
 import { getSeoAlternates } from "@/lib/seo-utils";
@@ -264,6 +265,16 @@ export async function OfficeForRentPageContent({ locale }: { locale: string }) {
 
       {/* Feature Cards Grid (Compact & Premium) */}
       <OfficeForRentFeatureCards initialLanguage={language} />
+
+      {/* Contextual Map Banner (Pre-filtered to Office & Commercial) */}
+      <div className="pt-6">
+        <ExploreMapBanner
+          language={language}
+          href={`${langPrefix}/map?property_type=OFFICE_BUILDING,COMMERCIAL_BUILDING,HOME_OFFICE`}
+          size="lg"
+          className="mb-4 sm:mb-6"
+        />
+      </div>
 
       {/* Main Search Component */}
       <div id="offices-list" className="scroll-mt-20">

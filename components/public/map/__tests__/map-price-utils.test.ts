@@ -114,11 +114,13 @@ describe("map-price-utils", () => {
 
       const resTh = getPinProjectOrPropertyHeadline(pin, "th");
       expect(resTh.isProjectHeadline).toBe(true);
-      expect(resTh.primaryTitle).toBe("แอชตัน จุฬา-สีลม");
+      expect(resTh.primaryTitle).toBe("Ashton Chula-Silom");
+      expect(resTh.projectSubTitleTh).toBe("แอชตัน จุฬา-สีลม");
 
       const resEn = getPinProjectOrPropertyHeadline(pin, "en");
       expect(resEn.isProjectHeadline).toBe(true);
       expect(resEn.primaryTitle).toBe("Ashton Chula-Silom");
+      expect(resEn.projectSubTitleTh).toBeNull();
 
       const resCn = getPinProjectOrPropertyHeadline(pin, "cn");
       expect(resCn.isProjectHeadline).toBe(true);

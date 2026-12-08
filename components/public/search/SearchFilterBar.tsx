@@ -64,6 +64,8 @@ interface SearchFilterBarProps {
   setMaxTransitDist?: (v: string) => void;
   minFloor?: string;
   setMinFloor?: (v: string) => void;
+  maxAge?: string;
+  setMaxAge?: (v: string) => void;
   transitStation: string;
   setTransitStation: (v: string) => void;
   filteredLength: number;
@@ -85,6 +87,7 @@ interface SearchFilterBarProps {
   availableContractTerms?: Record<string, number>;
   availableTransitDistances?: Record<string, number>;
   availableMinFloors?: Record<string, number>;
+  availableMaxAges?: Record<string, number>;
   availableStations: {
     name: string;
     count: number;
@@ -159,6 +162,8 @@ export function SearchFilterBar({
   setMaxTransitDist,
   minFloor = "ALL",
   setMinFloor,
+  maxAge = "ALL",
+  setMaxAge,
   transitStation,
   setTransitStation,
   filteredLength,
@@ -174,6 +179,7 @@ export function SearchFilterBar({
   availableContractTerms,
   availableTransitDistances,
   availableMinFloors,
+  availableMaxAges,
   availableStations,
   availablePrices,
   availableSizes,
@@ -248,6 +254,7 @@ export function SearchFilterBar({
       (maxContract && maxContract !== "ALL") ||
       (maxTransitDist && maxTransitDist !== "ALL") ||
       (minFloor && minFloor !== "ALL") ||
+      (maxAge && maxAge !== "ALL") ||
       keyword ||
       transitStation ||
       nearTrain ||
@@ -363,6 +370,7 @@ export function SearchFilterBar({
       (maxContract && maxContract !== "ALL") ||
       (maxTransitDist && maxTransitDist !== "ALL") ||
       (minFloor && minFloor !== "ALL") ||
+      (maxAge && maxAge !== "ALL") ||
       keyword ||
       transitStation ||
       nearTrain ||
@@ -658,6 +666,8 @@ export function SearchFilterBar({
           setMaxTransitDist={setMaxTransitDist}
           minFloor={minFloor}
           setMinFloor={setMinFloor}
+          maxAge={maxAge}
+          setMaxAge={setMaxAge}
           availableProvinces={availableProvinces}
           availableAreas={availableAreas}
           availableTypes={availableTypes}
@@ -668,6 +678,7 @@ export function SearchFilterBar({
           availableContractTerms={availableContractTerms}
           availableTransitDistances={availableTransitDistances}
           availableMinFloors={availableMinFloors}
+          availableMaxAges={availableMaxAges}
           availableStations={availableStations}
           allStations={allStations}
           filteredLength={filteredLength}
@@ -727,6 +738,8 @@ export function SearchFilterBar({
           setMaxTransitDist={setMaxTransitDist}
           minFloor={minFloor}
           setMinFloor={setMinFloor}
+          maxAge={maxAge}
+          setMaxAge={setMaxAge}
           nearTrain={nearTrain}
           setNearTrain={setNearTrain}
           petFriendly={petFriendly}
@@ -752,6 +765,7 @@ export function SearchFilterBar({
           availableContractTerms={availableContractTerms}
           availableTransitDistances={availableTransitDistances}
           availableMinFloors={availableMinFloors}
+          availableMaxAges={availableMaxAges}
           availableProvinces={availableProvinces}
           availableTypes={availableTypes}
           availableListingTypes={availableListingTypes}

@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import Image from "next/image";
 import { PropertySearchPage } from "@/components/public/PropertySearchPage";
+import { ExploreMapBanner } from "@/components/public/search/ExploreMapBanner";
 import { AppBreadcrumbs } from "@/components/common/AppBreadcrumbs";
 import { siteConfig } from "@/lib/site-config";
 import { getSeoAlternates } from "@/lib/seo-utils";
@@ -266,6 +267,16 @@ export async function LuxuryVillaPageContent({ locale }: { locale: string }) {
 
       {/* Feature Cards Grid (Compact & Premium) */}
       <LuxuryVillaFeatureCards initialLanguage={language} />
+
+      {/* Contextual Map Banner (Pre-filtered to Luxury Villas) */}
+      <div className="bg-[#0B1120] pt-6">
+        <ExploreMapBanner
+          language={language}
+          href={`${langPrefix}/map?luxury_villa=true`}
+          size="lg"
+          className="mb-2 sm:mb-4"
+        />
+      </div>
 
       {/* Main Search Component */}
       <div id="villas-list" className="bg-[#0B1120] text-slate-300 py-6 border-t border-slate-800/80 scroll-mt-20">

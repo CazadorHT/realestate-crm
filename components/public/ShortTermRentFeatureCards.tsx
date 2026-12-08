@@ -14,7 +14,7 @@ export function ShortTermRentFeatureCards({
   const language = clientLanguage || initialLanguage || "th";
 
   return (
-    <section className="max-w-screen-2xl mx-auto px-5 md:px-6 lg:px-8 mb-16 mt-12">
+    <section className="max-w-screen-2xl mx-auto px-5 md:px-6 lg:px-8 mt-12">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 md:gap-8">
         {/* Card 1: Flexible Leases */}
         <div className="group bg-white rounded-3xl border border-slate-200/60 p-6 flex flex-col shadow-xs hover:shadow-md hover:-translate-y-1 transition-all duration-300">

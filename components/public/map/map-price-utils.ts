@@ -184,7 +184,12 @@ export function formatCompactPillAmount(
 export function getPinProjectOrPropertyHeadline(
   pin: SlimMapPin,
   language: string = "th"
-): { primaryTitle: string; secondarySubtitle: string | null; isProjectHeadline: boolean } {
+): {
+  primaryTitle: string;
+  projectSubTitleTh: string | null;
+  secondarySubtitle: string | null;
+  isProjectHeadline: boolean;
+} {
   const localizedUnitTitle =
     (language === "en" && pin.title_en) ||
     (language === "cn" && pin.title_cn) ||
@@ -192,23 +197,36 @@ export function getPinProjectOrPropertyHeadline(
     pin.title ||
     "";
 
-  const projTh = pin.projects?.name_th || pin.project_name || null;
-  const projEn = pin.projects?.name_en || projTh || null;
-  const projCn = pin.project_name_cn || projEn || projTh || null;
-  const projRu = pin.project_name_ru || projEn || projTh || null;
+  const projTh = (pin.projects?.name_th || pin.project_name || "").trim() || null;
+  const projEn = (pin.projects?.name_en || "").trim() || null;
+  const projCn = (pin.project_name_cn || "").trim() || projEn || projTh || null;
+  const projRu = (pin.project_name_ru || "").trim() || projEn || projTh || null;
 
-  const localizedProjectName =
-    language === "en"
-      ? projEn
+  // On Thai site (th): prioritize English project name as primary headline,
+  // with Thai project name directly below as secondary project subtitle.
+  const isThai = language === "th";
+  const localizedProjectName = isThai
+    ? projEn || projTh
+    : language === "en"
+      ? projEn || projTh
       : language === "cn"
         ? projCn
         : language === "ru"
           ? projRu
-          : projTh || projEn;
+          : projEn || projTh;
+
+  const projectSubTitleTh =
+    isThai &&
+    projEn &&
+    projTh &&
+    projEn.toLowerCase() !== projTh.toLowerCase()
+      ? projTh
+      : null;
 
   if (localizedProjectName && localizedProjectName.trim() !== "") {
     return {
       primaryTitle: localizedProjectName.trim(),
+      projectSubTitleTh,
       secondarySubtitle:
         localizedUnitTitle && localizedUnitTitle.trim() !== localizedProjectName.trim()
           ? localizedUnitTitle.trim()
@@ -227,6 +245,7 @@ export function getPinProjectOrPropertyHeadline(
 
   return {
     primaryTitle: localizedUnitTitle || "-",
+    projectSubTitleTh: null,
     secondarySubtitle: localizedArea,
     isProjectHeadline: false,
   };

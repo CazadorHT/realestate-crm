@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PropertySearchPage } from "@/components/public/PropertySearchPage";
+import { ExploreMapBanner } from "@/components/public/search/ExploreMapBanner";
 import { AppBreadcrumbs } from "@/components/common/AppBreadcrumbs";
 import { siteConfig } from "@/lib/site-config";
 import { getServerTranslations, normalizeLocale, getLangPrefix } from "@/lib/i18n";
@@ -343,6 +344,16 @@ export async function ShortTermRentPageContent({ locale }: { locale: string }) {
 
       {/* Feature Highlights Grid */}
       <ShortTermRentFeatureCards initialLanguage={language} />
+
+      {/* Contextual Map Banner (Pre-filtered to Short-Term Rentals 1-6 months) */}
+      <div className="pt-6">
+        <ExploreMapBanner
+          language={language}
+          href={`${langPrefix}/map?listing_type=RENT&max_contract=6`}
+          size="lg"
+          className="mb-4 sm:mb-6"
+        />
+      </div>
 
       {/* Main Interactive Search & Listings */}
       <div id="short-term-list" className="scroll-mt-20">

@@ -196,6 +196,8 @@ interface MobileFiltersProps {
   setMaxTransitDist?: (v: string) => void;
   minFloor?: string;
   setMinFloor?: (v: string) => void;
+  maxAge?: string;
+  setMaxAge?: (v: string) => void;
   availableProvinces: { name: string; count: number }[];
   availableAreas: any[];
   availableTypes: Record<string, number>;
@@ -216,6 +218,7 @@ interface MobileFiltersProps {
   availableContractTerms?: Record<string, number>;
   availableTransitDistances?: Record<string, number>;
   availableMinFloors?: Record<string, number>;
+  availableMaxAges?: Record<string, number>;
   availableStations: {
     name: string;
     count: number;
@@ -300,6 +303,8 @@ export function MobileFilters({
   setMaxTransitDist,
   minFloor = "ALL",
   setMinFloor,
+  maxAge = "ALL",
+  setMaxAge,
   availableProvinces,
   availableAreas,
   availableTypes,
@@ -310,6 +315,7 @@ export function MobileFilters({
   availableContractTerms = {},
   availableTransitDistances = {},
   availableMinFloors = {},
+  availableMaxAges = {},
   availableStations,
   filteredLength,
   showAllProvincesMobile,
@@ -1455,7 +1461,7 @@ export function MobileFilters({
                         <label className="text-sm font-medium text-slate-900">
                           {t("search.needs")}
                         </label>
-                        <div className="flex bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
+                        <div className="grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm">
                           {[
                             { val: "ALL", label: t("common.all") },
                             { val: "SALE", label: t("search.buy") },
@@ -1829,6 +1835,75 @@ export function MobileFilters({
                         </div>
                       )}
 
+                      {setMaxAge && (
+                        <div className="space-y-3">
+                          <label className="text-sm font-medium text-slate-900">
+                            {language === "en"
+                              ? "Listing Freshness (Last Updated)"
+                              : language === "cn" || language === "zh"
+                                ? "房源更新时间"
+                                : language === "ru"
+                                  ? "Актуальность (обновлено)"
+                                  : "ความใหม่ของทรัพย์ (อัปเดตล่าสุด)"}
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            {["ALL", "7", "14", "30", "60", "90"].map((days) => {
+                              const isSelected = (maxAge || "ALL") === days;
+                              const count = availableMaxAges[days];
+                              const hasCount = typeof count === "number";
+                              const isDisabled = !isSelected && days !== "ALL" && hasCount && count === 0;
+                              const dotColor =
+                                days === "7" || days === "14"
+                                  ? "bg-emerald-500"
+                                  : days === "30"
+                                    ? "bg-amber-400"
+                                    : "bg-slate-400";
+                              return (
+                                <button
+                                  key={days}
+                                  type="button"
+                                  disabled={isDisabled}
+                                  onClick={() => setMaxAge(isSelected && days !== "ALL" ? "ALL" : days)}
+                                  className={cn(
+                                    "h-9 px-3 rounded-xl border transition-all font-medium text-xs flex items-center gap-1.5",
+                                    isSelected
+                                      ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                                      : isDisabled
+                                        ? "bg-slate-50 text-slate-300 border-slate-100 opacity-60 cursor-not-allowed"
+                                        : "bg-white text-slate-700 border-slate-200",
+                                  )}
+                                >
+                                  {days !== "ALL" && (
+                                    <span className={cn("w-2 h-2 rounded-full shrink-0", isSelected ? "bg-white" : dotColor)} />
+                                  )}
+                                  <span>
+                                    {days === "ALL"
+                                      ? t("common.all")
+                                      : language === "en"
+                                        ? `≤ ${days}d`
+                                        : language === "cn" || language === "zh"
+                                          ? `近${days}天`
+                                          : language === "ru"
+                                            ? `≤ ${days} дн.`
+                                            : `ไม่เกิน ${days} วัน`}
+                                  </span>
+                                  {hasCount && (
+                                    <span
+                                      className={cn(
+                                        "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                                        isSelected ? "bg-white/20 text-white" : "bg-emerald-50 text-emerald-700",
+                                      )}
+                                    >
+                                      {count}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
                       {setMinFloor && (
                         <div className="space-y-3">
                           <label className="text-sm font-medium text-slate-900">
@@ -2051,6 +2126,21 @@ export function MobileFilters({
               }
               onClear={() => setMinFloor("ALL")}
               variant="slate"
+            />
+          )}
+          {maxAge && maxAge !== "ALL" && setMaxAge && (
+            <MobileBadge
+              label={
+                language === "en"
+                  ? `≤ ${maxAge}d`
+                  : language === "cn" || language === "zh"
+                    ? `近${maxAge}天`
+                    : language === "ru"
+                      ? `≤ ${maxAge} дн.`
+                      : `≤ ${maxAge} วัน`
+              }
+              onClear={() => setMaxAge("ALL")}
+              variant="emerald"
             />
           )}
           {transitStation &&

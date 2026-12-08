@@ -305,6 +305,7 @@ export function buildLeadActionKeyboard(leadId: string, phone: string | null) {
   
   const kb = new InlineKeyboard()
     .text("🙋‍♂️ รับงาน (Claim)", `claim_lead:${leadId}`)
+    .text("⏸️ หยุดบอท", `pause_bot:${leadId}`)
     .row();
 
   if (cleanPhone) {

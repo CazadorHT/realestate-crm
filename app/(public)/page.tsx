@@ -23,6 +23,8 @@ import { getLocalizedField } from "@/lib/i18n";
 import { getPublicProjects } from "@/features/public/projects";
 import { getTransitLinesWithStations } from "@/features/public/stations";
 import { CategoryNavigationCards } from "@/components/public/CategoryNavigationCards";
+import { ExploreMapBanner } from "@/components/public/search/ExploreMapBanner";
+import { ShortTermRentBanner } from "@/components/public/search/ShortTermRentBanner";
 
 // Critical Above-the-Fold components (Stay static for visual stability)
 import { BrandIntroLoader } from "@/components/public/BrandIntroLoader";
@@ -305,6 +307,11 @@ export default async function LandingPage(props: { locale?: string } = {}) {
       </div>
 
       <CategoryNavigationCards language={language} />
+
+      <div className="max-w-screen-2xl mx-auto px-5 md:px-6 lg:px-8 mb-8 sm:mb-10 grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+        <ExploreMapBanner language={language} className="max-w-none mx-0 px-0! mb-0! h-full flex" />
+        <ShortTermRentBanner language={language} className="max-w-none mx-0 px-0! mb-0! h-full flex" />
+      </div>
       
       <div className="min-h-[80px] md:min-h-[100px]">
         <StatsBand />
