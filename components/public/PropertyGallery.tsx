@@ -683,8 +683,9 @@ export function PropertyGallery({
           {/* Desktop View All Button */}
           <div className="absolute bottom-4 right-4 lg:bottom-6 lg:right-6 z-30">
             <Button
+              type="button"
               variant="secondary"
-              className="bg-white/80 hover:bg-white text-slate-900 shadow-md h-9 lg:h-10 px-3 lg:px-4 rounded-xl text-sm font-semibold"
+              className="bg-white/80 hover:bg-white text-slate-900 shadow-md h-9 lg:h-10 px-3 lg:px-4 rounded-xl text-sm font-semibold cursor-pointer"
               onClick={() => setOpen(true)}
             >
               <ImageIcon className="w-4 h-4 mr-1.5 lg:mr-2" />

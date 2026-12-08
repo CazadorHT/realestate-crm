@@ -96,7 +96,7 @@ export function PropertyFormStepper({
     <div
       id="tour-property-form-stepper"
       className={cn(
-        isKeyboardOpen ? "relative" : "sticky top-16 z-20",
+        isKeyboardOpen ? "relative" : "sticky top-16 z-30",
         "bg-white/95 backdrop-blur-md py-2 sm:py-3 rounded-xl sm:rounded-2xl shadow-sm border border-slate-100 mb-4 sm:mb-6 px-2 sm:px-4 overflow-hidden",
       )}
     >

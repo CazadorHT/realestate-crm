@@ -50,6 +50,15 @@ describe("duplicate-detection", () => {
     expect(result.matchReasons).toContain("โครงการเดียวกัน");
     expect(result.matchReasons).toContain("ราคาขายเท่ากัน");
     expect(result.matchReasons).toContain("ราคาเช่าใกล้เคียง");
+    expect(result.differences.map((d) => d.field)).toEqual(
+      expect.arrayContaining(["rental_price", "province", "owner"]),
+    );
+    expect(result.differences.find((d) => d.field === "rental_price")).toEqual({
+      field: "rental_price",
+      label: "ราคาเช่า",
+      incomingValue: "฿60,000/ด.",
+      existingValue: "฿65,000/ด.",
+    });
   });
 
   it("matches identical addresses properly using fuzzball.ratio when project_id is absent", async () => {

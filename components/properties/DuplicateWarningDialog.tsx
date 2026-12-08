@@ -13,6 +13,8 @@ import {
   ExternalLink,
   Calendar,
   ImageOff,
+  CheckCircle2,
+  GitCompareArrows,
 } from "lucide-react";
 import type { DuplicateMatch } from "@/lib/duplicate-detection";
 
@@ -221,27 +223,73 @@ export function DuplicateWarningDialog({
                   )}
                 </div>
 
-                {/* Match Reasons + Action Link */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex flex-wrap gap-1.5">
-                    {match.matchReasons.map((reason, i) => (
-                      <span
-                        key={i}
-                        className="text-[11px] bg-background px-2 py-0.5 rounded-md border text-slate-700"
-                      >
-                        {reason}
-                      </span>
-                    ))}
+                {/* Match Reasons & Differences + Action Link */}
+                <div className="space-y-2 pt-1 border-t border-slate-200/70">
+                  {/* จุดที่เหมือนกัน */}
+                  {match.matchReasons.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                        <CheckCircle2 className="h-3 w-3 shrink-0" />
+                        <span>จุดที่เหมือนกัน</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {match.matchReasons.map((reason, i) => (
+                          <span
+                            key={i}
+                            className="text-[11px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-md border border-emerald-200/80"
+                          >
+                            {reason}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* จุดที่แตกต่าง */}
+                  {match.differences && match.differences.length > 0 ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+                        <GitCompareArrows className="h-3 w-3 shrink-0" />
+                        <span>จุดที่แตกต่าง (ทรัพย์ใหม่ vs ประกาศเดิม)</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {match.differences.map((diff, i) => {
+                          const existingText =
+                            diff.field === "owner" && match.owner_name
+                              ? match.owner_name
+                              : diff.existingValue;
+                          return (
+                            <span
+                              key={`${diff.field}-${i}`}
+                              className="text-[11px] bg-amber-50 text-amber-900 px-2 py-0.5 rounded-md border border-amber-200"
+                            >
+                              <strong className="font-semibold">{diff.label}:</strong>{" "}
+                              <span className="text-blue-700 font-medium">{diff.incomingValue}</span>
+                              <span className="mx-1 text-amber-600/80">→ เดิม</span>
+                              <span className="text-slate-700">{existingText}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 px-2.5 py-1 rounded-md">
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                      <span>ข้อมูลหลักเหมือนกันทุกจุด (มีโอกาสเป็นทรัพย์ซ้ำสูงมาก)</span>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end pt-0.5">
+                    <a
+                      href={`/protected/properties/${match.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline shrink-0"
+                    >
+                      เปิดดูประกาศเดิม
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
                   </div>
-                  <a
-                    href={`/protected/properties/${match.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline shrink-0"
-                  >
-                    เปิดดูประกาศเดิม
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
                 </div>
               </div>
             </div>

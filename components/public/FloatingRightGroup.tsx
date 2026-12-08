@@ -41,13 +41,13 @@ export function FloatingRightGroup() {
   return (
     <div 
       className={cn(
-        "fixed right-4 md:right-6 bottom-6 z-40 flex flex-col-reverse items-end gap-3 transition-all duration-500 w-10 md:w-12",
+        "fixed right-4 md:right-6 bottom-6 z-40 flex flex-col-reverse items-end gap-3 transition-all duration-500 w-10 md:w-12 pointer-events-none",
         transformClass
       )}
     >
       <FloatingActionMenu />
       {/* Hide ONLY ChatWidget on mobile in property detail pages */}
-      <div className={isPropertyDetail ? "hidden xl:block" : "block"}>
+      <div className={cn("pointer-events-auto", isPropertyDetail ? "hidden xl:block" : "block")}>
         <ChatWidget />
       </div>
       <FloatingContactDial />

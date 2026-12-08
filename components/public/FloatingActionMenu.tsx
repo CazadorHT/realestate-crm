@@ -81,7 +81,7 @@ export function FloatingActionMenu() {
       {/* Scroll To Top Button */}
       <Button
         size="icon"
-        className="h-10 w-10 rounded-full shadow-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-all duration-300 animate-in fade-in slide-in-from-bottom-2"
+        className="pointer-events-auto h-10 w-10 rounded-full shadow-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-all duration-300 animate-in fade-in slide-in-from-bottom-2"
         onClick={scrollToTop}
         aria-label="Scroll to top"
       >

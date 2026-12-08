@@ -64,6 +64,7 @@ export function SortableImageItem({
       style={style}
       className={cn(
         "relative group aspect-square bg-muted rounded-lg overflow-hidden border-2 transition-shadow",
+        !isDragging && "isolate",
         isDragging && "opacity-50 border-primary shadow-xl",
         !isDragging &&
           image.is_cover &&
@@ -129,7 +130,7 @@ export function SortableImageItem({
           {...attributes}
           {...listeners}
           className={cn(
-            "absolute top-1 left-1 z-29 p-1.5 sm:p-2 rounded-md cursor-grab active:cursor-grabbing",
+            "absolute top-1 left-1 z-20 p-1.5 sm:p-2 rounded-md cursor-grab active:cursor-grabbing",
             "bg-black/40 sm:bg-black/50 hover:bg-primary text-white transition-colors",
             "touch-none select-none",
           )}
