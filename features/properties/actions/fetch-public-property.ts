@@ -156,8 +156,9 @@ export async function getPublicPropertyDetail(slugOrId: string): Promise<Propert
           .is("deleted_at", null)
           .eq("id", archivedId)
           .maybeSingle();
-        if (archivedRes.data?.id) {
-          rawRow = archivedRes.data;
+        const archivedData = archivedRes.data as unknown as RawPublicPropertyRow | null;
+        if (archivedData?.id) {
+          rawRow = archivedData;
           error = null;
         }
       }
