@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAuthContext } from "@/lib/authz";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { type UserRole } from "@/lib/auth-shared";
 import { logAudit } from "@/lib/audit";
 import { validateRoleUpdate } from "../utils";
@@ -25,13 +26,18 @@ export async function updateUserRoleAction(
     const validation = validateRoleUpdate(ctx.user.id, userId, ctx.role);
     if (!validation.success) return validation;
 
-    // 3) Update role
-    const { error } = await ctx.supabase
+    // 3) Update role using Admin Client (authorized above via requireAuthContext + validateRoleUpdate)
+    //    because `profiles` UPDATE RLS only allows updating own row (`id = auth.uid()`),
+    //    which otherwise silently updates 0 rows with error=null.
+    const adminClient = createAdminClient();
+    const { data: updatedProfile, error } = await adminClient
       .from("profiles")
       .update({ role: newRole })
-      .eq("id", userId);
+      .eq("id", userId)
+      .select("id, role")
+      .single();
 
-    if (error) {
+    if (error || !updatedProfile) {
       console.error("Update role error:", error);
       return { success: false, message: "เกิดข้อผิดพลาดในการอัปเดตบทบาท" };
     }
