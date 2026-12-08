@@ -26,9 +26,11 @@ export async function updateUserRoleAction(
     const validation = validateRoleUpdate(ctx.user.id, userId, ctx.role);
     if (!validation.success) return validation;
 
-    // 3) Update role using Admin Client (authorized above via requireAuthContext + validateRoleUpdate)
-    //    because `profiles` UPDATE RLS only allows updating own row (`id = auth.uid()`),
-    //    which otherwise silently updates 0 rows with error=null.
+    // 3) Sync role across all 3 sources of truth using Admin Client
+    //    (authorized above via requireAuthContext + validateRoleUpdate):
+    //    (a) `profiles.role` (settings/users UI)
+    //    (b) `identities_v3.role` (V3 DB source of truth)
+    //    (c) Supabase Auth `app_metadata.role` (stateless JWT claim read first by lib/authz.ts)
     const adminClient = createAdminClient();
     const { data: updatedProfile, error } = await adminClient
       .from("profiles")
@@ -40,6 +42,32 @@ export async function updateUserRoleAction(
     if (error || !updatedProfile) {
       console.error("Update role error:", error);
       return { success: false, message: "เกิดข้อผิดพลาดในการอัปเดตบทบาท" };
+    }
+
+    // Sync identities_v3.role (ignore if row doesn't exist yet)
+    const { error: identityErr } = await adminClient
+      .from("identities_v3")
+      .update({ role: newRole })
+      .eq("id", userId);
+    if (identityErr) {
+      console.error("Update identities_v3 role error:", identityErr);
+    }
+
+    // Sync Supabase Auth app_metadata.role so stateless JWT claim reflects the new role
+    try {
+      const { data: existingAuthUser } = await adminClient.auth.admin.getUserById(userId);
+      const mergedAppMeta = {
+        ...(existingAuthUser?.user?.app_metadata || {}),
+        role: newRole,
+      };
+      const { error: authErr } = await adminClient.auth.admin.updateUserById(userId, {
+        app_metadata: mergedAppMeta,
+      });
+      if (authErr) {
+        console.error("Update auth app_metadata.role error:", authErr);
+      }
+    } catch (authSyncErr) {
+      console.error("Sync auth app_metadata.role failed:", authSyncErr);
     }
 
     await logAudit(ctx, {
