@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getDynamicSearchSuggestionsAction } from "@/features/public/popular-areas";
 import { isR2WorkerConfigured, uploadToR2 } from "@/lib/r2-worker";
 
@@ -8,12 +8,15 @@ export async function GET() {
   try {
     const suggestions = await getDynamicSearchSuggestionsAction();
     if (Array.isArray(suggestions) && suggestions.length > 0 && isR2WorkerConfigured()) {
-      void uploadToR2(
-        "cache/search-suggestions.json",
-        JSON.stringify(suggestions),
-        "application/json; charset=utf-8",
-        "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
-      );
+      const serialized = JSON.stringify(suggestions);
+      after(async () => {
+        await uploadToR2(
+          "cache/search-suggestions.json",
+          serialized,
+          "application/json; charset=utf-8",
+          "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
+        );
+      });
     }
     return NextResponse.json(suggestions, {
       status: 200,

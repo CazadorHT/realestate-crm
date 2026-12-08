@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import {
   getPublicMapPins,
   invalidateMapPinsMemoryCache,
@@ -22,14 +22,18 @@ export async function GET(request: NextRequest) {
     const payload = await getPublicMapPins();
     const shouldCacheOnCdn = payload.pins.length > 0 && !isCacheBust;
 
-    // Opportunistically warm/refresh static R2 snapshot when /api/public/map-pins is hit
+    // Opportunistically warm/refresh static R2 snapshot after response is sent
+    // so Vercel keeps the function alive until the R2 PUT completes (no AbortError)
     if (payload.pins.length > 0 && isR2WorkerConfigured()) {
-      void uploadToR2(
-        "cache/map-pins.json",
-        JSON.stringify(payload),
-        "application/json; charset=utf-8",
-        "public, max-age=60, s-maxage=31536000, stale-while-revalidate=86400"
-      );
+      const serialized = JSON.stringify(payload);
+      after(async () => {
+        await uploadToR2(
+          "cache/map-pins.json",
+          serialized,
+          "application/json; charset=utf-8",
+          "public, max-age=60, s-maxage=31536000, stale-while-revalidate=86400"
+        );
+      });
     }
 
     const headers: Record<string, string> = shouldCacheOnCdn

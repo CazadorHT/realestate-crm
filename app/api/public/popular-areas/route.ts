@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getPopularAreasAction, getPublicProvincesAction } from "@/features/public/popular-areas";
 import { isR2WorkerConfigured, uploadToR2 } from "@/lib/r2-worker";
 export const dynamic = 'force-dynamic'; // เพิ่มบรรทัดนี้
@@ -22,12 +22,15 @@ export async function GET(request: Request) {
     // 2) Handle default mode: Fetch popular areas using the shared action
     const popularAreas = await getPopularAreasAction(requestedProvince);
     if (!requestedProvince && Array.isArray(popularAreas) && popularAreas.length > 0 && isR2WorkerConfigured()) {
-      void uploadToR2(
-        "cache/popular-areas.json",
-        JSON.stringify(popularAreas),
-        "application/json; charset=utf-8",
-        "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
-      );
+      const serialized = JSON.stringify(popularAreas);
+      after(async () => {
+        await uploadToR2(
+          "cache/popular-areas.json",
+          serialized,
+          "application/json; charset=utf-8",
+          "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
+        );
+      });
     }
     return NextResponse.json(popularAreas, {
       headers: {

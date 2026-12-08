@@ -78,73 +78,94 @@ export async function getPublicPropertyDetail(slugOrId: string): Promise<Propert
     )
   `;
 
-  let query = supabase.from("properties_core").select(publicColumns).eq("status", 1); // 1 = ACTIVE in V3
+  // Resolve Slug vs UUID (Primary fast path: ACTIVE via anon RLS; fallback: Soft-Archived/Sold/Rented via admin)
+  const PUBLIC_SOFT_ARCHIVE_STATUSES = [2, 3, 4, 5, 6]; // UNDER_OFFER, RESERVED, SOLD, RENTED, ARCHIVED (never DRAFT=0)
 
-  // Resolve Slug vs UUID
-  if (UUID_RE.test(slugOrId)) {
-    query = query.eq("id", slugOrId);
-  } else {
-    let resolvedId: string | null = null;
+  const resolvePropertyId = async (client: any, allowedStatuses: number[]): Promise<string | null> => {
+    if (UUID_RE.test(slugOrId)) return slugOrId;
 
-    // 1. Primary fast lookup: indexed `properties_core.slug` column (B-tree partial index)
-    const { data: coreBySlug } = await supabase
+    // 1. Primary fast lookup: indexed `properties_core.slug` column
+    let slugQuery = client
       .from("properties_core")
       .select("id")
-      .eq("slug", slugOrId)
-      .eq("status", 1)
+      .eq("slug", slugOrId);
+    slugQuery =
+      allowedStatuses.length === 1
+        ? slugQuery.eq("status", allowedStatuses[0])
+        : slugQuery.in("status", allowedStatuses);
+    const { data: coreBySlug } = await slugQuery
       .is("deleted_at", null)
       .maybeSingle();
 
-    if (coreBySlug?.id) {
-      resolvedId = coreBySlug.id;
-    }
+    if (coreBySlug?.id) return coreBySlug.id;
 
-    // 2. Fallback: slug stored in `meta_data->>slug` (expression B-tree index)
-    if (!resolvedId) {
-      const { data: byMeta } = await supabase
-        .from("properties_details")
-        .select("property_id")
-        .filter("meta_data->>slug", "eq", slugOrId)
-        .maybeSingle();
-      if (byMeta?.property_id) {
-        resolvedId = byMeta.property_id;
-      }
-    }
+    // 2. Fallback: slug stored in `meta_data->>slug`
+    const { data: byMeta } = await client
+      .from("properties_details")
+      .select("property_id")
+      .filter("meta_data->>slug", "eq", slugOrId)
+      .maybeSingle();
+    if (byMeta?.property_id) return byMeta.property_id;
 
-    // 3. Fallback: slug stored in `address_info.slug` (GIN index)
-    if (!resolvedId) {
-      const { data: byAddress } = await supabase
-        .from("properties_details")
-        .select("property_id")
-        .contains("address_info", { slug: slugOrId })
-        .maybeSingle();
-      if (byAddress?.property_id) {
-        resolvedId = byAddress.property_id;
-      }
-    }
+    // 3. Fallback: slug stored in `address_info.slug`
+    const { data: byAddress } = await client
+      .from("properties_details")
+      .select("property_id")
+      .contains("address_info", { slug: slugOrId })
+      .maybeSingle();
+    if (byAddress?.property_id) return byAddress.property_id;
 
-    // Check property_slug_history for old/historical slug (301 Permanent Redirect System)
-    if (!resolvedId) {
-      const { data: byHistory } = await supabase
-        .from("property_slug_history")
-        .select("property_id")
-        .eq("old_slug", slugOrId)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (byHistory?.property_id) {
-        resolvedId = byHistory.property_id;
-      }
-    }
+    // 4. Check property_slug_history for old/historical slug (301 Permanent Redirect System)
+    const { data: byHistory } = await client
+      .from("property_slug_history")
+      .select("property_id")
+      .eq("old_slug", slugOrId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (byHistory?.property_id) return byHistory.property_id;
 
-    if (!resolvedId) {
-      return null;
-    }
+    return null;
+  };
 
-    query = query.eq("id", resolvedId);
+  let rawRow: any = null;
+  let error: any = null;
+
+  // Fast path: ACTIVE listing via anon client (keep main query builder first for deterministic query order)
+  let query = supabase.from("properties_core").select(publicColumns).eq("status", 1);
+  const activeId = await resolvePropertyId(supabase, [1]);
+  if (activeId) {
+    const res = await query.eq("id", activeId).maybeSingle();
+    rawRow = res.data;
+    error = res.error;
   }
 
-  const { data: rawRow, error } = await query.maybeSingle();
+  // Soft-Archive SEO fallback: allow SOLD / RENTED / ARCHIVED / RESERVED / UNDER_OFFER
+  // to render with an off-market banner + similar active listings instead of 404.
+  // Strictly excludes DRAFT (0) and soft-deleted rows (deleted_at IS NOT NULL).
+  if (!rawRow && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const { createAdminClient } = await import("@/lib/supabase/admin");
+      const adminClient = createAdminClient();
+      const archivedId = activeId || (await resolvePropertyId(adminClient, PUBLIC_SOFT_ARCHIVE_STATUSES));
+      if (archivedId) {
+        const archivedRes = await adminClient
+          .from("properties_core")
+          .select(publicColumns)
+          .in("status", PUBLIC_SOFT_ARCHIVE_STATUSES)
+          .is("deleted_at", null)
+          .eq("id", archivedId)
+          .maybeSingle();
+        if (archivedRes.data?.id) {
+          rawRow = archivedRes.data;
+          error = null;
+        }
+      }
+    } catch (fallbackErr) {
+      console.error("[getPublicPropertyDetail] Soft-archive fallback error:", fallbackErr);
+    }
+  }
+
   const rawData = rawRow as unknown as RawPublicPropertyRow | null;
   if (error || !rawData) return null;
 

@@ -222,8 +222,14 @@ export const smartPropertyMatchAlert = inngest.createFunction(
 );
 
 /**
- * 3. Stale Listing Watchdog
- * Runs every Monday at 09:00 AM ICT (02:00 UTC) to flag ACTIVE properties not updated in 60+ days.
+ * 3. Stale Listing Watchdog & Auto-Archive
+ * Runs every Monday at 09:00 AM ICT (02:00 UTC):
+ *  - Auto-archives ACTIVE listings with no updates:
+ *      • RENT (listing_type = 1): > 90 days  -> status = ARCHIVED (6)
+ *      • SALE / SALE_AND_RENT (listing_type in [0, 2]): > 180 days -> status = ARCHIVED (6)
+ *    (Strictly uses ARCHIVED so SOLD/RENTED revenue metrics remain untouched; public URLs stay live via Soft-Archive SEO banner.)
+ *  - Sends a Telegram + Admin notification summary and triggers debounced cache purge if any listings were archived.
+ *  - Still flags upcoming stale ACTIVE listings (> 45 days) for early owner verification.
  */
 export const staleListingWatchdog = inngest.createFunction(
   {
@@ -232,9 +238,117 @@ export const staleListingWatchdog = inngest.createFunction(
     triggers: [{ cron: "0 2 * * 1" }],
   },
   async ({ step }) => {
+    const RENT_ARCHIVE_DAYS = 90;
+    const SALE_ARCHIVE_DAYS = 180;
+    const WARN_DAYS = 45;
+
+    // Step 1: Auto-Archive overdue ACTIVE listings (90d Rent / 180d Sale & Sale+Rent)
+    const archivedResult = await step.run("auto-archive-overdue-listings", async () => {
+      const supabase = createAdminClient();
+      const now = Date.now();
+      const rentCutoff = new Date(now - RENT_ARCHIVE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+      const saleCutoff = new Date(now - SALE_ARCHIVE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+
+      const [rentRes, saleRes] = await Promise.all([
+        supabase
+          .from("properties_core")
+          .select("id, slug, listing_type, updated_at, details:properties_details(title)")
+          .eq("status", 1) // ACTIVE
+          .eq("listing_type", 1) // RENT
+          .is("deleted_at", null)
+          .lt("updated_at", rentCutoff)
+          .order("updated_at", { ascending: true })
+          .limit(200),
+        supabase
+          .from("properties_core")
+          .select("id, slug, listing_type, updated_at, details:properties_details(title)")
+          .eq("status", 1) // ACTIVE
+          .in("listing_type", [0, 2]) // SALE, SALE_AND_RENT
+          .is("deleted_at", null)
+          .lt("updated_at", saleCutoff)
+          .order("updated_at", { ascending: true })
+          .limit(200),
+      ]);
+
+      if (rentRes.error) throw rentRes.error;
+      if (saleRes.error) throw saleRes.error;
+
+      const rentRows = rentRes.data || [];
+      const saleRows = saleRes.data || [];
+      const allOverdue = [...rentRows, ...saleRows];
+
+      if (allOverdue.length === 0) {
+        return {
+          archivedCount: 0,
+          rentArchivedCount: 0,
+          saleArchivedCount: 0,
+          archivedSlugs: [] as string[],
+          sampleTitles: [] as string[],
+        };
+      }
+
+      const idsToArchive = allOverdue.map((r: any) => r.id as string);
+      const { error: updateErr } = await supabase
+        .from("properties_core")
+        .update({ status: 6 }) // 6 = ARCHIVED (never SOLD/RENTED)
+        .in("id", idsToArchive)
+        .eq("status", 1);
+
+      if (updateErr) throw updateErr;
+
+      const sampleTitles = allOverdue.slice(0, 5).map((row: any) => {
+        const d = Array.isArray(row.details) ? row.details[0] : row.details;
+        const t = d?.title;
+        return typeof t === "string"
+          ? t
+          : t?.th || t?.en || `Property #${String(row.id).slice(0, 8)}`;
+      });
+      const archivedSlugs = allOverdue
+        .map((r: any) => r.slug as string | null)
+        .filter((s): s is string => Boolean(s));
+
+      return {
+        archivedCount: idsToArchive.length,
+        rentArchivedCount: rentRows.length,
+        saleArchivedCount: saleRows.length,
+        archivedSlugs,
+        sampleTitles,
+      };
+    });
+
+    // Step 2: Purge public caches + R2 snapshots + Extension Redis if any properties were archived
+    if (archivedResult.archivedCount > 0) {
+      await step.run("purge-cache-after-auto-archive", async () => {
+        const detailPaths = archivedResult.archivedSlugs.flatMap((s) => [
+          `/properties/${s}`,
+          `/en/properties/${s}`,
+          `/zh/properties/${s}`,
+          `/ru/properties/${s}`,
+        ]);
+        await inngest.send({
+          name: "cache.purge.requested",
+          data: {
+            paths: [
+              "/",
+              "/properties",
+              "/map",
+              "/api/public/map-pins",
+              "/api/public/search-suggestions",
+              "/api/public/popular-areas",
+              ...detailPaths.slice(0, 60),
+            ],
+            tags: ["properties", "public-properties", "property-facets"],
+            redisKeys: ["vcc_ext_active_props_v6:all"],
+            reason: `auto_archive_stale_${archivedResult.archivedCount}`,
+          },
+        });
+      });
+    }
+
+    // Step 3: Fetch remaining ACTIVE listings stale > 45 days (early heads-up before Auto-Archive)
     const staleListings = await step.run("fetch-stale-listings", async () => {
       const supabase = createAdminClient();
-      const cutoff = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
+      const cutoff = new Date(Date.now() - WARN_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
       const { data, error } = await supabase
         .from("properties_core")
@@ -254,38 +368,68 @@ export const staleListingWatchdog = inngest.createFunction(
       });
     });
 
-    if (staleListings.length === 0) {
-      return { ok: true, staleCount: 0 };
+    if (archivedResult.archivedCount === 0 && staleListings.length === 0) {
+      return { ok: true, archivedCount: 0, staleCount: 0 };
     }
 
     await step.run("notify-stale-listings", async () => {
       try {
         const { notifyAdminsAction } = await import("@/lib/actions/notifications");
         const { sendAdminNotification } = await import("@/lib/telegram");
-        const sampleTitles = staleListings
-          .slice(0, 3)
-          .map((p) => p.title)
-          .join(", ");
-        await notifyAdminsAction({
-          title: `🧹 พบทรัพย์ค้างอัปเดตเกิน 45 วัน (${staleListings.length} รายการ)`,
-          message: `กรุณาตรวจสอบสถานะห้องว่าง/ราคา: ${sampleTitles}${staleListings.length > 3 ? " และอื่นๆ" : ""}`,
-          type: "INFO",
-          link: "/protected/properties",
-        });
 
-        const bulletList = staleListings
-          .slice(0, 5)
-          .map((p, idx) => `${idx + 1}. ${p.title}`)
-          .join("\n");
-        await sendAdminNotification(
-          `🧹 <b>เช็คห้องว่างประจำสัปดาห์ (ค้างอัปเดต > 45 วัน: ${staleListings.length} รายการ)</b>\n${bulletList}${staleListings.length > 5 ? `\n...และอีก ${staleListings.length - 5} รายการ` : ""}\n👉 กรุณาเช็คกับเจ้าของว่าห้องยังว่าง/ราคาเปลี่ยนหรือไม่`
-        );
+        if (archivedResult.archivedCount > 0) {
+          const archivedBullets = archivedResult.sampleTitles
+            .map((title, idx) => `${idx + 1}. ${title}`)
+            .join("\n");
+
+          await notifyAdminsAction({
+            title: `📦 Auto-Archive ทรัพย์ค้างอัปเดต ${archivedResult.archivedCount} รายการ`,
+            message: `เช่า > ${RENT_ARCHIVE_DAYS} วัน: ${archivedResult.rentArchivedCount} รายการ | ขาย > ${SALE_ARCHIVE_DAYS} วัน: ${archivedResult.saleArchivedCount} รายการ (เปลี่ยนสถานะเป็น ARCHIVED แล้ว หน้าลิงก์เดิมยังเปิดได้เพื่อรักษา SEO)`,
+            type: "INFO",
+            link: "/protected/properties",
+          });
+
+          await sendAdminNotification(
+            `📦 <b>Auto-Archive ทรัพย์ค้างอัปเดต (${archivedResult.archivedCount} รายการ)</b>\n` +
+              `• ปล่อยเช่าค้าง > ${RENT_ARCHIVE_DAYS} วัน: <b>${archivedResult.rentArchivedCount}</b> รายการ\n` +
+              `• ขาย/ขายและเช่าค้าง > ${SALE_ARCHIVE_DAYS} วัน: <b>${archivedResult.saleArchivedCount}</b> รายการ\n` +
+              `${archivedBullets}${archivedResult.archivedCount > 5 ? `\n...และอีก ${archivedResult.archivedCount - 5} รายการ` : ""}\n` +
+              `✅ เปลี่ยนเป็นสถานะ <code>ARCHIVED</code> แล้ว (ไม่กระทบยอดปิดดีล SOLD/RENTED และลิงก์เก่าไม่ 404)`
+          );
+        }
+
+        if (staleListings.length > 0) {
+          const sampleTitles = staleListings
+            .slice(0, 3)
+            .map((p) => p.title)
+            .join(", ");
+          await notifyAdminsAction({
+            title: `🧹 พบทรัพย์ค้างอัปเดตเกิน ${WARN_DAYS} วัน (${staleListings.length} รายการ)`,
+            message: `กรุณาตรวจสอบสถานะห้องว่าง/ราคา ก่อนระบบจัดเก็บอัตโนมัติ: ${sampleTitles}${staleListings.length > 3 ? " และอื่นๆ" : ""}`,
+            type: "INFO",
+            link: "/protected/properties",
+          });
+
+          const bulletList = staleListings
+            .slice(0, 5)
+            .map((p, idx) => `${idx + 1}. ${p.title}`)
+            .join("\n");
+          await sendAdminNotification(
+            `🧹 <b>เช็คห้องว่างประจำสัปดาห์ (ค้างอัปเดต > ${WARN_DAYS} วัน: ${staleListings.length} รายการ)</b>\n${bulletList}${staleListings.length > 5 ? `\n...และอีก ${staleListings.length - 5} รายการ` : ""}\n👉 กรุณาเช็คกับเจ้าของก่อนครบกำหนด Auto-Archive (เช่า 90 วัน / ขาย 180 วัน)`
+          );
+        }
       } catch (err) {
         console.error("[staleListingWatchdog] Notification error:", err);
       }
     });
 
-    return { ok: true, staleCount: staleListings.length };
+    return {
+      ok: true,
+      archivedCount: archivedResult.archivedCount,
+      rentArchivedCount: archivedResult.rentArchivedCount,
+      saleArchivedCount: archivedResult.saleArchivedCount,
+      staleCount: staleListings.length,
+    };
   },
 );
 

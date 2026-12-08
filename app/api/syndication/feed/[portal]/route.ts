@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { after, NextRequest } from "next/server";
 import { gzipSync } from "zlib";
 import { generateLivingInsiderXML } from "@/lib/services/syndication";
 import { generateMetaCatalogFeed } from "@/lib/services/meta-catalog";
@@ -91,12 +91,14 @@ export async function GET(
 
       const xml = await generateMetaCatalogFeed(isForceRefresh);
       if (isValidFeedXml(xml) && isR2WorkerConfigured()) {
-        void uploadToR2(
-          "cache/feed-meta.xml",
-          xml,
-          "application/xml; charset=utf-8",
-          "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
-        );
+        after(async () => {
+          await uploadToR2(
+            "cache/feed-meta.xml",
+            xml,
+            "application/xml; charset=utf-8",
+            "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+          );
+        });
       }
       return createCompressedResponse(xml, "ORIGIN");
     }
@@ -109,12 +111,14 @@ export async function GET(
 
       const xml = await generateLivingInsiderXML();
       if (isValidFeedXml(xml) && isR2WorkerConfigured()) {
-        void uploadToR2(
-          "cache/feed-livinginsider.xml",
-          xml,
-          "application/xml; charset=utf-8",
-          "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
-        );
+        after(async () => {
+          await uploadToR2(
+            "cache/feed-livinginsider.xml",
+            xml,
+            "application/xml; charset=utf-8",
+            "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+          );
+        });
       }
       return createCompressedResponse(xml, "ORIGIN");
     }
