@@ -35,8 +35,8 @@ export async function updateUserRoleAction(
 
     // Fetch current target profile + actor display name for clear audit & Telegram alerts
     const [{ data: beforeTarget }, { data: actorProfile }] = await Promise.all([
-      adminClient.from("profiles").select("full_name, role").eq("id", userId).maybeSingle(),
-      adminClient.from("profiles").select("full_name").eq("id", ctx.user.id).maybeSingle(),
+      adminClient.from("profiles").select("full_name, nickname, role").eq("id", userId).maybeSingle(),
+      adminClient.from("profiles").select("full_name, nickname").eq("id", ctx.user.id).maybeSingle(),
     ]);
     const oldRole = (beforeTarget?.role as UserRole | undefined) || null;
 
@@ -44,7 +44,7 @@ export async function updateUserRoleAction(
       .from("profiles")
       .update({ role: newRole })
       .eq("id", userId)
-      .select("id, full_name, role")
+      .select("id, full_name, nickname, role")
       .single();
 
     if (error || !updatedProfile) {
@@ -90,10 +90,31 @@ export async function updateUserRoleAction(
     // 🔔 Notify Admins about the role change (human-readable name + old->new role + actor)
     try {
       const { notifyAdminsAction } = await import("@/lib/actions/notifications");
-      const targetName = updatedProfile.full_name || targetEmail || `User #${userId.slice(0, 8)}`;
+      const formatPerson = (
+        fullName?: string | null,
+        nickname?: string | null,
+        fallback?: string
+      ) => {
+        const name = fullName?.trim();
+        const nick = nickname?.trim();
+        if (name && nick && nick.toLowerCase() !== name.toLowerCase()) {
+          return `${name} (${nick})`;
+        }
+        return name || nick || fallback || "Unknown";
+      };
+
+      const targetName = formatPerson(
+        updatedProfile.full_name,
+        updatedProfile.nickname,
+        targetEmail || `User #${userId.slice(0, 8)}`
+      );
       const emailSuffix =
-        targetEmail && targetEmail !== targetName ? ` (${targetEmail})` : "";
-      const actorName = actorProfile?.full_name || ctx.user.email || "Admin";
+        targetEmail && targetEmail !== targetName ? ` · ${targetEmail}` : "";
+      const actorName = formatPerson(
+        actorProfile?.full_name,
+        actorProfile?.nickname,
+        ctx.user.email || "Admin"
+      );
       const oldRoleLabel = oldRole ? `${ROLE_LABELS[oldRole] || oldRole} (${oldRole})` : null;
       const newRoleLabel = `${ROLE_LABELS[newRole] || newRole} (${newRole})`;
       const roleTransition = oldRoleLabel
