@@ -3,8 +3,13 @@
 import { generateText } from "./gemini";
 import { logAiUsage } from "@/features/ai-monitor/actions";
 import { createClient } from "@/lib/supabase/server";
+import { getCachedGeoDictionary } from "@/lib/ai/crm-geo-dict";
 import {
   HAS_THAI_CHAR,
+  type GeoDictEntry,
+  findMatchingGeoEntries,
+  formatGeoPromptHint,
+  replaceThaiWithCrmDict,
   stripResidualThai,
 } from "@/app/api/extension/polish-property/seo-title-guard";
 
@@ -37,6 +42,15 @@ async function translateToLanguage(
     ru: "Russian",
   };
 
+  // For plain-text titles/labels translated into non-Thai languages, inject CRM's official station & area translations
+  let geoDict: GeoDictEntry[] = [];
+  let geoHintBlock = "";
+  if (contentType === "plain" && targetLang !== "th") {
+    geoDict = await getCachedGeoDictionary().catch(() => [] as GeoDictEntry[]);
+    const matchedGeo = findMatchingGeoEntries(text, geoDict);
+    geoHintBlock = formatGeoPromptHint(matchedGeo);
+  }
+
   const prompt = `
     You are a professional translator and real estate marketing expert.
     Translate the following ${contentType === "html" ? "HTML content" : "text"} accurately into ${langMap[targetLang]}.
@@ -55,7 +69,7 @@ async function translateToLanguage(
         ? `
     5. STRICT LANGUAGE PURITY: NEVER leave any Thai characters (ก-ฮ) untranslated in the ${langMap[targetLang]} output. Translate or transliterate all Thai project names, districts, areas, and BTS/MRT station names into natural ${langMap[targetLang]} (for Chinese/Russian, official English brand/project names are acceptable, but Thai script is strictly forbidden).`
         : ""
-    }
+    }${geoHintBlock}
 
     TEXT TO TRANSLATE:
     ${text}
@@ -112,21 +126,30 @@ async function translateToLanguage(
       throw new Error("Translation Result is empty");
     }
 
-    // Guard: For plain-text titles/labels in non-Thai languages, ensure zero Thai script leaked through
+    // Guard: For plain-text titles/labels in non-Thai languages, replace any leaked CRM station/area names first (0ms),
+    // then run targeted AI retry if Thai still remains, and strip residual Thai as final safety net.
     if (contentType === "plain" && targetLang !== "th" && HAS_THAI_CHAR.test(translatedText)) {
-      try {
-        const retryPrompt = `Rewrite the following ${langMap[targetLang]} real estate text so it contains ZERO Thai characters (ก-ฮ). Translate or transliterate any remaining Thai project name, area, or BTS/MRT station name into natural ${langMap[targetLang]} (official English project names are allowed in Chinese/Russian). Return ONLY the rewritten text.\n\n${translatedText}`;
-        const retryResult = await generateText(retryPrompt, modelName, 0, { systemInstruction });
-        const retryClean = retryResult.text
-          .trim()
-          .replace(/^```[a-zA-Z]*\n?/g, "")
-          .replace(/\n?```$/g, "")
-          .trim();
-        if (retryClean) {
-          translatedText = retryClean;
+      if (geoDict.length > 0) {
+        translatedText = replaceThaiWithCrmDict(translatedText, targetLang, geoDict);
+      }
+      if (HAS_THAI_CHAR.test(translatedText)) {
+        try {
+          const retryPrompt = `Rewrite the following ${langMap[targetLang]} real estate text so it contains ZERO Thai characters (ก-ฮ). Translate or transliterate any remaining Thai project name, area, or BTS/MRT station name into natural ${langMap[targetLang]} (official English project names are allowed in Chinese/Russian). Return ONLY the rewritten text.${geoHintBlock}\n\n${translatedText}`;
+          const retryResult = await generateText(retryPrompt, modelName, 0, { systemInstruction });
+          const retryClean = retryResult.text
+            .trim()
+            .replace(/^```[a-zA-Z]*\n?/g, "")
+            .replace(/\n?```$/g, "")
+            .trim();
+          if (retryClean) {
+            translatedText =
+              geoDict.length > 0
+                ? replaceThaiWithCrmDict(retryClean, targetLang, geoDict)
+                : retryClean;
+          }
+        } catch (retryErr) {
+          console.warn(`[AI Translation] Thai-leak cleanup retry failed for ${targetLang}:`, retryErr);
         }
-      } catch (retryErr) {
-        console.warn(`[AI Translation] Thai-leak cleanup retry failed for ${targetLang}:`, retryErr);
       }
       if (HAS_THAI_CHAR.test(translatedText)) {
         translatedText = stripResidualThai(translatedText);
