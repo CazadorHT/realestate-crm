@@ -60,6 +60,68 @@ type Props = {
   onAddAreaAction: () => Promise<boolean | void> | void;
 };
 
+const SEO_TITLE_LIMITS = {
+  th: { min: 45, max: 68 },
+  en: { min: 45, max: 62 },
+  cn: { min: 20, max: 35 },
+  ru: { min: 45, max: 65 },
+} as const;
+
+function SeoTitleLengthHint({
+  value,
+  lang,
+  isEn,
+}: {
+  value?: string | null;
+  lang: keyof typeof SEO_TITLE_LIMITS;
+  isEn: boolean;
+}) {
+  const text = (value ?? "").trim();
+  const len = text.length;
+  const { min, max } = SEO_TITLE_LIMITS[lang];
+  const hasThaiLeak = lang !== "th" && /[\u0E00-\u0E7F]/.test(text);
+
+  if (len === 0) return null;
+
+  const isOptimal = len >= min && len <= max;
+  const isOver = len > max;
+
+  const badgeClass = isOver
+    ? "text-amber-700 bg-amber-50 border-amber-200"
+    : isOptimal
+      ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+      : "text-slate-500 bg-slate-100 border-slate-200";
+
+  return (
+    <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+      {hasThaiLeak ? (
+        <span className="text-amber-700 font-medium">
+          {isEn ? "⚠️ Contains Thai characters" : "⚠️ มีอักษรไทยปนอยู่"}
+        </span>
+      ) : (
+        <span className="text-slate-400">
+          {isOver
+            ? isEn
+              ? "May be truncated on Google"
+              : "ยาวเกิน Google อาจตัดเป็น ..."
+            : isOptimal
+              ? isEn
+                ? "Good SEO length"
+                : "ความยาว SEO กำลังดี"
+              : isEn
+                ? `Recommended ${min}–${max} chars`
+                : `แนะนำ ${min}–${max} ตัวอักษร`}
+        </span>
+      )}
+      <span
+        className={`inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums ${badgeClass}`}
+      >
+        {len}/{max}
+      </span>
+    </div>
+  );
+}
+
 export function QuickInfoSection({
   popularAreas,
   isAddingArea,
@@ -327,6 +389,7 @@ export function QuickInfoSection({
                     />
                   </div>
                 </FormControl>
+                <SeoTitleLengthHint value={field.value} lang="th" isEn={isEn} />
 
                 <FormMessage className="text-red-600 font-bold" />
               </FormItem>
@@ -351,6 +414,7 @@ export function QuickInfoSection({
                     placeholder="English title..."
                   />
                 </FormControl>
+                <SeoTitleLengthHint value={field.value} lang="en" isEn={isEn} />
               </FormItem>
             )}
           />
@@ -373,6 +437,7 @@ export function QuickInfoSection({
                     placeholder="中文名称..."
                   />
                 </FormControl>
+                <SeoTitleLengthHint value={field.value} lang="cn" isEn={isEn} />
               </FormItem>
             )}
           />
@@ -395,6 +460,7 @@ export function QuickInfoSection({
                     placeholder="Название..."
                   />
                 </FormControl>
+                <SeoTitleLengthHint value={field.value} lang="ru" isEn={isEn} />
               </FormItem>
             )}
           />

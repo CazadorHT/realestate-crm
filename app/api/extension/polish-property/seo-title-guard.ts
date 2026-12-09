@@ -1,11 +1,37 @@
 export interface GeoDictEntry {
-  kind: "station" | "area";
+  kind: "station" | "area" | "project" | "city";
   transitType?: string;
   th: string;
   en: string;
   cn: string;
   ru: string;
 }
+
+export const THAI_PROVINCE_CITY_ENTRIES: GeoDictEntry[] = [
+  { kind: "city", th: "กรุงเทพมหานคร", en: "Bangkok", cn: "曼谷", ru: "Бангкок" },
+  { kind: "city", th: "กรุงเทพฯ", en: "Bangkok", cn: "曼谷", ru: "Бангкок" },
+  { kind: "city", th: "กรุงเทพ", en: "Bangkok", cn: "曼谷", ru: "Бангкок" },
+  { kind: "city", th: "ภูเก็ต", en: "Phuket", cn: "普吉", ru: "Пхукет" },
+  { kind: "city", th: "พัทยา", en: "Pattaya", cn: "芭提雅", ru: "Паттайя" },
+  { kind: "city", th: "ชลบุรี", en: "Chonburi", cn: "春武里", ru: "Чонбури" },
+  { kind: "city", th: "เชียงใหม่", en: "Chiang Mai", cn: "清迈", ru: "Чиангмай" },
+  { kind: "city", th: "หัวหิน", en: "Hua Hin", cn: "华欣", ru: "Хуахин" },
+  { kind: "city", th: "ประจวบคีรีขันธ์", en: "Prachuap Khiri Khan", cn: "巴蜀", ru: "Прачуапкхирикхан" },
+  { kind: "city", th: "นนทบุรี", en: "Nonthaburi", cn: "暖武里", ru: "Нонтхабури" },
+  { kind: "city", th: "ปทุมธานี", en: "Pathum Thani", cn: "巴吞他尼", ru: "Патхумтхани" },
+  { kind: "city", th: "สมุทรปราการ", en: "Samut Prakan", cn: "北榄", ru: "Самутпракан" },
+  { kind: "city", th: "เกาะสมุย", en: "Koh Samui", cn: "苏梅岛", ru: "Самуи" },
+  { kind: "city", th: "สมุย", en: "Samui", cn: "苏梅岛", ru: "Самуи" },
+  { kind: "city", th: "สุราษฎร์ธานี", en: "Surat Thani", cn: "素叻他尼", ru: "Сураттхани" },
+  { kind: "city", th: "กระบี่", en: "Krabi", cn: "甲米", ru: "Краби" },
+  { kind: "city", th: "ระยอง", en: "Rayong", cn: "罗勇", ru: "Районг" },
+  { kind: "city", th: "เขาใหญ่", en: "Khao Yai", cn: "考艾", ru: "Кхао Яй" },
+  { kind: "city", th: "ขอนแก่น", en: "Khon Kaen", cn: "孔敬", ru: "Кхонкэн" },
+  { kind: "city", th: "เชียงราย", en: "Chiang Rai", cn: "清莱", ru: "Чианграй" },
+  { kind: "city", th: "หาดใหญ่", en: "Hat Yai", cn: "合艾", ru: "Хатъяй" },
+  { kind: "city", th: "พระนครศรีอยุธยา", en: "Ayutthaya", cn: "大城", ru: "Аюттхая" },
+  { kind: "city", th: "อยุธยา", en: "Ayutthaya", cn: "大城", ru: "Аюттхая" },
+];
 
 export const HAS_THAI_CHAR = /[\u0E00-\u0E7F]/;
 
@@ -46,20 +72,21 @@ function escapeRegExp(s: string): string {
 }
 
 export function findMatchingGeoEntries(text: string, dict: GeoDictEntry[]): GeoDictEntry[] {
-  if (!text || dict.length === 0) return [];
+  if (!text) return [];
+  const combinedDict = [...dict, ...THAI_PROVINCE_CITY_ENTRIES];
   const normalizedText = text.replace(/[\u200B-\u200D\uFEFF]/g, "");
   const lower = normalizedText.toLowerCase();
   const matched: GeoDictEntry[] = [];
   const seen = new Set<string>();
 
-  // Sort longer Thai names first so specific stations/areas match before shorter substrings
-  const sorted = [...dict].sort(
+  // Sort longer Thai names first so specific stations/areas/projects match before shorter substrings
+  const sorted = [...combinedDict].sort(
     (a, b) => stripTransitPrefix(b.th).length - stripTransitPrefix(a.th).length,
   );
 
   for (const entry of sorted) {
-    const coreTh = stripTransitPrefix(entry.th);
-    const coreEn = stripTransitPrefix(entry.en);
+    const coreTh = entry.kind === "station" ? stripTransitPrefix(entry.th) : entry.th.trim();
+    const coreEn = entry.kind === "station" ? stripTransitPrefix(entry.en) : entry.en.trim();
     const thHit = coreTh.length >= 2 && lower.includes(coreTh.toLowerCase());
     const enHit =
       !thHit &&
@@ -67,7 +94,10 @@ export function findMatchingGeoEntries(text: string, dict: GeoDictEntry[]): GeoD
       new RegExp(`\\b${escapeRegExp(coreEn)}\\b`, "i").test(normalizedText);
 
     if (thHit || enHit) {
-      const key = `${entry.kind}:${entry.transitType || ""}:${coreTh || coreEn}`;
+      const key =
+        entry.kind === "city"
+          ? `city:${entry.en}`
+          : `${entry.kind}:${entry.transitType || ""}:${coreTh || coreEn}`;
       if (!seen.has(key)) {
         seen.add(key);
         matched.push(entry);
@@ -75,14 +105,22 @@ export function findMatchingGeoEntries(text: string, dict: GeoDictEntry[]): GeoD
     }
   }
 
-  // Cap to keep prompt concise (max 8 stations + max 8 areas)
+  // Cap to keep prompt concise (max 8 stations + 8 areas + 4 projects + 2 cities)
   const stations = matched.filter((e) => e.kind === "station").slice(0, 8);
   const areas = matched.filter((e) => e.kind === "area").slice(0, 8);
-  return [...stations, ...areas];
+  const projects = matched.filter((e) => e.kind === "project").slice(0, 4);
+  const cities = matched.filter((e) => e.kind === "city").slice(0, 2);
+  return [...cities, ...projects, ...stations, ...areas];
 }
 
 export function formatGeoPromptHint(entries: GeoDictEntry[]): string {
   if (entries.length === 0) return "";
+  const kindLabelMap: Record<GeoDictEntry["kind"], string> = {
+    station: "สถานี",
+    area: "ย่าน",
+    project: "โครงการ",
+    city: "เมือง/จังหวัด",
+  };
   const lines = entries
     .map((e) => {
       const prefix = e.kind === "station" && e.transitType ? `${e.transitType} ` : "";
@@ -91,30 +129,33 @@ export function formatGeoPromptHint(entries: GeoDictEntry[]): string {
           ? e.th
           : `${prefix}${e.th}`
         : e.en;
+      const cleanEn = e.en && !HAS_THAI_CHAR.test(e.en) ? e.en : "";
+      const cleanCn = e.cn && !HAS_THAI_CHAR.test(e.cn) ? e.cn : "";
+      const cleanRu = e.ru && !HAS_THAI_CHAR.test(e.ru) ? e.ru : "";
       const parts: string[] = [];
-      if (e.en) {
+      if (cleanEn) {
         parts.push(
-          `EN="${e.en.toUpperCase().startsWith(prefix.trim()) && prefix ? e.en : `${prefix}${e.en}`}"`,
+          `EN="${cleanEn.toUpperCase().startsWith(prefix.trim()) && prefix ? cleanEn : `${prefix}${cleanEn}`}"`,
         );
       }
-      if (e.cn) {
+      if (cleanCn) {
         const cnPrefix = e.kind === "station" && e.transitType ? e.transitType : "";
         parts.push(
-          `CN="${cnPrefix && !e.cn.toUpperCase().startsWith(cnPrefix) ? `${cnPrefix}${e.cn}` : e.cn}"`,
+          `CN="${cnPrefix && !cleanCn.toUpperCase().startsWith(cnPrefix) ? `${cnPrefix}${cleanCn}` : cleanCn}"`,
         );
       }
-      if (e.ru) {
+      if (cleanRu) {
         parts.push(
-          `RU="${e.ru.toUpperCase().startsWith(prefix.trim()) && prefix ? e.ru : `${prefix}${e.ru}`}"`,
+          `RU="${cleanRu.toUpperCase().startsWith(prefix.trim()) && prefix ? cleanRu : `${prefix}${cleanRu}`}"`,
         );
       }
       if (parts.length === 0) return null;
-      return `     • ${e.kind === "station" ? "สถานี" : "ย่าน"} ${labelTh} → ${parts.join(" | ")}`;
+      return `     • ${kindLabelMap[e.kind]} ${labelTh} → ${parts.join(" | ")}`;
     })
     .filter((x): x is string => Boolean(x));
 
   if (lines.length === 0) return "";
-  return `\n   - **พจนานุกรมชื่อสถานีและย่านทำเลจากฐานข้อมูล CRM (ให้ใช้คำแปลนี้เป็นหลักใน title_en / title_cn / title_ru):**\n${lines.join("\n")}`;
+  return `\n   - **พจนานุกรมชื่อโครงการ สถานี ย่านทำเล และเมืองจากฐานข้อมูล CRM (ให้ใช้คำแปลนี้เป็นหลักใน title_en / title_cn / title_ru):**\n${lines.join("\n")}`;
 }
 
 export function replaceThaiWithCrmDict(
@@ -124,38 +165,61 @@ export function replaceThaiWithCrmDict(
 ): string {
   if (!title) return "";
   let result = convertThaiDigits(title.replace(/[\u200B-\u200D\uFEFF]/g, ""));
-  if (entries.length === 0 || !HAS_THAI_CHAR.test(result)) return result;
+  if (!HAS_THAI_CHAR.test(result)) return result;
+
+  const combined = [...entries, ...THAI_PROVINCE_CITY_ENTRIES];
+
+  const resolveTarget = (e: GeoDictEntry): string => {
+    const cleanEn = e.en && !HAS_THAI_CHAR.test(e.en) ? e.en : "";
+    const cleanCn = e.cn && !HAS_THAI_CHAR.test(e.cn) ? e.cn : "";
+    const cleanRu = e.ru && !HAS_THAI_CHAR.test(e.ru) ? e.ru : "";
+    if (lang === "cn") {
+      // For projects, falling back to official English project name is valid and preferred in Chinese SEO titles
+      return cleanCn || (e.kind === "project" ? cleanEn : "");
+    }
+    if (lang === "en") return cleanEn;
+    return cleanRu || cleanEn;
+  };
 
   // Replace longest Thai phrases first so "ห้าแยกลาดพร้าว" matches before "ลาดพร้าว"
-  const sorted = [...entries]
-    .filter((e) => e.th && (lang === "cn" ? e.cn : lang === "en" ? e.en : e.ru || e.en))
-    .sort((a, b) => stripTransitPrefix(b.th).length - stripTransitPrefix(a.th).length);
+  const sorted = [...combined]
+    .filter((e) => e.th && resolveTarget(e))
+    .sort((a, b) => {
+      const aLen = (a.kind === "station" ? stripTransitPrefix(a.th) : a.th.trim()).length;
+      const bLen = (b.kind === "station" ? stripTransitPrefix(b.th) : b.th.trim()).length;
+      return bLen - aLen;
+    });
 
   for (const e of sorted) {
-    const coreTh = stripTransitPrefix(e.th);
+    const coreTh = e.kind === "station" ? stripTransitPrefix(e.th) : e.th.trim();
     if (coreTh.length < 2) continue;
-    const targetRaw = lang === "cn" ? e.cn : lang === "en" ? e.en : e.ru || e.en;
-    const coreTarget = stripTransitPrefix(targetRaw);
+    const targetRaw = resolveTarget(e);
+    const coreTarget = e.kind === "station" ? stripTransitPrefix(targetRaw) : targetRaw.trim();
     if (!coreTarget) continue;
 
-    // Match optional "รถไฟฟ้า", transit prefix, and "สถานี" before the Thai name
-    // so we don't duplicate "BTS BTS通罗" or leave "รถไฟฟ้า"/"สถานี" behind
-    const re = new RegExp(
-      `(?:รถไฟฟ้า\\s*)?((?:BTS|MRT|ARL|SRT|Airport\\s*Rail\\s*Link)\\s*)?(?:รถไฟฟ้า\\s*)?(?:สถานี\\s*)?${escapeRegExp(coreTh)}`,
-      "gi",
-    );
-    result = result.replace(re, (_match, existingPrefix: string | undefined) => {
-      if (existingPrefix) {
-        const cleanPrefix = /airport\s*rail\s*link/i.test(existingPrefix)
-          ? "ARL"
-          : existingPrefix.trim().toUpperCase();
-        return lang === "cn" ? `${cleanPrefix}${coreTarget}` : `${cleanPrefix} ${coreTarget}`;
-      }
-      return targetRaw;
-    });
+    if (e.kind === "station") {
+      // Match optional "รถไฟฟ้า", transit prefix, and "สถานี" before the Thai name
+      // so we don't duplicate "BTS BTS通罗" or leave "รถไฟฟ้า"/"สถานี" behind
+      const re = new RegExp(
+        `(?:รถไฟฟ้า\\s*)?((?:BTS|MRT|ARL|SRT|Airport\\s*Rail\\s*Link)\\s*)?(?:รถไฟฟ้า\\s*)?(?:สถานี\\s*)?${escapeRegExp(coreTh)}`,
+        "gi",
+      );
+      result = result.replace(re, (_match, existingPrefix: string | undefined) => {
+        if (existingPrefix) {
+          const cleanPrefix = /airport\s*rail\s*link/i.test(existingPrefix)
+            ? "ARL"
+            : existingPrefix.trim().toUpperCase();
+          return lang === "cn" ? `${cleanPrefix}${coreTarget}` : `${cleanPrefix} ${coreTarget}`;
+        }
+        return targetRaw;
+      });
+    } else {
+      const re = new RegExp(escapeRegExp(coreTh), "gi");
+      result = result.replace(re, coreTarget);
+    }
   }
 
-  return result.replace(/\s+/g, " ").trim();
+  return result.replace(/(公寓|别墅|办公楼)\1+/g, "$1").replace(/\s+/g, " ").trim();
 }
 
 export function stripResidualThai(text: string): string {

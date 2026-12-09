@@ -22,6 +22,8 @@ const MOCK_CRM_GEO: GeoDictEntry[] = [
   { kind: "area", th: "พระราม 9", en: "Rama 9", cn: "拉玛九", ru: "" },
   { kind: "area", th: "พระราม", en: "Rama", cn: "拉玛", ru: "" },
   { kind: "area", th: "ลาดพร้าว", en: "Lat Phrao", cn: "拉抛", ru: "" },
+  { kind: "project", th: "ศุภาลัย ไลท์ ท่าพระ", en: "Supalai Lite Thapra", cn: "素帕莱塔帕公寓", ru: "" },
+  { kind: "project", th: "ลุมพินี เพลส รัชดา", en: "Lumpini Place Ratchada", cn: "", ru: "" },
 ];
 
 describe("seo-title-guard (weird & edge cases)", () => {
@@ -214,5 +216,104 @@ describe("seo-title-guard (weird & edge cases)", () => {
     expect(hint).toContain('CN="BTS拉抛五岔路口"');
     expect(hint).toContain('CN="MRT碧武里"');
     expect(hint).toContain('CN="阿索克"');
+  });
+
+  it("replaces CRM Thai project names with official CN (deduping 公寓公寓) or EN fallback in 0 AI calls", async () => {
+    const mockAi = vi.fn().mockResolvedValue("{}");
+    const res = await guardNonThaiSeoTitles({
+      titleTh: "ให้เช่า ศุภาลัย ไลท์ ท่าพระ 1 นอน",
+      titleEn: "ศุภาลัย ไลท์ ท่าพระ Condo for Rent",
+      titleCn: "曼谷ศุภาลัย ไลท์ ท่าพระ公寓出租 1房",
+      titleRu: "Аренда ลุมพินี เพลส รัชดา Бангкок",
+      fullGeoDict: MOCK_CRM_GEO,
+      matchedGeo: MOCK_CRM_GEO,
+      rewriteWithAi: mockAi,
+    });
+
+    expect(mockAi).not.toHaveBeenCalled();
+    expect(res.titleEn).toBe("Supalai Lite Thapra Condo for Rent");
+    expect(res.titleCn).toBe("曼谷素帕莱塔帕公寓出租 1房");
+    expect(res.titleRu).toBe("Аренда Lumpini Place Ratchada Бангкок");
+
+    // Project with empty cn falls back to official EN name in Chinese title
+    const cnFallback = replaceThaiWithCrmDict("曼谷ลุมพินี เพลส รัชดา公寓出租 1房", "cn", MOCK_CRM_GEO);
+    expect(cnFallback).toBe("曼谷Lumpini Place Ratchada公寓出租 1房");
+    expect(HAS_THAI_CHAR.test(cnFallback)).toBe(false);
+  });
+
+  it("handles non-Bangkok provinces/cities (Phuket, Pattaya, Chiang Mai, Hua Hin) in prompt hints and replacement", () => {
+    const matched = findMatchingGeoEntries("ขายพูลวิลล่า ภูเก็ต ใกล้หาดบางเทา และ พัทยา", []);
+    const hint = formatGeoPromptHint(matched);
+    expect(hint).toContain('CN="普吉"');
+    expect(hint).toContain('RU="Пхукет"');
+    expect(hint).toContain('CN="芭提雅"');
+    expect(hint).toContain('RU="Паттайя"');
+
+    expect(replaceThaiWithCrmDict("ภูเก็ตPool Villa别墅出售 3房", "cn", [])).toBe("普吉Pool Villa别墅出售 3房");
+    expect(replaceThaiWithCrmDict("Аренда виллы เชียงใหม่, 3 сп.", "ru", [])).toBe("Аренда виллы Чиангмай, 3 сп.");
+    expect(replaceThaiWithCrmDict("หัวหิน Pool Villa for Sale", "en", [])).toBe("Hua Hin Pool Villa for Sale");
+  });
+
+  it("ignores dirty Thai text accidentally saved inside CRM cn/en/ru columns instead of polluting prompt/output", async () => {
+    const dirtyDict: GeoDictEntry[] = [
+      { kind: "area", th: "บางนา", en: "Bang Na", cn: "บางนา", ru: "" }, // dirty Thai in cn!
+      { kind: "project", th: "เดอะ พาร์ค", en: "เดอะ พาร์ค", cn: "เดอะ พาร์ค", ru: "" }, // dirty Thai everywhere!
+    ];
+    const hint = formatGeoPromptHint(dirtyDict);
+    expect(hint).toContain('EN="Bang Na"');
+    expect(hint).not.toContain('CN="บางนา"');
+    expect(hint).not.toContain('CN="เดอะ พาร์ค"');
+
+    const mockAi = vi.fn().mockResolvedValue('{"title_cn": "曼谷The Park公寓出租 近班纳 1房"}');
+    const res = await guardNonThaiSeoTitles({
+      titleTh: "ให้เช่า เดอะ พาร์ค บางนา",
+      titleEn: "The Park Condo Bang Na",
+      titleCn: "曼谷เดอะ พาร์ค公寓出租 近บางนา 1房",
+      titleRu: "Аренда The Park",
+      fullGeoDict: dirtyDict,
+      matchedGeo: dirtyDict,
+      rewriteWithAi: mockAi,
+    });
+    expect(mockAi).toHaveBeenCalledTimes(1);
+    expect(res.titleCn).toBe("曼谷The Park公寓出租 近班纳 1房");
+    expect(HAS_THAI_CHAR.test(res.titleCn)).toBe(false);
+  });
+
+  it("handles 'กรุงเทพฯ' (with paiyannoi ฯ), regex special chars in project names, and villa/office suffix dedup", () => {
+    expect(replaceThaiWithCrmDict("กรุงเทพฯIdeo Q公寓出租", "cn", [])).toBe("曼谷Ideo Q公寓出租");
+    expect(replaceThaiWithCrmDict("กรุงเทพมหานครIdeo Q公寓出租", "cn", [])).toBe("曼谷Ideo Q公寓出租");
+    expect(HAS_THAI_CHAR.test(replaceThaiWithCrmDict("กรุงเทพฯIdeo Q公寓出租", "cn", []))).toBe(false);
+
+    const specialDict: GeoDictEntry[] = [
+      { kind: "project", th: "เดอะ ไลน์ (อโศก-รัชดา)+", en: "The Line Asoke-Ratchada", cn: "The Line 别墅", ru: "" },
+    ];
+    expect(replaceThaiWithCrmDict("曼谷เดอะ ไลน์ (อโศก-รัชดา)+别墅出售", "cn", specialDict)).toBe(
+      "曼谷The Line 别墅出售",
+    );
+  });
+
+  it("handles combo mashup (city + project + station + area + Thai digits) in 0 AI calls and null/empty inputs safely", async () => {
+    const mockAi = vi.fn().mockResolvedValue("{}");
+    const res = await guardNonThaiSeoTitles({
+      titleTh: "ให้เช่า ศุภาลัย ไลท์ ท่าพระ ภูเก็ต",
+      titleEn: "ศุภาลัย ไลท์ ท่าพระ ภูเก็ต near BTS ห้าแยกลาดพร้าว พระราม 9",
+      titleCn: "ภูเก็ตศุภาลัย ไลท์ ท่าพระ公寓出租 近BTSห้าแยกลาดพร้าว พระราม 9 ๑房๓๕㎡",
+      titleRu: "Аренда ศุภาลัย ไลท์ ท่าพระ ภูเก็ต",
+      fullGeoDict: MOCK_CRM_GEO,
+      matchedGeo: MOCK_CRM_GEO,
+      rewriteWithAi: mockAi,
+    });
+
+    expect(mockAi).not.toHaveBeenCalled();
+    expect(res.titleCn).toBe("普吉素帕莱塔帕公寓出租 近BTS拉抛五岔路口 拉玛九 1房35㎡");
+    expect(HAS_THAI_CHAR.test(res.titleCn)).toBe(false);
+    expect(HAS_THAI_CHAR.test(res.titleEn)).toBe(false);
+    expect(HAS_THAI_CHAR.test(res.titleRu)).toBe(false);
+
+    expect(sanitizeSeoTitle(null)).toBe("");
+    expect(sanitizeSeoTitle(undefined)).toBe("");
+    expect(sanitizeSeoTitle(12345)).toBe("");
+    expect(replaceThaiWithCrmDict("", "cn", MOCK_CRM_GEO)).toBe("");
+    expect(findMatchingGeoEntries("", MOCK_CRM_GEO)).toEqual([]);
   });
 });
