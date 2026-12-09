@@ -137,36 +137,36 @@ export function PopularAreaForm({
       const res = await generateAreaSeoContentAction(name, nameEn, province);
       if (res.success && res.data) {
         const d = res.data;
-        if (d.slug) {
+        if (d.slug && !form.getValues("slug")?.trim()) {
           form.setValue("slug", d.slug, { shouldValidate: true, shouldDirty: true });
         }
 
         if (d.name) {
-          if (d.name.th && !form.getValues("name")) form.setValue("name", d.name.th, { shouldDirty: true });
-          if (d.name.en) form.setValue("name_en", d.name.en, { shouldDirty: true });
-          if (d.name.cn) form.setValue("name_cn", d.name.cn, { shouldDirty: true });
-          if (d.name.ru) form.setValue("name_ru", d.name.ru, { shouldDirty: true });
+          if (d.name.th && !form.getValues("name")?.trim()) form.setValue("name", d.name.th, { shouldDirty: true });
+          if (d.name.en && !form.getValues("name_en")?.trim()) form.setValue("name_en", d.name.en, { shouldDirty: true });
+          if (d.name.cn && !form.getValues("name_cn")?.trim()) form.setValue("name_cn", d.name.cn, { shouldDirty: true });
+          if (d.name.ru && !form.getValues("name_ru")?.trim()) form.setValue("name_ru", d.name.ru, { shouldDirty: true });
         }
         
         if (d.description) {
-          form.setValue("description.th", d.description.th || "", { shouldDirty: true });
-          form.setValue("description.en", d.description.en || "", { shouldDirty: true });
-          form.setValue("description.cn", d.description.cn || "", { shouldDirty: true });
-          form.setValue("description.ru", d.description.ru || "", { shouldDirty: true });
+          if (d.description.th && !form.getValues("description.th")?.trim()) form.setValue("description.th", d.description.th, { shouldDirty: true });
+          if (d.description.en && !form.getValues("description.en")?.trim()) form.setValue("description.en", d.description.en, { shouldDirty: true });
+          if (d.description.cn && !form.getValues("description.cn")?.trim()) form.setValue("description.cn", d.description.cn, { shouldDirty: true });
+          if (d.description.ru && !form.getValues("description.ru")?.trim()) form.setValue("description.ru", d.description.ru, { shouldDirty: true });
         }
 
         if (d.seoTitle) {
-          form.setValue("seo_title.th", d.seoTitle.th || "", { shouldDirty: true });
-          form.setValue("seo_title.en", d.seoTitle.en || "", { shouldDirty: true });
-          form.setValue("seo_title.cn", d.seoTitle.cn || "", { shouldDirty: true });
-          form.setValue("seo_title.ru", d.seoTitle.ru || "", { shouldDirty: true });
+          if (d.seoTitle.th && !form.getValues("seo_title.th")?.trim()) form.setValue("seo_title.th", d.seoTitle.th, { shouldDirty: true });
+          if (d.seoTitle.en && !form.getValues("seo_title.en")?.trim()) form.setValue("seo_title.en", d.seoTitle.en, { shouldDirty: true });
+          if (d.seoTitle.cn && !form.getValues("seo_title.cn")?.trim()) form.setValue("seo_title.cn", d.seoTitle.cn, { shouldDirty: true });
+          if (d.seoTitle.ru && !form.getValues("seo_title.ru")?.trim()) form.setValue("seo_title.ru", d.seoTitle.ru, { shouldDirty: true });
         }
 
         if (d.seoDescription) {
-          form.setValue("seo_description.th", d.seoDescription.th || "", { shouldDirty: true });
-          form.setValue("seo_description.en", d.seoDescription.en || "", { shouldDirty: true });
-          form.setValue("seo_description.cn", d.seoDescription.cn || "", { shouldDirty: true });
-          form.setValue("seo_description.ru", d.seoDescription.ru || "", { shouldDirty: true });
+          if (d.seoDescription.th && !form.getValues("seo_description.th")?.trim()) form.setValue("seo_description.th", d.seoDescription.th, { shouldDirty: true });
+          if (d.seoDescription.en && !form.getValues("seo_description.en")?.trim()) form.setValue("seo_description.en", d.seoDescription.en, { shouldDirty: true });
+          if (d.seoDescription.cn && !form.getValues("seo_description.cn")?.trim()) form.setValue("seo_description.cn", d.seoDescription.cn, { shouldDirty: true });
+          if (d.seoDescription.ru && !form.getValues("seo_description.ru")?.trim()) form.setValue("seo_description.ru", d.seoDescription.ru, { shouldDirty: true });
         }
         
         // Auto mark as AI draft for review

@@ -49,7 +49,28 @@ export type UpdateOwnerInput = z.infer<typeof updateOwnerSchema>;
 
 import { calculatePropertyCounts } from "./logic";
 
-export async function getOwnersAction(allBranches = false) {
+function mapIdentityRowToOwner(o: any) {
+  const social = (o.social_links as Record<string, any>) || {};
+  return {
+    id: o.id,
+    full_name: decrypt(o.display_name) || o.display_name || "Unknown",
+    phone: decrypt(o.phone) || o.phone,
+    line_id: decrypt(o.line_id) || o.line_id,
+    facebook_url: decrypt(social.facebook_url) || social.facebook_url,
+    other_contact: decrypt(social.other_contact) || social.other_contact,
+    company_name: social.company_name,
+    owner_type: social.owner_type,
+    created_at: o.created_at,
+    updated_at: o.updated_at,
+    tenant_id: o.tenant_id,
+    created_by: social.created_by,
+  };
+}
+
+export async function getOwnersAction(
+  allBranches = false,
+  includeOwnerId?: string | null,
+) {
   try {
     const ctx = await requireAuthContext();
     assertStaff(ctx.role);
@@ -60,7 +81,7 @@ export async function getOwnersAction(allBranches = false) {
       .eq("category", 2)
       .eq("role", "OWNER")
       .order("created_at", { ascending: false })
-      .limit(300);
+      .limit(1000);
 
     const config = await getSystemConfig();
     const isMultiTenant = config.multi_tenant_enabled;
@@ -72,7 +93,11 @@ export async function getOwnersAction(allBranches = false) {
     } else if (ctx.tenantId && ctx.tenantId !== "ALL") {
       query = query.or(`tenant_id.eq.${ctx.tenantId},tenant_id.is.null`);
     } else if (isMultiTenant && !allBranches) {
-      query = query.is("tenant_id", null);
+      if (config.default_tenant_id) {
+        query = query.or(`tenant_id.eq.${config.default_tenant_id},tenant_id.is.null`);
+      } else {
+        query = query.is("tenant_id", null);
+      }
     }
 
     const { data: owners, error } = await query;
@@ -82,23 +107,24 @@ export async function getOwnersAction(allBranches = false) {
       return [];
     }
 
-    return (owners ?? []).map((o: any) => {
-      const social = (o.social_links as Record<string, any>) || {};
-      return {
-        id: o.id,
-        full_name: decrypt(o.display_name) || o.display_name || "Unknown",
-        phone: decrypt(o.phone) || o.phone,
-        line_id: decrypt(o.line_id) || o.line_id,
-        facebook_url: decrypt(social.facebook_url) || social.facebook_url,
-        other_contact: decrypt(social.other_contact) || social.other_contact,
-        company_name: social.company_name,
-        owner_type: social.owner_type,
-        created_at: o.created_at,
-        updated_at: o.updated_at,
-        tenant_id: o.tenant_id,
-        created_by: social.created_by,
-      };
-    });
+    const mapped = (owners ?? []).map(mapIdentityRowToOwner);
+
+    // Ensure a specifically selected/matched owner (e.g. older than limit or from duplicate check) is always included
+    if (includeOwnerId && !mapped.some((o) => o.id === includeOwnerId)) {
+      const { data: specificOwner } = await ctx.supabase
+        .from("identities_v3")
+        .select("id, display_name, phone, line_id, social_links, created_at, updated_at, tenant_id")
+        .eq("id", includeOwnerId)
+        .eq("category", 2)
+        .eq("role", "OWNER")
+        .maybeSingle();
+
+      if (specificOwner) {
+        mapped.unshift(mapIdentityRowToOwner(specificOwner));
+      }
+    }
+
+    return mapped;
   } catch (err) {
     console.error("getOwnersAction auth error:", err);
     return [];

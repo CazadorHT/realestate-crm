@@ -130,7 +130,7 @@ export function PropertyAdminHeader({
   }, [property, images, primaryAgent]);
 
   return (
-    <div className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-slate-100 shadow-xs">
+    <div className="sticky top-16 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
       {/* 1. Command Bar: Title, ID & Primary Actions */}
       <div className="px-4 sm:px-6 lg:px-8 max-w-screen-2xl mx-auto py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <m.div 

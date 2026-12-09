@@ -613,6 +613,23 @@ export async function getProjectDefaultFeaturesAction(projectId: string): Promis
               continue;
             }
 
+            // 🚫 GUARD: Never auto-select Jacuzzi ("จากุซซี่ / จากุชชี่ / สระจากุซซี่")
+            // unless the project facility explicitly mentions Jacuzzi.
+            const isJacuzziFeat =
+              featTh.includes("จากุซซี่") ||
+              featTh.includes("จากุชชี่") ||
+              featTh.includes("กุชชี่") ||
+              featEn.includes("jacuzzi");
+            const facExplicitlyJacuzzi =
+              cleanFac.includes("จากุซซี่") ||
+              cleanFac.includes("จากุชชี่") ||
+              cleanFac.includes("กุชชี่") ||
+              cleanFac.includes("jacuzzi");
+
+            if (isJacuzziFeat && !facExplicitlyJacuzzi) {
+              continue;
+            }
+
             // Direct substring matching
             if (
               (featTh && (cleanFac.includes(featTh) || featTh.includes(cleanFac))) ||

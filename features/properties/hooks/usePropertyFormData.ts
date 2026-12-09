@@ -30,10 +30,10 @@ export function usePropertyFormData(
 
   const province = form.watch("province");
 
-  const fetchOwners = async (showAll: boolean) => {
+  const fetchOwners = async (showAll: boolean, includeOwnerId?: string | null) => {
     try {
       const { getOwnersAction } = await import("@/features/owners/actions");
-      const ownersData = await getOwnersAction(showAll);
+      const ownersData = await getOwnersAction(showAll, includeOwnerId);
       setOwners(ownersData);
       return ownersData;
     } catch (error) {
@@ -74,8 +74,8 @@ export function usePropertyFormData(
           }
         }
 
-        // Load owners
-        await fetchOwners(showAllOwners);
+        // Load owners (ensure currently selected owner is always included)
+        await fetchOwners(showAllOwners, form.getValues("owner_id") || undefined);
 
         // Load agents
         const { data: agentsData } = await supabase
@@ -169,8 +169,11 @@ export function usePropertyFormData(
     showAllOwners,
     setShowAllOwners,
     refreshPopularAreas: fetchPopularAreas,
-    refreshOwners: async () => {
-      return fetchOwners(showAllOwners);
+    refreshOwners: async (includeOwnerId?: string) => {
+      return fetchOwners(
+        showAllOwners,
+        includeOwnerId || form.getValues("owner_id") || undefined,
+      );
     },
   };
 }

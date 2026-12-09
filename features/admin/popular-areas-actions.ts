@@ -64,6 +64,84 @@ type ExtendedDatabase = Database & {
 /**
  * Get popular areas with optional search and pagination (Server-side)
  */
+export interface PopularAreaAiStats {
+  total: number;
+  needsTranslate: number;
+  needsAiGen: number;
+  completed: number;
+}
+
+export async function getPopularAreasAiStats(search = ""): Promise<PopularAreaAiStats> {
+  try {
+    const { supabase, tenantId } = await requireAuthContext();
+    let query = supabase
+      .from("popular_areas_v3")
+      .select("id, name, slug, description, seo_title, seo_description");
+
+    if (tenantId) {
+      query = query.eq("tenant_id", tenantId);
+    }
+    if (search) {
+      query = query.or(
+        `name->>th.ilike.%${search}%,name->>en.ilike.%${search}%,name->>cn.ilike.%${search}%,name->>ru.ilike.%${search}%`,
+      );
+    }
+
+    const { data, error } = await query;
+    if (error || !data) {
+      return { total: 0, needsTranslate: 0, needsAiGen: 0, completed: 0 };
+    }
+
+    const hasVal = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0;
+    const hasThai = (v: unknown): boolean => typeof v === "string" && /[\u0E00-\u0E7F]/.test(v);
+    const isCompleteLangObj = (obj: Record<string, unknown> | null | undefined) =>
+      Boolean(obj && hasVal(obj.th) && hasVal(obj.en) && hasVal(obj.cn) && hasVal(obj.ru));
+
+    let needsTranslate = 0;
+    let needsAiGen = 0;
+
+    for (const row of data) {
+      const nameObj = (row.name as Record<string, unknown> | null) || {};
+      const descObj = (row.description as Record<string, unknown> | null) || {};
+      const seoTitleObj = (row.seo_title as Record<string, unknown> | null) || {};
+      const seoDescObj = (row.seo_description as Record<string, unknown> | null) || {};
+
+      const nameMissingOrThaiEn =
+        !hasVal(nameObj.en) ||
+        !hasVal(nameObj.cn) ||
+        !hasVal(nameObj.ru) ||
+        hasThai(nameObj.en);
+
+      if (nameMissingOrThaiEn) {
+        needsTranslate++;
+      }
+
+      const aiComplete =
+        hasVal(row.slug) &&
+        !nameMissingOrThaiEn &&
+        hasVal(nameObj.th) &&
+        isCompleteLangObj(descObj) &&
+        isCompleteLangObj(seoTitleObj) &&
+        isCompleteLangObj(seoDescObj);
+
+      if (!aiComplete) {
+        needsAiGen++;
+      }
+    }
+
+    const total = data.length;
+    return {
+      total,
+      needsTranslate,
+      needsAiGen,
+      completed: Math.max(0, total - needsAiGen),
+    };
+  } catch (err) {
+    console.error("getPopularAreasAiStats error:", err);
+    return { total: 0, needsTranslate: 0, needsAiGen: 0, completed: 0 };
+  }
+}
+
 export async function getPopularAreas({
   page = 1,
   pageSize = 10,

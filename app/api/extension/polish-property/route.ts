@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unstable_cache } from "next/cache";
 import { randomUUID } from "crypto";
 import sharp from "sharp";
 import { generateText } from "@/lib/ai/gemini";
 import { requireAuthContext } from "@/lib/authz";
 import { redis } from "@/lib/redis";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getTransitStationsAction } from "@/features/properties/actions/fetch-master-data";
+import {
+  type GeoDictEntry,
+  findMatchingGeoEntries,
+  formatGeoPromptHint,
+  guardNonThaiSeoTitles,
+  sanitizeSeoTitle,
+} from "./seo-title-guard";
 
 export const maxDuration = 60;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -182,6 +192,52 @@ async function loadImportDraft(id: string): Promise<StoredImportDraft | null> {
   return draftStore.get(id) ?? null;
 }
 
+const getCachedGeoDictionary = unstable_cache(
+  async (): Promise<GeoDictEntry[]> => {
+    const supabase = createAdminClient();
+    const [rawStations, areasRes] = await Promise.all([
+      getTransitStationsAction().catch(() => []),
+      supabase
+        .from("popular_areas_v3")
+        .select("name")
+        .eq("is_active", true)
+        .order("sort_order", { ascending: true }),
+    ]);
+
+    const entries: GeoDictEntry[] = [];
+
+    for (const s of rawStations || []) {
+      const lbl = (s.label || {}) as Record<string, unknown>;
+      const th = typeof lbl.th === "string" ? lbl.th.trim() : "";
+      const en = typeof lbl.en === "string" ? lbl.en.trim() : "";
+      const cn = typeof lbl.cn === "string" ? lbl.cn.trim() : "";
+      const ru = typeof lbl.ru === "string" ? lbl.ru.trim() : "";
+      if (!th && !en && !cn) continue;
+      const transitType =
+        typeof s.metadata?.transit_type === "string" ? s.metadata.transit_type.trim().toUpperCase() : undefined;
+      entries.push({ kind: "station", transitType, th, en, cn, ru });
+    }
+
+    if (!areasRes.error && Array.isArray(areasRes.data)) {
+      for (const row of areasRes.data as Array<{ name: unknown }>) {
+        const n = row.name;
+        if (!n || typeof n !== "object") continue;
+        const rec = n as Record<string, unknown>;
+        const th = typeof rec.th === "string" ? rec.th.trim() : "";
+        const en = typeof rec.en === "string" ? rec.en.trim() : "";
+        const cn = typeof rec.cn === "string" ? rec.cn.trim() : "";
+        const ru = typeof rec.ru === "string" ? rec.ru.trim() : "";
+        if (!th && !en && !cn) continue;
+        entries.push({ kind: "area", th, en, cn, ru });
+      }
+    }
+
+    return entries;
+  },
+  ["vcc-polish-geo-dict-v1"],
+  { revalidate: 86400, tags: ["popular-areas", "master-data"] },
+);
+
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -256,6 +312,11 @@ export async function POST(req: NextRequest) {
     const phones = body.phones ?? [];
     const lineIds = body.lineIds ?? [];
 
+    // Load cached CRM transit stations & popular areas so AI uses the exact official CRM translations
+    const geoDict = await getCachedGeoDictionary().catch(() => [] as GeoDictEntry[]);
+    const matchedGeoForPrompt = findMatchingGeoEntries(rawText, geoDict);
+    const crmGeoHintBlock = formatGeoPromptHint(matchedGeoForPrompt);
+
     const prompt = `คุณเป็นผู้เชี่ยวชาญด้านอสังหาริมทรัพย์และ SEO ระดับมืออาชีพของ VCC Asset
 งานของคุณคืออ่านประกาศดิบจากเจ้าของทรัพย์ด้านล่าง แล้ว:
 1) แกะข้อมูลลงฟิลด์ CRM ให้แม่นยำ (ห้ามมั่วตัวเลข ถ้าไม่มีให้ใส่ null)
@@ -265,21 +326,24 @@ export async function POST(req: NextRequest) {
      • **กระชับ ไม่ยาวเยิ่นเย้อ เพื่อไม่ให้ Google ตัดทิ้งเป็น ...**
      • ห้ามใส่ Emoji, แฮชแท็ก (#), ราคา, เบอร์โทร, คำโปรยสแปม ("ด่วน!!", "ถูกมาก", "HOT", "FOR RENT |") หรือจุดเด่นที่โพสต์ปฏิเสธ (เช่น ไม่รับจดทะเบียน / ห้ามเลี้ยงสัตว์)
      • ใช้ภาษาค้นหาจริงของเจ้าของภาษาแต่ละประเทศ (ห้ามแปลตรงตัว)
+     • **ห้ามมีอักษรไทย (ก-ฮ) ปนใน title_en, title_cn และ title_ru เด็ดขาด!** ชื่อโครงการ ย่าน ทำเล และสถานี BTS/MRT ต้องแปลหรือทับศัพท์เป็นภาษาเป้าหมาย (สำหรับภาษาจีนและรัสเซีย ใช้ชื่อแบรนด์โครงการเป็นภาษาอังกฤษหรือแปลเป็นภาษาเป้าหมายได้ แต่ห้ามคัดลอกอักษรไทยมาปนเด็ดขาด)
    - **ภาษาไทย (title, 45–68 ตัวอักษร):**
      สูตร: [ให้เช่า/ขาย/ขายและให้เช่า] [ประเภททรัพย์] [ชื่อโครงการภาษาอังกฤษ] [(ชื่อไทย เฉพาะเมื่อชื่อสั้นและรวมทั้งประโยคยัง ≤ 68 ตัวอักษร)] [BTS/MRT หรือย่าน] [ห้องนอน + ขนาด ตร.ม.]
      • ใช้ **ชื่อโครงการภาษาอังกฤษเป็นหลัก** ตามพฤติกรรมการค้นหาจริงของคนไทย (ยกเว้นโครงการที่คนไทยพิมพ์ไทยล้วน เช่น ศุภาลัย/ลุมพินี)
      • ถ้าชื่อโครงการยาว ห้ามใส่วงเล็บชื่อไทยใน Title เพื่อไม่ให้ BTS/ทำเลโดน Google ตัดทิ้ง (ให้เอาชื่อโครงการภาษาไทยไปใส่ใน <h2> และย่อหน้าแรกของ description_html แทน)
      ตัวอย่างชื่อสั้น: "ให้เช่า คอนโด Life Asoke (ไลฟ์ อโศก) MRT เพชรบุรี 1 นอน 35 ตร.ม."
      ตัวอย่างชื่อยาว: "ให้เช่า คอนโด Ideo Q Sukhumvit 36 BTS ทองหล่อ 1 นอน 35 ตร.ม."
-   - **ภาษาอังกฤษ (title_en, 45–62 ตัวอักษร):**
+   - **ภาษาอังกฤษ (title_en, 45–62 ตัวอักษร, ห้ามมีอักษรไทย):**
      สูตร: [Project Name] [Property Type] for [Rent/Sale] [Area/BTS], [X Bed / X Sqm]
      ตัวอย่าง: "Ideo Q Sukhumvit 36 Condo for Rent near BTS Thong Lo, 1 Bed"
-   - **ภาษาจีนตัวย่อ (title_cn, 20–35 ตัวอักษร):**
-     สูตร: 曼谷[ชื่อโครงการ][公寓/别墅/办公楼][出租/出售] 近[BTS/MRT/ย่าน] [X房X㎡]
+   - **ภาษาจีนตัวย่อ (title_cn, 20–35 ตัวอักษร, ห้ามมีอักษรไทยเด็ดขาด):**
+     สูตร: [城市 เช่น 曼谷][Project EN/CN Name][公寓/别墅/联排别墅/办公楼][出租/出售] 近[BTS/MRT中文站名或商圈中文名] [X房X㎡]
+     • ชื่อโครงการหากต้นฉบับเป็นภาษาไทย ให้ใช้ชื่อภาษาอังกฤษ (project_name_en) หรือแปลเป็นภาษาจีน ห้ามใส่อักษรไทยเด็ดขาด
+     • ชื่อสถานี BTS/MRT และย่านต้องใช้คำแปลภาษาจีนจากพจนานุกรม CRM ด้านล่าง (หากไม่มีในรายการให้แปลเป็นภาษาจีนทั้งหมด ห้ามคงอักษรไทยไว้)
      ตัวอย่าง: "曼谷Ideo Q Sukhumvit 36公寓出租 近BTS通罗站 1房35㎡"
-   - **ภาษารัสเซีย (title_ru, 45–65 ตัวอักษร):**
-     สูตร: [Аренда/Продажа] [кондо/виллы/таунхауса] [Project Name] Бангкок, [BTS/ย่าน], [X сп. / X кв.м]
-     ตัวอย่าง: "Аренда кондо Ideo Q Sukhumvit 36 Бангкок, BTS Thong Lo, 1 сп."
+   - **ภาษารัสเซีย (title_ru, 45–65 ตัวอักษร, ห้ามมีอักษรไทยเด็ดขาด):**
+     สูตร: [Аренда/Продажа] [кондо/виллы/таунхауса/офиса] [Project EN Name] Бангкок, [BTS/Area EN or RU], [X сп. / X кв.м]
+     ตัวอย่าง: "Аренда кондо Ideo Q Sukhumvit 36 Бангкок, BTS Thong Lo, 1 сп."${crmGeoHintBlock}
 3) เกลาโพสต์ประกาศตามโครงสร้างมาตรฐานของ VCC Asset (ตัดเบอร์โทรและ LINE ของเจ้าของออกทั้งหมด เพื่อนำไปลงเว็บและโซเชียลของเอเจนซี่):
    - **กฎเหล็กห้ามตัดเงื่อนไขละเอียดอ่อน (โดยเฉพาะ ออฟฟิศ / สำนักงาน / โกดัง / พื้นที่เชิงพาณิชย์ / ทรัพย์ที่มีหลายเรทราคา):**
      • ห้ามสรุปรวบจนรายละเอียดทางการเงินและเงื่อนไขสำคัญหายเด็ดขาด! ถ้าต้นฉบับมีข้อมูลต่อไปนี้ **ต้องคงไว้ให้ครบทุกข้อในส่วนที่ 3 (เงื่อนไขราคาและสัญญา)** ทั้งใน \`description_html\` และ \`social_post\`:
@@ -307,9 +371,9 @@ ${rawText}
 ตอบกลับเป็น JSON เท่านั้น (ห้ามใส่ markdown code block \`\`\`json) ตามโครงสร้างนี้:
 {
   "title": "SEO Title ภาษาไทยเน้นติดค้นหา Google (45–68 ตัวอักษร, ไม่มี Emoji/ราคา/แฮชแท็ก)",
-  "title_en": "SEO Title English search-intent first (45–62 chars, no emoji/price/hashtags)",
-  "title_cn": "SEO Title Simplified Chinese search-intent first (20–35 chars, 曼谷+项目+出租/出售+近BTS)",
-  "title_ru": "SEO Title Russian search-intent first (45–65 chars, Аренда/Продажа+Бангкок+BTS)",
+  "title_en": "SEO Title English search-intent first (45–62 chars, no emoji/price/hashtags, ZERO Thai characters)",
+  "title_cn": "SEO Title Simplified Chinese search-intent first (20–35 chars, 曼谷+项目英文或中文名+出租/出售+近BTS中文站名, 严禁包含任何泰语字符)",
+  "title_ru": "SEO Title Russian search-intent first (45–65 chars, Аренда/Продажа+Бангкок+BTS, ZERO Thai characters)",
   "project_name": "ชื่อโครงการภาษาไทย หรือชื่อโครงการตามประกาศ (เฉพาะชื่อโครงการ ไม่มีคำว่าให้เช่า/ขาย เช่น เดอะ ไลน์ พหลโยธิน พาร์ค หรือ Noble Ploenchit) หรือ null",
   "project_name_en": "ชื่อโครงการภาษาอังกฤษ (เฉพาะชื่อโครงการ เช่น The Line Phahonyothin Park หรือ Noble Ploenchit) หรือ null",
   "description_html": "เนื้อหาส่วนที่ 2-6 จัดรูปแบบด้วย HTML Tags (<h2>, <p>, <ul>, <li>, <strong>) พร้อม Emoji สวยงาม ห้ามใส่เบอร์เจ้าของ",
@@ -967,22 +1031,45 @@ ${rawText}
       }
     }
 
-    const sanitizeSeoTitle = (val: unknown): string => {
-      if (typeof val !== "string") return "";
-      return val
-        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}★☆✨🔥💥✅📌📍🔴🟢🔵🟠🟡⚫⚪]+/gu, " ")
-        .replace(/#[^\s#]+/g, "")
-        .replace(/^(?:FOR\s+(?:RENT|SALE(?:\s*(?:&|AND)\s*RENT)?)\s*[|\-:]\s*)/i, "")
-        .replace(/\s+/g, " ")
-        .trim();
-    };
+    const sanitizedTitleTh = sanitizeSeoTitle(parsed.title);
+    const rawSanitizedEn = sanitizeSeoTitle(parsed.title_en);
+    const rawSanitizedCn = sanitizeSeoTitle(parsed.title_cn);
+    const rawSanitizedRu = sanitizeSeoTitle(parsed.title_ru);
+
+    const postGeoContext = [
+      rawText,
+      typeof parsed.transit_station_name === "string" ? parsed.transit_station_name : "",
+      typeof parsed.popular_area === "string" ? parsed.popular_area : "",
+      rawSanitizedEn,
+      rawSanitizedCn,
+      rawSanitizedRu,
+    ].join(" ");
+    const matchedGeoAll = findMatchingGeoEntries(postGeoContext, geoDict);
+
+    const guardedTitles = await guardNonThaiSeoTitles({
+      titleTh: sanitizedTitleTh,
+      titleEn: rawSanitizedEn,
+      titleCn: rawSanitizedCn,
+      titleRu: rawSanitizedRu,
+      fullGeoDict: geoDict,
+      matchedGeo: matchedGeoAll,
+      projectNameEn: projectNameEn || "",
+      propTypeStr,
+      popularArea: typeof parsed.popular_area === "string" ? parsed.popular_area : "",
+      transitStationName:
+        typeof parsed.transit_station_name === "string" ? parsed.transit_station_name : "",
+      rewriteWithAi: async (repairPrompt) => {
+        const repairRes = await generateText(repairPrompt, modelName);
+        return repairRes.text;
+      },
+    });
 
     const formValues: Record<string, unknown> = {
       ...detectedFeatures,
-      title: sanitizeSeoTitle(parsed.title),
-      title_en: sanitizeSeoTitle(parsed.title_en),
-      title_cn: sanitizeSeoTitle(parsed.title_cn),
-      title_ru: sanitizeSeoTitle(parsed.title_ru),
+      title: sanitizedTitleTh,
+      title_en: guardedTitles.titleEn,
+      title_cn: guardedTitles.titleCn,
+      title_ru: guardedTitles.titleRu,
       address_line1: projectNameTh || projectNameEn || undefined,
       address_line1_en: projectNameEn || projectNameTh || undefined,
       description: formattedDescHtml,

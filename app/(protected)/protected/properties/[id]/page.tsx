@@ -435,7 +435,7 @@ export default async function PropertyDetailsPage({
             </section>
 
             {/* 4. Main Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-10">
+            <div className="grid grid-cols-1 xl:grid-cols-[2fr_1fr] gap-10">
               {/* Left Column */}
               <div className="space-y-10">
                 {/* Specs */}

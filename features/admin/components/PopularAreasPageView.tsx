@@ -6,12 +6,14 @@ import { PopularAreasStats } from "@/features/admin/components/PopularAreasStats
 import { TableFooterStats } from "@/components/dashboard/TableFooterStats";
 import { PopularAreaSearchHeader } from "@/features/admin/components/PopularAreaSearchHeader";
 import { PopularAreasTable, type PopularArea } from "@/features/admin/components/PopularAreasTable";
+import { type PopularAreaAiStats } from "@/features/admin/popular-areas-actions";
 import { useLanguage } from "@/lib/i18n/language-context";
 
 interface PopularAreasPageViewProps {
   mappedAreas: PopularArea[];
   totalCount: number;
   totalProperties: number;
+  aiStats?: PopularAreaAiStats;
   onRefresh: () => Promise<void>;
 }
 
@@ -19,6 +21,7 @@ export function PopularAreasPageView({
   mappedAreas,
   totalCount,
   totalProperties,
+  aiStats,
   onRefresh,
 }: PopularAreasPageViewProps) {
   const { language } = useLanguage();
@@ -72,7 +75,8 @@ export function PopularAreasPageView({
       <div className="rounded-xl overflow-hidden">
         <PopularAreasTable 
           initialData={mappedAreas} 
-          totalCount={totalCount} 
+          totalCount={totalCount}
+          aiStats={aiStats}
         />
       </div>
 

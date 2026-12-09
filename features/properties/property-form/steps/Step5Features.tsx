@@ -154,9 +154,71 @@ function Step5FeaturesComponent() {
 
   const formTitle = watch("title");
   const formDescription = watch("description");
+  const propertyType = watch("property_type");
 
   // Load existing selections
   const selectedFeatureIds = watch("feature_ids") || [];
+  const hasAutoAppliedCondoEssentialsRef = React.useRef(false);
+
+  // Auto-check essential Condo amenities (ลิฟต์, ที่จอดรถ, รักษาความปลอดภัยตลอด 24 ชั่วโมง, กล้องวงจรปิด)
+  useEffect(() => {
+    if (
+      loading ||
+      features.length === 0 ||
+      propertyType !== "CONDO" ||
+      hasAutoAppliedCondoEssentialsRef.current
+    ) {
+      return;
+    }
+
+    const essentialGroups: Array<(th: string, en: string) => boolean> = [
+      // ลิฟต์ (non-private)
+      (th, en) =>
+        (th.includes("ลิฟต์") || en.includes("elevator") || en.includes("lift")) &&
+        !th.includes("ส่วนตัว") &&
+        !en.includes("private"),
+      // ที่จอดรถ (non-private)
+      (th, en) =>
+        (th.includes("ที่จอด") || en.includes("parking") || en.includes("car park")) &&
+        !th.includes("ส่วนตัว") &&
+        !en.includes("private"),
+      // รักษาความปลอดภัยตลอด 24 ชั่วโมง
+      (th, en) =>
+        th.includes("รักษาความปลอดภัย") ||
+        th.includes("รปภ") ||
+        en.includes("24-hour security") ||
+        en.includes("24 hour security") ||
+        en.includes("security"),
+      // กล้องวงจรปิด
+      (th, en) =>
+        th.includes("กล้องวงจรปิด") ||
+        th.includes("วงจรปิด") ||
+        en.includes("cctv"),
+    ];
+
+    const requiredIds: string[] = [];
+    for (const matcher of essentialGroups) {
+      const matched = features.find((f) =>
+        matcher(
+          (f.name || "").trim().toLowerCase(),
+          (f.name_en || "").trim().toLowerCase(),
+        ),
+      );
+      if (matched) requiredIds.push(matched.id);
+    }
+
+    hasAutoAppliedCondoEssentialsRef.current = true;
+
+    if (requiredIds.length > 0) {
+      const merged = mergeFeatureIds(selectedFeatureIds, requiredIds);
+      if (merged.changed) {
+        setValue("feature_ids", merged.nextIds, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+      }
+    }
+  }, [loading, features, propertyType, selectedFeatureIds, setValue]);
 
   useEffect(() => {
     async function loadFeatures() {
@@ -230,8 +292,15 @@ function Step5FeaturesComponent() {
     const matchedIds = features
       .filter((f) => {
         const nameLower = f.name.toLowerCase();
-        // ไม่เลือกสิ่งอำนวยความสะดวกที่เป็นแบบ "ส่วนตัว" หรือ "private" สำหรับค่าเริ่มต้นทั่วไป
-        if (nameLower.includes("ส่วนตัว") || nameLower.includes("private")) {
+        // ไม่เลือกสิ่งอำนวยความสะดวกที่เป็นแบบ "ส่วนตัว" / "private" หรือ "จากุซซี่" สำหรับค่าเริ่มต้นทั่วไป
+        if (
+          nameLower.includes("ส่วนตัว") ||
+          nameLower.includes("private") ||
+          nameLower.includes("จากุซซี่") ||
+          nameLower.includes("จากุชชี่") ||
+          nameLower.includes("กุชชี่") ||
+          nameLower.includes("jacuzzi")
+        ) {
           return false;
         }
         return matchers.some((keyword) => nameLower.includes(keyword.toLowerCase()));

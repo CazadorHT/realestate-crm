@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import dynamic from "next/dynamic";
 import { redirect } from "next/navigation";
 import { getPropertiesDashboardStatsQuery, getPropertiesFastCountQuery } from "@/features/properties/queries/stats";
-import { getPropertiesTableData } from "@/features/properties/queries/table";
+import { getPropertiesTableData, getPropertiesAgeCounts } from "@/features/properties/queries/table";
 import { getSystemConfig } from "@/lib/actions/system-config";
 import { PropertiesHeader } from "./_components/PropertiesHeader";
 import { PropertiesEmptyState } from "./_components/PropertiesEmptyState";
@@ -74,8 +74,10 @@ export default async function PropertiesPage({
     province?: string;
     district?: string;
     popular_area?: string;
+    sort?: string;
     sortBy?: string;
     sortOrder?: string;
+    ageDays?: string;
     nearTransit?: string;
     petFriendly?: string;
     fullyFurnished?: string;
@@ -170,13 +172,14 @@ async function TableWrapper({
 }) {
   const supabase = await createClient();
   
-  // Parallel fetch: Table data AND Tenant Name (if applicable) AND Stats (Instant memoized cache)
-  const [tableResult, tenantResult, stats] = await Promise.all([
+  // Parallel fetch: Table data AND Tenant Name (if applicable) AND Stats AND Age Counts
+  const [tableResult, tenantResult, stats, ageCounts] = await Promise.all([
     getPropertiesTableData(params),
     tenantId
       ? supabase.from("tenants").select("name").eq("id", tenantId).single()
       : Promise.resolve({ data: null }),
     getPropertiesDashboardStatsQuery(params.allBranches),
+    getPropertiesAgeCounts(params),
   ]);
 
   const { tableData, count } = tableResult;
@@ -194,7 +197,7 @@ async function TableWrapper({
 
   const hasActiveFilters = Object.entries(params).some(([key, value]) => {
     if (key === 'page') return false;
-    if (key === 'sortBy' || key === 'sortOrder') return false;
+    if (key === 'sort' || key === 'sortBy' || key === 'sortOrder') return false;
     return value && value !== 'ALL';
   });
 
@@ -213,6 +216,7 @@ async function TableWrapper({
         totalCount={count}
         initialStatusCounts={statusCounts}
         initialTypeCounts={typeCounts}
+        initialAgeCounts={ageCounts}
         allBranches={params.allBranches}
         isMultiTenant={isMultiTenant}
       />

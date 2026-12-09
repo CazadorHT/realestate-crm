@@ -39,6 +39,9 @@ import {
   Bath,
   Maximize2,
   Filter,
+  X,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   Tooltip,
@@ -90,6 +93,12 @@ import type {
   PropertyTableData,
 } from "@/features/properties/types";
 import { cn } from "@/lib/utils";
+import {
+  parseSortParams,
+  serializeSortParams,
+  toggleMultiSortCriterion,
+  type SortCriterion,
+} from "@/features/properties/table-sort";
 import { FaLine, FaTiktok, FaFacebook } from "react-icons/fa";
 import { RiInstagramFill } from "react-icons/ri";
 import { downloadBase64File, MIME_TYPES } from "@/lib/download-utils";
@@ -221,6 +230,81 @@ export function MobileThumbnailImage({
   );
 }
 
+const SORT_FIELD_LABELS: Record<
+  string,
+  { th: string; en: string; ascTh: string; descTh: string; ascEn: string; descEn: string }
+> = {
+  created_at: {
+    th: "ทรัพย์ (วันสร้าง)",
+    en: "Created",
+    ascTh: "เก่า → ใหม่",
+    descTh: "ใหม่ → เก่า",
+    ascEn: "Oldest",
+    descEn: "Newest",
+  },
+  property_type: {
+    th: "ชนิดทรัพย์",
+    en: "Type",
+    ascTh: "ก → ฮ",
+    descTh: "ฮ → ก",
+    ascEn: "A → Z",
+    descEn: "Z → A",
+  },
+  price: {
+    th: "ราคา",
+    en: "Price",
+    ascTh: "น้อย → มาก",
+    descTh: "มาก → น้อย",
+    ascEn: "Low → High",
+    descEn: "High → Low",
+  },
+  rental_price: {
+    th: "ราคาเช่า",
+    en: "Rent",
+    ascTh: "น้อย → มาก",
+    descTh: "มาก → น้อย",
+    ascEn: "Low → High",
+    descEn: "High → Low",
+  },
+  updated_at: {
+    th: "Update",
+    en: "Updated",
+    ascTh: "เก่าสุด → ใหม่สุด",
+    descTh: "ใหม่สุด → เก่าสุด",
+    ascEn: "Oldest first",
+    descEn: "Newest first",
+  },
+  status: {
+    th: "สถานะ",
+    en: "Status",
+    ascTh: "ก → ฮ",
+    descTh: "ฮ → ก",
+    ascEn: "A → Z",
+    descEn: "Z → A",
+  },
+};
+
+function applySortCriteriaToUrl(
+  router: ReturnType<typeof useRouter>,
+  searchParams: ReturnType<typeof useSearchParams>,
+  nextCriteria: SortCriterion[],
+) {
+  const params = new URLSearchParams(searchParams.toString());
+  if (nextCriteria.length === 0) {
+    params.delete("sort");
+    params.delete("sortBy");
+    params.delete("sortOrder");
+  } else {
+    params.set("sort", serializeSortParams(nextCriteria));
+    params.set("sortBy", nextCriteria[0].field);
+    params.set("sortOrder", nextCriteria[0].dir);
+  }
+  params.delete("page");
+  router.push(`/protected/properties?${params.toString()}#table`, {
+    scroll: false,
+  });
+}
+
 function SortableHead({
   label,
   sortKey,
@@ -235,55 +319,183 @@ function SortableHead({
   const { language } = useLanguage();
   const isEn = language === "en";
 
-  const currentBy = searchParams.get("sortBy") || "created_at";
-  const currentOrder = (searchParams.get("sortOrder") || "desc") as
-    | "asc"
-    | "desc";
+  const isImplicitDefault = !searchParams.get("sort") && !searchParams.get("sortBy");
+  const criteria = parseSortParams({
+    sort: searchParams.get("sort"),
+    sortBy: searchParams.get("sortBy"),
+    sortOrder: searchParams.get("sortOrder"),
+  });
 
-  const isActive = currentBy === sortKey;
+  const activeIdx = criteria.findIndex((c) => c.field === sortKey);
+  const isActive = activeIdx !== -1;
+  const activeDir = isActive ? criteria[activeIdx].dir : null;
+  const showPriority = !isImplicitDefault && isActive && criteria.length > 1;
 
   const icon = !isActive ? (
-    <ArrowUpDown className="h-3.5 w-3.5 opacity-60" />
-  ) : currentOrder === "asc" ? (
-    <ArrowUp className="h-3.5 w-3.5" />
+    <ArrowUpDown className="h-3.5 w-3.5 opacity-55" />
+  ) : activeDir === "asc" ? (
+    <ArrowUp className="h-3.5 w-3.5 text-blue-600" />
   ) : (
-    <ArrowDown className="h-3.5 w-3.5" />
+    <ArrowDown className="h-3.5 w-3.5 text-blue-600" />
   );
 
-  const defaultDesc = new Set(["updated_at", "created_at", "price"]);
-
   const onClick = () => {
-    const params = new URLSearchParams(searchParams.toString());
-
-    const nextOrder = isActive
-      ? currentOrder === "asc"
-        ? "desc"
-        : "asc"
-      : defaultDesc.has(sortKey)
-        ? "desc"
-        : "asc";
-
-    params.set("sortBy", sortKey);
-    params.set("sortOrder", nextOrder);
-    params.delete("page");
-
-    router.push(`/protected/properties?${params.toString()}`);
+    const nextCriteria = toggleMultiSortCriterion(
+      criteria,
+      sortKey,
+      isImplicitDefault,
+    );
+    applySortCriteriaToUrl(router, searchParams, nextCriteria);
   };
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className={[
-        "inline-flex items-center gap-1.5 text-left font-semibold hover:text-foreground transition-colors cursor-pointer",
-        className || "",
-      ].join(" ")}
+      className={cn(
+        "inline-flex items-center gap-1 text-left font-semibold transition-colors cursor-pointer select-none",
+        isActive && !isImplicitDefault
+          ? "text-blue-700 hover:text-blue-800"
+          : "hover:text-foreground",
+        className,
+      )}
       aria-label={isEn ? `Sort by ${label}` : `เรียงตาม ${label}`}
-      title={isEn ? `Sort by ${label}` : `เรียงตาม ${label}`}
+      title={
+        isEn
+          ? `Click to add, flip, or remove "${label}" sort (supports multi-column sort)`
+          : `คลิกเพื่อเพิ่ม / สลับทิศทาง / ยกเลิกการเรียง "${label}" (เลือกซ้อนได้หลายคอลัมน์)`
+      }
     >
-      {label}
+      <span>{label}</span>
       {icon}
+      {showPriority && (
+        <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-blue-600 text-white text-[10px] font-bold leading-none">
+          {activeIdx + 1}
+        </span>
+      )}
     </button>
+  );
+}
+
+function ActiveMultiSortBar() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { language } = useLanguage();
+  const isEn = language === "en";
+
+  const hasExplicitSort = Boolean(searchParams.get("sort"));
+  if (!hasExplicitSort) return null;
+
+  const criteria = parseSortParams({
+    sort: searchParams.get("sort"),
+    sortBy: searchParams.get("sortBy"),
+    sortOrder: searchParams.get("sortOrder"),
+  });
+  if (criteria.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-blue-50/70 border-b border-blue-100 text-xs">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-semibold text-blue-800 mr-1">
+          {isEn ? "Multi-sort:" : "กำลังเรียงลำดับ:"}
+        </span>
+        {criteria.map((c, idx) => {
+          const meta = SORT_FIELD_LABELS[c.field];
+          const fieldLabel = meta ? (isEn ? meta.en : meta.th) : c.field;
+          const dirLabel = meta
+            ? c.dir === "asc"
+              ? isEn
+                ? meta.ascEn
+                : meta.ascTh
+              : isEn
+                ? meta.descEn
+                : meta.descTh
+            : c.dir.toUpperCase();
+
+          const moveCriterion = (fromIdx: number, toIdx: number) => {
+            if (toIdx < 0 || toIdx >= criteria.length) return;
+            const next = [...criteria];
+            const [moved] = next.splice(fromIdx, 1);
+            next.splice(toIdx, 0, moved);
+            applySortCriteriaToUrl(router, searchParams, next);
+          };
+
+          return (
+            <span
+              key={c.field}
+              className="inline-flex items-center gap-0.5 bg-white border border-blue-200 text-blue-900 rounded-full pl-1.5 pr-1 py-0.5 shadow-2xs"
+            >
+              <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-blue-600 text-white text-[10px] font-bold shrink-0">
+                {idx + 1}
+              </span>
+              {criteria.length > 1 && (
+                <span className="inline-flex items-center ml-0.5">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => moveCriterion(idx, idx - 1)}
+                    className="p-0.5 rounded hover:bg-blue-100 text-blue-600 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                    title={isEn ? "Move higher priority" : "เลื่อนลำดับขึ้น"}
+                    aria-label={isEn ? `Move ${fieldLabel} left` : `เลื่อน ${fieldLabel} ไปข้างหน้า`}
+                  >
+                    <ChevronLeft className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === criteria.length - 1}
+                    onClick={() => moveCriterion(idx, idx + 1)}
+                    className="p-0.5 rounded hover:bg-blue-100 text-blue-600 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                    title={isEn ? "Move lower priority" : "เลื่อนลำดับลง"}
+                    aria-label={isEn ? `Move ${fieldLabel} right` : `เลื่อน ${fieldLabel} ไปข้างหลัง`}
+                  >
+                    <ChevronRight className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = criteria.map((item, i) =>
+                    i === idx
+                      ? { ...item, dir: (item.dir === "asc" ? "desc" : "asc") as "asc" | "desc" }
+                      : item,
+                  );
+                  applySortCriteriaToUrl(router, searchParams, next);
+                }}
+                className="inline-flex items-center gap-1 font-medium hover:text-blue-700 cursor-pointer px-1"
+                title={isEn ? "Click to flip direction" : "คลิกเพื่อสลับทิศทาง"}
+              >
+                <span>{fieldLabel}</span>
+                <span className="text-[11px] text-blue-600">({dirLabel})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = criteria.filter((_, i) => i !== idx);
+                  applySortCriteriaToUrl(router, searchParams, next);
+                }}
+                className="p-0.5 rounded-full hover:bg-blue-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label={isEn ? `Remove ${fieldLabel} sort` : `ลบการเรียง ${fieldLabel}`}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          );
+        })}
+        <span className="text-[11px] text-blue-600/80 ml-1">
+          {isEn
+            ? "Click any table header to add another sort level"
+            : "คลิกหัวตารางคอลัมน์อื่นเพื่อเรียงซ้อนเพิ่มได้"}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => applySortCriteriaToUrl(router, searchParams, [])}
+        className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 hover:underline cursor-pointer shrink-0"
+      >
+        {isEn ? "Reset sort" : "ล้างการเรียง"}
+      </button>
+    </div>
   );
 }
 
@@ -639,6 +851,7 @@ export function PropertiesTable({
       )}
 
       <div id="tour-property-list-top" className="rounded-md border border-gray-200 shadow-sm bg-card overflow-hidden">
+        <ActiveMultiSortBar />
         {/* Desktop Table View */}
         <div className="hidden lg:block overflow-x-auto h-full">
           <Table>

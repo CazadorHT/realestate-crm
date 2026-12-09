@@ -28,6 +28,7 @@ import {
   Sparkles,
   Building2,
   Image as ImageIcon,
+  CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -35,6 +36,7 @@ import {
   deletePopularArea,
   reorderPopularAreasAction,
   toggleCbdPopularAreaAction,
+  type PopularAreaAiStats,
 } from "@/features/admin/popular-areas-actions";
 import { useTableSelection } from "@/hooks/useTableSelection";
 import { BulkActionToolbar } from "@/components/ui/bulk-action-toolbar";
@@ -316,9 +318,11 @@ const SortIcon = ({
 export function PopularAreasTable({
   initialData,
   totalCount: initialTotal,
+  aiStats,
 }: {
   initialData: PopularArea[];
   totalCount: number;
+  aiStats?: PopularAreaAiStats;
 }) {
   const { language } = useLanguage();
   const isEn = language === "en";
@@ -466,10 +470,57 @@ export function PopularAreasTable({
     executeAction();
   };
 
+  const selectionAiStats = useMemo(() => {
+    if (isAllAcrossSelected && aiStats) {
+      return aiStats;
+    }
+
+    const hasVal = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0;
+    const hasThai = (v: unknown): boolean => typeof v === "string" && /[\u0E00-\u0E7F]/.test(v);
+    const isCompleteLangObj = (obj: Record<string, string> | null | undefined) =>
+      Boolean(obj && hasVal(obj.th) && hasVal(obj.en) && hasVal(obj.cn) && hasVal(obj.ru));
+
+    const selectedItems = data.filter((item) => selectedIds.has(item.id));
+    let needsTranslate = 0;
+    let needsAiGen = 0;
+
+    for (const item of selectedItems) {
+      const nameMissingOrThaiEn =
+        !hasVal(item.name_en) ||
+        !hasVal(item.name_cn) ||
+        !hasVal(item.name_ru) ||
+        hasThai(item.name_en);
+
+      if (nameMissingOrThaiEn) {
+        needsTranslate++;
+      }
+
+      const aiComplete =
+        hasVal(item.slug) &&
+        hasVal(item.name) &&
+        !nameMissingOrThaiEn &&
+        isCompleteLangObj(item.description) &&
+        isCompleteLangObj(item.seo_title) &&
+        isCompleteLangObj(item.seo_description);
+
+      if (!aiComplete) {
+        needsAiGen++;
+      }
+    }
+
+    const total = selectedItems.length;
+    return {
+      total,
+      needsTranslate,
+      needsAiGen,
+      completed: Math.max(0, total - needsAiGen),
+    };
+  }, [isAllAcrossSelected, aiStats, data, selectedIds]);
+
   const handleBulkTranslate = async () => {
     setIsTranslating(true);
     const ids = (isAllAcrossSelected ? undefined : Array.from(selectedIds)) as string[] | undefined;
-    const count = isAllAcrossSelected ? totalCount : selectedIds.size;
+    const count = selectionAiStats.needsTranslate;
     
     const executeAction = async () => {
       const processId = startProcess(isEn ? `Translating areas (${count} items)` : `แปลภาษาทำเลยอดนิยม (${count} รายการ)`, { 
@@ -502,7 +553,7 @@ export function PopularAreasTable({
   const handleBulkAiGenerate = async () => {
     setIsGeneratingAiBulk(true);
     const ids = (isAllAcrossSelected ? undefined : Array.from(selectedIds)) as string[] | undefined;
-    const count = isAllAcrossSelected ? totalCount : selectedIds.size;
+    const count = selectionAiStats.needsAiGen;
     
     const executeAction = async () => {
       const processId = startProcess(isEn ? `Generating AI SEO Content (${count} items)` : `สร้างเนื้อหาและ SEO ด้วย AI (${count} รายการ)`, { 
@@ -544,29 +595,44 @@ export function PopularAreasTable({
         onDelete={handleBulkDelete}
         entityName={isEn ? "areas" : "ทำเล"}
         extraActions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
-              className="h-10 px-4 border-indigo-100 bg-white hover:text-indigo-600 text-indigo-600 hover:bg-indigo-50 font-bold rounded-xl gap-2 text-xs"
+              className="h-10 px-4 border-indigo-100 bg-white hover:text-indigo-600 text-indigo-600 hover:bg-indigo-50 font-bold rounded-xl gap-2 text-xs disabled:opacity-50"
               onClick={handleBulkTranslate}
-              disabled={isTranslating || isGeneratingAiBulk}
+              disabled={isTranslating || isGeneratingAiBulk || selectionAiStats.needsTranslate === 0}
             >
               <Languages className="h-4 w-4" />
-              {isEn
-                ? `Translate (${isAllAcrossSelected ? totalCount : selectedCount})`
-                : `แปล (${isAllAcrossSelected ? totalCount : selectedCount})`}
+              {selectionAiStats.needsTranslate > 0
+                ? (isEn
+                    ? `Translate (${selectionAiStats.needsTranslate})`
+                    : `แปล (${selectionAiStats.needsTranslate})`)
+                : (isEn ? "Translated ✓" : "แปลครบแล้ว ✓")}
             </Button>
             <Button
               variant="outline"
-              className="h-10 px-4 border-violet-100 bg-white hover:text-violet-600 text-violet-600 hover:bg-violet-50 font-bold rounded-xl gap-2 text-xs animate-pulse hover:animate-none"
+              className={cn(
+                "h-10 px-4 border-violet-100 bg-white hover:text-violet-600 text-violet-600 hover:bg-violet-50 font-bold rounded-xl gap-2 text-xs disabled:opacity-50",
+                selectionAiStats.needsAiGen > 0 && "animate-pulse hover:animate-none",
+              )}
               onClick={handleBulkAiGenerate}
-              disabled={isTranslating || isGeneratingAiBulk}
+              disabled={isTranslating || isGeneratingAiBulk || selectionAiStats.needsAiGen === 0}
             >
               <Sparkles className="h-4 w-4 text-violet-500" />
-              {isEn
-                ? `Bulk AI (${isAllAcrossSelected ? totalCount : selectedCount})`
-                : `เจน AI ทั้งหมด (${isAllAcrossSelected ? totalCount : selectedCount})`}
+              {selectionAiStats.needsAiGen > 0
+                ? (isEn
+                    ? `Bulk AI (${selectionAiStats.needsAiGen})`
+                    : `เจน AI (${selectionAiStats.needsAiGen})`)
+                : (isEn ? "AI Done ✓" : "เจนครบแล้ว ✓")}
             </Button>
+            {selectionAiStats.completed > 0 && (
+              <span className="inline-flex items-center gap-1.5 h-10 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold whitespace-nowrap">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                {isEn
+                  ? `${selectionAiStats.completed} already done`
+                  : `แปล+เจนสำเร็จแล้ว ${selectionAiStats.completed} รายการ`}
+              </span>
+            )}
           </div>
         }
       />

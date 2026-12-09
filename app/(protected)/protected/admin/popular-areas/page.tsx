@@ -1,5 +1,5 @@
 import { requireAuthContext, assertStaff } from "@/lib/authz";
-import { getPopularAreas } from "@/features/admin/popular-areas-actions";
+import { getPopularAreas, getPopularAreasAiStats } from "@/features/admin/popular-areas-actions";
 import { type PopularArea } from "@/features/admin/components/PopularAreasTable";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
@@ -26,13 +26,16 @@ export default async function AdminPopularAreasPage({ searchParams }: PageProps)
   const sortBy = params.sort || "sort_order";
   const sortOrder = params.order || "asc";
 
-  const { data: areas, totalCount } = await getPopularAreas({
-    search,
-    page,
-    pageSize: 10,
-    sortBy,
-    sortOrder,
-  });
+  const [{ data: areas, totalCount }, aiStats] = await Promise.all([
+    getPopularAreas({
+      search,
+      page,
+      pageSize: 10,
+      sortBy,
+      sortOrder,
+    }),
+    getPopularAreasAiStats(search),
+  ]);
 
   // Elite Type Safety: Map DB view results to strict PopularArea type
   const mappedAreas: PopularArea[] = (areas || []).map((area) => ({
@@ -65,6 +68,7 @@ export default async function AdminPopularAreasPage({ searchParams }: PageProps)
       mappedAreas={mappedAreas}
       totalCount={totalCount}
       totalProperties={totalProperties}
+      aiStats={aiStats}
       onRefresh={handleRefresh}
     />
   );

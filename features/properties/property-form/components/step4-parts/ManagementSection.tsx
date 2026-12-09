@@ -43,7 +43,7 @@ interface ManagementSectionProps {
     phone: string | null;
     avatar_url?: string | null;
   }>;
-  refreshOwners?: () => Promise<any>;
+  refreshOwners?: (includeOwnerId?: string) => Promise<any>;
   allBranches?: boolean;
   setAllBranches?: (val: boolean) => void;
   isMultiTenant?: boolean;
@@ -147,16 +147,16 @@ export const ManagementSection = ({
                         className={cn(
                           "w-full h-11! rounded-xl border-2 px-4 text-sm font-bold transition-all shadow-sm justify-between text-left",
                           field.value === "ACTIVE" &&
-                            "bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100",
+                            "bg-emerald-50 text-emerald-600! border-emerald-200 hover:bg-emerald-100",
                           field.value === "DRAFT" &&
-                            "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100",
+                            "bg-slate-50 text-slate-700! border-slate-200 hover:bg-slate-100",
                           field.value === "ARCHIVED" &&
                             "bg-slate-800 text-white border-slate-900 hover:bg-slate-900 shadow-md",
                           (field.value === "SOLD" || field.value === "RENTED") &&
-                            "bg-red-50 text-red-600 border-red-200 hover:bg-red-100",
+                            "bg-red-50 text-red-600! border-red-200 hover:bg-red-100",
                           (field.value === "UNDER_OFFER" ||
                             field.value === "RESERVED") &&
-                            "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100",
+                            "bg-amber-50 text-amber-700! border-amber-200 hover:bg-amber-100",
                         )}
                       >
                         <span>{PROPERTY_STATUS_LABELS[field.value as PropertyStatus]?.[isEn ? "en" : "th"] || field.value}</span>
@@ -499,20 +499,15 @@ export const ManagementSection = ({
                           setPrefilledOwnerName("");
                           if (newOwnerId) {
                             setNewlyCreatedOwnerId(newOwnerId);
+                            form.setValue("owner_id", newOwnerId, {
+                              shouldValidate: true,
+                              shouldDirty: true,
+                              shouldTouch: true,
+                            });
                           }
                           if (refreshOwners) {
-                            await refreshOwners();
+                            await refreshOwners(newOwnerId);
                           }
-                          // ดีเลย์เล็กน้อยเพื่อให้ React อัปเดต State รายการเจ้าของคนใหม่ใน Dropdown สำเร็จก่อนเลือกค่า
-                          setTimeout(() => {
-                            if (newOwnerId) {
-                              form.setValue("owner_id", newOwnerId, {
-                                shouldValidate: true,
-                                shouldDirty: true,
-                                shouldTouch: true,
-                              });
-                            }
-                          }, 150);
                         }}
                       />
                     </div>

@@ -16,6 +16,100 @@ import {
   buildFuzzyIlikePattern,
 } from "@/lib/search-normalize";
 import { cache } from "react";
+import { parseSortParams, resolveAgeDaysCutoff } from "../table-sort";
+
+export interface PropertyAgeCounts {
+  ALL: number;
+  "7": number;
+  "14": number;
+  "30": number;
+  "60": number;
+  "90": number;
+  "90+": number;
+}
+
+export const getPropertiesAgeCounts = cache(async (params: {
+  projectId?: string;
+  status?: string;
+  type?: string;
+  listing?: string;
+  allBranches?: string;
+  assignedToMe?: string;
+}): Promise<PropertyAgeCounts> => {
+  const empty: PropertyAgeCounts = {
+    ALL: 0,
+    "7": 0,
+    "14": 0,
+    "30": 0,
+    "60": 0,
+    "90": 0,
+    "90+": 0,
+  };
+  try {
+    const { supabase, role, tenantId, user } = await requireAuthContext();
+    assertStaff(role);
+    const config = await getSystemConfig();
+    const isMultiTenant = config.multi_tenant_enabled;
+
+    let query = supabase
+      .from("properties_core")
+      .select("updated_at")
+      .is("deleted_at", null)
+      .limit(5000);
+
+    if (isMultiTenant && !(params.allBranches === "true" || tenantId === "ALL" || !tenantId)) {
+      query = query.eq("tenant_id", tenantId);
+    }
+    if (params.projectId?.trim()) {
+      query = query.eq("project_id", params.projectId.trim());
+    }
+    if (params.status && params.status !== "ALL") {
+      const dbStatus = PROPERTY_STATUS_DB_VALUE[params.status as PropertyStatus];
+      if (dbStatus !== undefined) query = query.eq("status", dbStatus);
+    }
+    if (params.type && params.type !== "ALL") {
+      const dbType = PROPERTY_TYPE_DB_VALUE[params.type as PropertyType];
+      if (dbType !== undefined) query = query.eq("property_type", dbType);
+    }
+    if (params.listing && params.listing !== "ALL") {
+      const dbListing = LISTING_TYPE_DB_VALUE[params.listing as ListingType];
+      if (dbListing !== undefined) query = query.eq("listing_type", dbListing);
+    }
+    if (params.assignedToMe === "true" && user?.id) {
+      query = query.or(
+        `assigned_to.eq.${user.id},and(assigned_to.is.null,created_by.eq.${user.id})`,
+      );
+    }
+
+    const { data, error } = await query;
+    if (error || !data) return empty;
+
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const c7 = now - 7 * dayMs;
+    const c14 = now - 14 * dayMs;
+    const c30 = now - 30 * dayMs;
+    const c60 = now - 60 * dayMs;
+    const c90 = now - 90 * dayMs;
+
+    const counts: PropertyAgeCounts = { ...empty, ALL: data.length };
+    for (const row of data) {
+      const ts = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+      if (!ts) continue;
+      if (ts >= c7) counts["7"]++;
+      if (ts >= c14) counts["14"]++;
+      if (ts >= c30) counts["30"]++;
+      if (ts >= c60) counts["60"]++;
+      if (ts >= c90) counts["90"]++;
+      else counts["90+"]++;
+    }
+
+    return counts;
+  } catch (err) {
+    console.error("getPropertiesAgeCounts error:", err);
+    return empty;
+  }
+});
 
 interface TableQueryResult {
   id: string;
@@ -169,8 +263,10 @@ export const getPropertiesTableData = cache(async (params: {
   province?: string;
   district?: string;
   popular_area?: string;
+  sort?: string;
   sortBy?: string;
   sortOrder?: string;
+  ageDays?: string;
   nearTransit?: string;
   petFriendly?: string;
   fullyFurnished?: string;
@@ -202,8 +298,10 @@ export const getPropertiesTableData = cache(async (params: {
     province,
     district,
     popular_area,
+    sort,
     sortBy = "created_at",
     sortOrder = "desc",
+    ageDays,
     nearTransit,
     petFriendly,
     fullyFurnished,
@@ -232,12 +330,15 @@ export const getPropertiesTableData = cache(async (params: {
   const CORE_SORT_MAP: Record<string, string> = {
     created_at: "created_at",
     updated_at: "updated_at",
-    price: "sale_price",
+    price: listing === "RENT" ? "rent_price" : "sale_price",
     rental_price: "rent_price",
     bedrooms: "bedrooms",
     status: "status",
     property_type: "property_type",
   };
+
+  const sortCriteria = parseSortParams({ sort, sortBy, sortOrder });
+  const ageCutoff = resolveAgeDaysCutoff(ageDays);
 
   const cleanProjectId = projectId?.trim() || "";
   const canUseCoreFastPath =
@@ -251,7 +352,7 @@ export const getPropertiesTableData = cache(async (params: {
     params.needsAiReview !== "true" &&
     !(minPrice && minPrice.trim() !== "") &&
     !(maxPrice && maxPrice.trim() !== "") &&
-    sortBy in CORE_SORT_MAP;
+    sortCriteria.every((c) => c.field in CORE_SORT_MAP);
 
   let propertiesRaw: unknown[] | null = null;
   let error: any = null;
@@ -281,19 +382,14 @@ export const getPropertiesTableData = cache(async (params: {
       if (dbType !== undefined) coreQuery = coreQuery.eq("property_type", dbType);
     }
     if (listing && listing !== "ALL") {
-      if (listing === "SALE") {
-        coreQuery = coreQuery.in("listing_type", [
-          LISTING_TYPE_DB_VALUE.SALE,
-          LISTING_TYPE_DB_VALUE.SALE_AND_RENT,
-        ]);
-      } else if (listing === "RENT") {
-        coreQuery = coreQuery.in("listing_type", [
-          LISTING_TYPE_DB_VALUE.RENT,
-          LISTING_TYPE_DB_VALUE.SALE_AND_RENT,
-        ]);
+      const dbListing = LISTING_TYPE_DB_VALUE[listing as ListingType];
+      if (dbListing !== undefined) coreQuery = coreQuery.eq("listing_type", dbListing);
+    }
+    if (ageCutoff) {
+      if (ageCutoff.operator === "gte") {
+        coreQuery = coreQuery.gte("updated_at", ageCutoff.iso);
       } else {
-        const dbListing = LISTING_TYPE_DB_VALUE[listing as ListingType];
-        if (dbListing !== undefined) coreQuery = coreQuery.eq("listing_type", dbListing);
+        coreQuery = coreQuery.lt("updated_at", ageCutoff.iso);
       }
     }
     if (bedrooms) {
@@ -318,11 +414,14 @@ export const getPropertiesTableData = cache(async (params: {
       );
     }
 
-    const coreSortField = CORE_SORT_MAP[sortBy] || "created_at";
-    const ascending = sortOrder === "asc";
-    const coreRes = await coreQuery
-      .order(coreSortField, { ascending, nullsFirst: false })
-      .range(from, to);
+    for (const criterion of sortCriteria) {
+      const coreSortField = CORE_SORT_MAP[criterion.field] || "created_at";
+      coreQuery = coreQuery.order(coreSortField, {
+        ascending: criterion.dir === "asc",
+        nullsFirst: false,
+      });
+    }
+    const coreRes = await coreQuery.range(from, to);
 
     if (coreRes.error) {
       error = coreRes.error;
@@ -516,12 +615,13 @@ export const getPropertiesTableData = cache(async (params: {
     query = query.eq("property_type", type as PropertyType);
   }
   if (listing && listing !== "ALL") {
-    if (listing === "SALE") {
-      query = query.in("listing_type", ["SALE", "SALE_AND_RENT"]);
-    } else if (listing === "RENT") {
-      query = query.in("listing_type", ["RENT", "SALE_AND_RENT"]);
+    query = query.eq("listing_type", listing as ListingType);
+  }
+  if (ageCutoff) {
+    if (ageCutoff.operator === "gte") {
+      query = query.gte("updated_at", ageCutoff.iso);
     } else {
-      query = query.eq("listing_type", listing as ListingType);
+      query = query.lt("updated_at", ageCutoff.iso);
     }
   }
   if (bedrooms) {
@@ -587,21 +687,18 @@ export const getPropertiesTableData = cache(async (params: {
     }
   }
 
-  // Sorting
-  const validSortFields = [
-    "created_at",
-    "updated_at",
-    "title",
-    "price",
-    "rental_price",
-    "bedrooms",
-    "status",
-    "property_type",
-  ];
-  const sortField = validSortFields.includes(sortBy) ? sortBy : "created_at";
-  const ascending = sortOrder === "asc";
-
-  query = query.order(sortField, { ascending }).range(from, to);
+  // Multi-column Sorting
+  for (const criterion of sortCriteria) {
+    const viewField =
+      criterion.field === "price" && listing === "RENT"
+        ? "rental_price"
+        : criterion.field;
+    query = query.order(viewField, {
+      ascending: criterion.dir === "asc",
+      nullsFirst: false,
+    });
+  }
+  query = query.range(from, to);
 
   const viewRes = await query;
   propertiesRaw = viewRes.data;

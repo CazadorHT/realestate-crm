@@ -247,11 +247,15 @@ export function MagicAiSearch({
     const q = currentInput.trim().toLowerCase();
     const th = item.translations?.th || item.text;
     const en = item.translations?.en || "";
+    const isProject = item.label === "โครงการ";
     const hasDifferentEn = Boolean(en && en.toLowerCase() !== th.toLowerCase());
 
     const isInputEnglish = Boolean(q && /^[a-z0-9\s\-_,&().'/]+$/i.test(q));
     const matchesEn = Boolean(q && en && en.toLowerCase().includes(q));
-    const preferEn = matchesEn || (isInputEnglish && hasDifferentEn);
+    const preferEn =
+      (isProject && Boolean(en)) ||
+      matchesEn ||
+      (isInputEnglish && hasDifferentEn);
 
     if (lang === "th") {
       if (preferEn) {

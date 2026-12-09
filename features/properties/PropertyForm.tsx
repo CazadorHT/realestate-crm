@@ -608,31 +608,63 @@ export function PropertyForm({
             }
           | undefined;
 
-        if (
-          ownerDraft?.full_name &&
-          !/^(ไม่ระบุชื่อ|เจ้าของทรัพย์|Unknown)$/i.test(ownerDraft.full_name.trim())
-        ) {
-          try {
-            const { createOwnerAction } = await import("@/features/owners/actions");
-            const ownerRes = await createOwnerAction({
-              full_name: ownerDraft.full_name,
-              phone: ownerDraft.phone || "",
-              line_id: ownerDraft.line_id || "",
-              facebook_url: ownerDraft.facebook_url || "",
-              other_contact: ownerDraft.other_contact || "",
-              owner_type: "INDIVIDUAL",
-            });
+        const hasOwnerName =
+          Boolean(ownerDraft?.full_name?.trim()) &&
+          !/^(ไม่ระบุชื่อ|เจ้าของทรัพย์|Unknown|Owner\s*Post|สมาชิกไม่ระบุตัวตน|Anonymous\s*participant)$/i.test(
+            ownerDraft!.full_name!.trim(),
+          );
+        const hasOwnerContact = Boolean(
+          ownerDraft?.phone?.trim() || ownerDraft?.line_id?.trim(),
+        );
 
-            if (ownerRes.success && ownerRes.id) {
-              form.setValue("owner_id", ownerRes.id, { shouldDirty: true });
-              refreshOwners?.();
-              ownerStatusText = ` + สร้างเจ้าของ "${ownerDraft.full_name}" ให้อัตโนมัติแล้ว`;
-            } else if ("duplicateId" in ownerRes && ownerRes.duplicateId) {
-              form.setValue("owner_id", ownerRes.duplicateId, { shouldDirty: true });
-              ownerStatusText = ` + ผูกเจ้าของเดิม "${ownerRes.duplicateName || ownerDraft.full_name}" ให้อัตโนมัติแล้ว`;
+        if (hasOwnerContact || hasOwnerName) {
+          try {
+            const { checkOwnerDuplicateAction, createOwnerAction } = await import(
+              "@/features/owners/actions"
+            );
+
+            // 1. Check existing owner by phone / Line ID first (works even for "Owner Post" without name)
+            let matchedExistingId: string | null = null;
+            let matchedExistingName: string | null = null;
+
+            if (hasOwnerContact) {
+              const dupRes = await checkOwnerDuplicateAction(
+                ownerDraft?.phone || null,
+                ownerDraft?.line_id || null,
+              );
+              if (dupRes.success && dupRes.isDuplicate && dupRes.ownerId) {
+                matchedExistingId = dupRes.ownerId;
+                matchedExistingName = dupRes.ownerName || null;
+              }
+            }
+
+            if (matchedExistingId) {
+              form.setValue("owner_id", matchedExistingId, { shouldDirty: true });
+              await refreshOwners?.(matchedExistingId);
+              ownerStatusText = ` + ผูกเจ้าของเดิม "${matchedExistingName || ownerDraft?.full_name || ""}" ให้อัตโนมัติแล้ว`;
+            } else if (hasOwnerName && ownerDraft?.full_name) {
+              // 2. Otherwise create a new owner record
+              const ownerRes = await createOwnerAction({
+                full_name: ownerDraft.full_name,
+                phone: ownerDraft.phone || "",
+                line_id: ownerDraft.line_id || "",
+                facebook_url: ownerDraft.facebook_url || "",
+                other_contact: ownerDraft.other_contact || "",
+                owner_type: "INDIVIDUAL",
+              });
+
+              if (ownerRes.success && ownerRes.id) {
+                form.setValue("owner_id", ownerRes.id, { shouldDirty: true });
+                await refreshOwners?.(ownerRes.id);
+                ownerStatusText = ` + สร้างเจ้าของ "${ownerDraft.full_name}" ให้อัตโนมัติแล้ว`;
+              } else if ("duplicateId" in ownerRes && ownerRes.duplicateId) {
+                form.setValue("owner_id", ownerRes.duplicateId, { shouldDirty: true });
+                await refreshOwners?.(ownerRes.duplicateId);
+                ownerStatusText = ` + ผูกเจ้าของเดิม "${ownerRes.duplicateName || ownerDraft.full_name}" ให้อัตโนมัติแล้ว`;
+              }
             }
           } catch (ownerErr) {
-            console.warn("[VCC Import] auto-create owner skipped:", ownerErr);
+            console.warn("[VCC Import] auto-link/create owner skipped:", ownerErr);
           }
         }
 

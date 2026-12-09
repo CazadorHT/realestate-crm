@@ -59,7 +59,7 @@ export interface Step4Props extends BaseStepProps {
   }>;
   uploadSessionId: string;
   persistImages: boolean;
-  refreshOwners?: () => Promise<Array<{ id: string; full_name: string; phone: string | null }>>;
+  refreshOwners?: (includeOwnerId?: string) => Promise<Array<{ id: string; full_name: string; phone: string | null }>>;
   showAllOwners?: boolean;
   setShowAllOwners?: (val: boolean) => void;
   isMultiTenant?: boolean;

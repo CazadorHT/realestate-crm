@@ -3,6 +3,10 @@
 import { generateText } from "./gemini";
 import { logAiUsage } from "@/features/ai-monitor/actions";
 import { createClient } from "@/lib/supabase/server";
+import {
+  HAS_THAI_CHAR,
+  stripResidualThai,
+} from "@/app/api/extension/polish-property/seo-title-guard";
 
 export interface TranslationResult {
   [x: string]: unknown;
@@ -46,7 +50,12 @@ async function translateToLanguage(
         : "Return the result as a clean text string."
     }
     3. Return ONLY the translated output directly.
-    4. Do not include any Markdown formatting blocks (do NOT wrap in \`\`\` or \`\`\`html) and do not provide any introductory/ending explanations or conversational notes. Just start directly with the translated text.
+    4. Do not include any Markdown formatting blocks (do NOT wrap in \`\`\` or \`\`\`html) and do not provide any introductory/ending explanations or conversational notes. Just start directly with the translated text.${
+      targetLang !== "th"
+        ? `
+    5. STRICT LANGUAGE PURITY: NEVER leave any Thai characters (ก-ฮ) untranslated in the ${langMap[targetLang]} output. Translate or transliterate all Thai project names, districts, areas, and BTS/MRT station names into natural ${langMap[targetLang]} (for Chinese/Russian, official English brand/project names are acceptable, but Thai script is strictly forbidden).`
+        : ""
+    }
 
     TEXT TO TRANSLATE:
     ${text}
@@ -101,6 +110,27 @@ async function translateToLanguage(
 
     if (!translatedText || translatedText.trim() === "") {
       throw new Error("Translation Result is empty");
+    }
+
+    // Guard: For plain-text titles/labels in non-Thai languages, ensure zero Thai script leaked through
+    if (contentType === "plain" && targetLang !== "th" && HAS_THAI_CHAR.test(translatedText)) {
+      try {
+        const retryPrompt = `Rewrite the following ${langMap[targetLang]} real estate text so it contains ZERO Thai characters (ก-ฮ). Translate or transliterate any remaining Thai project name, area, or BTS/MRT station name into natural ${langMap[targetLang]} (official English project names are allowed in Chinese/Russian). Return ONLY the rewritten text.\n\n${translatedText}`;
+        const retryResult = await generateText(retryPrompt, modelName, 0, { systemInstruction });
+        const retryClean = retryResult.text
+          .trim()
+          .replace(/^```[a-zA-Z]*\n?/g, "")
+          .replace(/\n?```$/g, "")
+          .trim();
+        if (retryClean) {
+          translatedText = retryClean;
+        }
+      } catch (retryErr) {
+        console.warn(`[AI Translation] Thai-leak cleanup retry failed for ${targetLang}:`, retryErr);
+      }
+      if (HAS_THAI_CHAR.test(translatedText)) {
+        translatedText = stripResidualThai(translatedText);
+      }
     }
 
     // Log success

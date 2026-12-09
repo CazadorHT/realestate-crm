@@ -326,7 +326,7 @@ export const DEFAULT_TRANSIT_TYPES = [
 ];
 
 export const FACILITY_SYNONYMS: Record<string, string[]> = {
-  pool: ["สระว่ายน้ำ", "swimming pool", "pool", "สระส่วนกลาง", "สระ"],
+  pool: ["สระว่ายน้ำ", "swimming pool", "pool", "สระส่วนกลาง"],
   fitness: ["ฟิตเนส", "fitness", "gym", "โรงยิม", "ห้องออกกำลังกาย", "ออกกำลังกาย"],
   security: ["ระบบรักษาความปลอดภัย", "รปภ", "security", "รักษาความปลอดภัย", "24/7", "24 ชม."],
   cctv: ["กล้องวงจรปิด", "cctv", "วงจรปิด"],

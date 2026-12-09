@@ -104,7 +104,7 @@ export async function bulkGenerateAreaSeoContentAction(
   try {
     let query = supabase
       .from("popular_areas_v3")
-      .select("id, name, province, slug");
+      .select("id, name, province, slug, description, seo_title, seo_description");
 
     if (tenantId) {
       query = query.eq("tenant_id", tenantId);
@@ -131,6 +131,7 @@ export async function bulkGenerateAreaSeoContentAction(
     const total = areas.length;
     let completed = 0;
     let successCount = 0;
+    let skippedCount = 0;
     let failCount = 0;
 
     const { getAiModelConfig } = await import("@/features/ai-settings/actions");
@@ -141,16 +142,51 @@ export async function bulkGenerateAreaSeoContentAction(
     const aiConfig = await getAiModelConfig();
     const modelName = aiConfig.blog_generator_model || "gemini-flash-lite-latest";
 
+    const hasVal = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0;
+    const isCompleteLangObj = (obj: Record<string, unknown> | null | undefined) =>
+      Boolean(obj && hasVal(obj.th) && hasVal(obj.en) && hasVal(obj.cn) && hasVal(obj.ru));
+
+    const mergeLangObj = (
+      existing: Record<string, unknown> | null | undefined,
+      generated: Record<string, unknown> | null | undefined,
+    ) => ({
+      th: hasVal(existing?.th) ? String(existing!.th).trim() : (hasVal(generated?.th) ? String(generated!.th).trim() : ""),
+      en: hasVal(existing?.en) ? String(existing!.en).trim() : (hasVal(generated?.en) ? String(generated!.en).trim() : ""),
+      cn: hasVal(existing?.cn) ? String(existing!.cn).trim() : (hasVal(generated?.cn) ? String(generated!.cn).trim() : ""),
+      ru: hasVal(existing?.ru) ? String(existing!.ru).trim() : (hasVal(generated?.ru) ? String(generated!.ru).trim() : ""),
+    });
+
     // Concurrency worker logic
     async function processArea(area: NonNullable<typeof areas>[0]) {
       const nameObj = (area.name as Record<string, unknown> | null) || {};
+      const descObj = (area.description as Record<string, unknown> | null) || {};
+      const seoTitleObj = (area.seo_title as Record<string, unknown> | null) || {};
+      const seoDescObj = (area.seo_description as Record<string, unknown> | null) || {};
       const nameTh = (nameObj.th as string) || "";
       const nameEn = (nameObj.en as string) || "";
       const province = area.province || "";
 
-      if (!nameTh) {
+      if (!nameTh && !nameEn) {
         completed++;
         failCount++;
+        return;
+      }
+
+      // Skip areas that already have complete names, descriptions, SEO, and slug
+      if (
+        hasVal(area.slug) &&
+        isCompleteLangObj(nameObj) &&
+        isCompleteLangObj(descObj) &&
+        isCompleteLangObj(seoTitleObj) &&
+        isCompleteLangObj(seoDescObj)
+      ) {
+        completed++;
+        skippedCount++;
+        await updateBackgroundTaskAction({
+          id: taskId,
+          status: "PROCESSING",
+          message: `กำลังเจน AI ข้อมูลทำเล... (${completed}/${total} รายการ)`,
+        });
         return;
       }
 
@@ -158,18 +194,25 @@ export async function bulkGenerateAreaSeoContentAction(
         const prompt = `
           You are a premium luxury and residential real estate investment analyst in Thailand.
           Generate complete information for a popular geographic area in Thailand.
-          Area Name (Thai): ${nameTh}
-          Area Name (English): ${nameEn}
-          Province: ${province}
+          Area Name (Thai): ${nameTh || "Not provided"}
+          Area Name (English): ${nameEn || "Not provided"}
+          Province: ${province || "Bangkok"}
           
           Tasks:
-          1. Write a short, engaging description/guide for this area in 4 languages: Thai (th), English (en), Chinese (cn), and Russian (ru). Focus on location highlights, premium lifestyle, transportation connectivity (like BTS/MRT), and residential attractiveness. Keep each translation around 80-120 words. Use simple HTML tags (<p>, <strong>, <ul>, <li>).
-          2. Write a highly optimized SEO Title and SEO Meta Description for this area page in all 4 languages.
-          3. Generate a clean URL slug in English (lowercase, alphanumeric characters and hyphens only, e.g., "sukhumvit" or "bang-na").
+          1. Translate the area name accurately into all 4 languages: Thai (th), English (en), Chinese (cn), and Russian (ru).
+          2. Write a short, engaging description/guide for this area in 4 languages: Thai (th), English (en), Chinese (cn), and Russian (ru). Focus on location highlights, premium lifestyle, transportation connectivity (like BTS/MRT), and residential attractiveness. Keep each translation around 80-120 words. Use simple HTML tags (<p>, <strong>, <ul>, <li>).
+          3. Write a highly optimized SEO Title and SEO Meta Description for this area page in all 4 languages.
+          4. Generate a clean URL slug in English (lowercase, alphanumeric characters and hyphens only, e.g., "sukhumvit" or "bang-na").
           
           Format the response as a strict JSON object matching this schema exactly:
           {
             "slug": "url-slug",
+            "name": {
+              "th": "Thai area name",
+              "en": "English area name",
+              "cn": "Chinese area name",
+              "ru": "Russian area name"
+            },
             "description": {
               "th": "Thai description...",
               "en": "English description...",
@@ -196,13 +239,20 @@ export async function bulkGenerateAreaSeoContentAction(
         const jsonStr = result.text.replace(/```json|```/g, "").trim();
         const parsed = JSON.parse(jsonStr);
 
+        // Preserve any existing non-empty fields; only fill missing fields
+        const mergedName = mergeLangObj(nameObj, parsed.name);
+        const mergedDescription = mergeLangObj(descObj, parsed.description);
+        const mergedSeoTitle = mergeLangObj(seoTitleObj, parsed.seoTitle);
+        const mergedSeoDescription = mergeLangObj(seoDescObj, parsed.seoDescription);
+
         const { error: updateErr } = await supabase
           .from("popular_areas_v3")
           .update({
-            slug: parsed.slug || area.slug,
-            description: parsed.description,
-            seo_title: parsed.seoTitle,
-            seo_description: parsed.seoDescription,
+            slug: hasVal(area.slug) ? area.slug : (parsed.slug || area.slug),
+            name: mergedName,
+            description: mergedDescription,
+            seo_title: mergedSeoTitle,
+            seo_description: mergedSeoDescription,
             is_ai_generated: true,
             updated_at: new Date().toISOString(),
           })
@@ -254,6 +304,7 @@ export async function bulkGenerateAreaSeoContentAction(
         metadata: {
           totalCount: total,
           successCount,
+          skippedCount,
           failCount,
           model: modelName,
         },
@@ -271,7 +322,10 @@ export async function bulkGenerateAreaSeoContentAction(
 
     return {
       success: true,
-      message: `สร้างข้อมูลด้วย AI สำเร็จ ${successCount} รายการ, ล้มเหลว ${failCount} รายการ`,
+      message:
+        skippedCount > 0
+          ? `สร้าง/เติมข้อมูลด้วย AI สำเร็จ ${successCount} รายการ, ข้ามที่มีข้อมูลครบแล้ว ${skippedCount} รายการ${failCount > 0 ? `, ล้มเหลว ${failCount} รายการ` : ""}`
+          : `สร้างข้อมูลด้วย AI สำเร็จ ${successCount} รายการ, ล้มเหลว ${failCount} รายการ`,
     };
   } catch (error: unknown) {
     console.error("bulkGenerateAreaSeoContentAction error:", error);

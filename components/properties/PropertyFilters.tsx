@@ -12,7 +12,14 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { Loader2, Download } from "lucide-react";
+import { Loader2, Download, Clock } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Tooltip,
   TooltipContent,
@@ -24,6 +31,7 @@ import { downloadBase64File, MIME_TYPES } from "@/lib/download-utils";
 import { startProcess, finishProcess } from "@/lib/process-monitor";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { getPropertiesFilterMetadataAction } from "@/features/properties/actions/filter-metadata";
+import type { PropertyAgeCounts } from "@/features/properties/queries/table";
 
 type Filters = {
   q: string;
@@ -38,8 +46,10 @@ type Filters = {
   popular_area: string;
   minPrice: string;
   maxPrice: string;
+  sort: string;
   sortBy: string;
   sortOrder: string;
+  ageDays: string;
   nearTransit: string;
   petFriendly: string;
   fullyFurnished: string;
@@ -61,8 +71,10 @@ const DEFAULT_FILTERS: Filters = {
   popular_area: "",
   minPrice: "",
   maxPrice: "",
+  sort: "",
   sortBy: "created_at",
   sortOrder: "desc",
+  ageDays: "",
   nearTransit: "",
   petFriendly: "",
   fullyFurnished: "",
@@ -77,6 +89,7 @@ interface PropertyFiltersProps {
   isMultiTenant?: boolean;
   initialStatusCounts?: Record<string, number>;
   initialTypeCounts?: Record<string, number>;
+  initialAgeCounts?: PropertyAgeCounts;
   allBranches?: string;
 }
 
@@ -86,6 +99,7 @@ export function PropertyFilters({
   isMultiTenant = false,
   initialStatusCounts,
   initialTypeCounts,
+  initialAgeCounts,
   allBranches,
 }: PropertyFiltersProps) {
   const router = useRouter();
@@ -162,8 +176,10 @@ export function PropertyFilters({
     popular_area: searchParams.get("popular_area") || "",
     minPrice: searchParams.get("minPrice") || "",
     maxPrice: searchParams.get("maxPrice") || "",
+    sort: searchParams.get("sort") || "",
     sortBy: searchParams.get("sortBy") || "created_at",
     sortOrder: searchParams.get("sortOrder") || "desc",
+    ageDays: searchParams.get("ageDays") || "",
     nearTransit: searchParams.get("nearTransit") || "",
     petFriendly: searchParams.get("petFriendly") || "",
     fullyFurnished: searchParams.get("fullyFurnished") || "",
@@ -210,6 +226,7 @@ export function PropertyFilters({
       const val = String(v ?? "").trim();
       if (!val) return false;
 
+      if (k === "sort") return false;
       if (k === "sortBy" && val === DEFAULT_FILTERS.sortBy) return false;
       if (k === "sortOrder" && val === DEFAULT_FILTERS.sortOrder) return false;
       if (k === "allBranches") return false; // Exclude allBranches as it is separate UI
@@ -292,8 +309,10 @@ export function PropertyFilters({
       popular_area: searchParams.get("popular_area") || "",
       minPrice: searchParams.get("minPrice") || "",
       maxPrice: searchParams.get("maxPrice") || "",
+      sort: searchParams.get("sort") || DEFAULT_FILTERS.sort,
       sortBy: searchParams.get("sortBy") || DEFAULT_FILTERS.sortBy,
       sortOrder: searchParams.get("sortOrder") || DEFAULT_FILTERS.sortOrder,
+      ageDays: searchParams.get("ageDays") || DEFAULT_FILTERS.ageDays,
       nearTransit:
         searchParams.get("nearTransit") || DEFAULT_FILTERS.nearTransit,
       petFriendly:
@@ -310,10 +329,10 @@ export function PropertyFilters({
   }, [searchParams]);
 
   return (
-    <div className="space-y-4 w-full">
-      {/* 🌟 Premium Status Tab Filter (Phase 1 Quick Win) */}
-      <div className="flex flex-col xl:flex-row items-center gap-2 xl:gap-0 justify-between w-full">
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-2xl w-full max-w-fit border border-slate-200/60 shadow-inner overflow-x-auto">
+    <div className="space-y-3 w-full">
+      {/* 🌟 Row 1: Status Tabs (Left) + Export Button (Right) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 w-full">
+        <div className="flex items-center gap-1 p-1 bg-slate-100/80 rounded-2xl w-full lg:w-auto max-w-full border border-slate-200/60 shadow-inner overflow-x-auto scrollbar-none">
           {[
             {
               id: "ALL",
@@ -375,13 +394,35 @@ export function PropertyFilters({
             );
           })}
         </div>
-        <div className="flex flex-wrap justify-between lg:justify-start items-center gap-2">
-          {/* 🏷️ 1-Click Rent / Sale Quick Filter */}
+
+        {/* 📥 Export Button (Anchored Right on Desktop) */}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleExportAllWithFilters}
+          disabled={isExporting}
+          className="h-9 px-3.5 text-xs font-bold border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 transition-all rounded-xl shadow-xs shrink-0 flex items-center justify-center gap-1.5 cursor-pointer self-start lg:self-auto"
+        >
+          {isExporting ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Download className="h-3.5 w-3.5" />
+          )}
+          <span className="whitespace-nowrap">
+            {isEn ? "Export Filtered (Excel/CSV)" : "Export ตามฟิลเตอร์ (Excel/CSV)"}
+          </span>
+        </Button>
+      </div>
+
+      {/* 🏷️ Row 2: Quick Filter Strip (Listing Type + Age Dropdown + AI Review + My Listings) */}
+      <div className="flex flex-wrap items-center gap-2 w-full">
+        {/* 🏷️ 1-Click Rent / Sale / Sale & Rent Quick Filter */}
           <div className="inline-flex items-center p-0.5 bg-slate-100/90 rounded-full border border-slate-200/80 h-9">
             {[
               { id: "ALL", label: isEn ? "All" : "ทั้งหมด", activeClass: "bg-white text-slate-800 shadow-xs" },
               { id: "RENT", label: isEn ? "Rent" : "เช่า", activeClass: "bg-emerald-600 text-white shadow-xs" },
               { id: "SALE", label: isEn ? "Sale" : "ขาย", activeClass: "bg-orange-600 text-white shadow-xs" },
+              { id: "SALE_AND_RENT", label: isEn ? "Sale & Rent" : "ขายและเช่า", activeClass: "bg-indigo-600 text-white shadow-xs" },
             ].map((opt) => {
               const isActive = filters.listing === opt.id;
               return (
@@ -402,7 +443,7 @@ export function PropertyFilters({
                     });
                   }}
                   className={cn(
-                    "px-3 h-full rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer",
+                    "px-3 h-full rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap",
                     isActive
                       ? opt.activeClass
                       : "text-slate-500 hover:text-slate-800",
@@ -413,6 +454,85 @@ export function PropertyFilters({
               );
             })}
           </div>
+
+          {/* ⏱️ Compact Listing Age Dropdown (7, 14, 30, 60, 90, 90+ days — responsive on mobile & desktop) */}
+          <Select
+            value={filters.ageDays || "ALL"}
+            onValueChange={(val) => {
+              const nextAge = val === "ALL" ? "" : val;
+              setFilters((prev) => ({ ...prev, ageDays: nextAge }));
+              const params = new URLSearchParams(searchParams.toString());
+              if (!nextAge) params.delete("ageDays");
+              else params.set("ageDays", nextAge);
+              params.delete("page");
+              startTransition(() => {
+                router.push(
+                  `/protected/properties?${params.toString()}#table`,
+                  { scroll: false },
+                );
+              });
+            }}
+          >
+            <SelectTrigger
+              className={cn(
+                "h-9 w-auto min-w-[132px] sm:min-w-[144px] rounded-full px-3 text-xs font-semibold gap-1.5 cursor-pointer transition-all",
+                filters.ageDays
+                  ? "bg-sky-50 border-sky-300 text-sky-700 ring-1 ring-sky-200"
+                  : "bg-slate-100/90 border-slate-200/80 text-slate-600 hover:bg-slate-100",
+              )}
+              aria-label={isEn ? "Filter by listing age" : "กรองตามอายุทรัพย์"}
+            >
+              <Clock className={cn("h-3.5 w-3.5 shrink-0", filters.ageDays ? "text-sky-600" : "text-slate-400")} />
+              <SelectValue placeholder={isEn ? "Age: All" : "อายุ: ทั้งหมด"} />
+            </SelectTrigger>
+            <SelectContent className="bg-white rounded-xl shadow-lg border-slate-200 min-w-[215px]">
+              {(
+                [
+                  { id: "ALL", label: isEn ? "Age: All" : "อายุ: ทั้งหมด" },
+                  { id: "7", label: isEn ? "Within 7 days" : "ไม่เกิน 7 วัน" },
+                  { id: "14", label: isEn ? "Within 14 days" : "ไม่เกิน 14 วัน" },
+                  { id: "30", label: isEn ? "Within 30 days" : "ไม่เกิน 30 วัน" },
+                  { id: "60", label: isEn ? "Within 60 days" : "ไม่เกิน 60 วัน" },
+                  { id: "90", label: isEn ? "Within 90 days" : "ไม่เกิน 90 วัน" },
+                  { id: "90+", label: isEn ? "Over 90 days (90+)" : "มากกว่า 90 วัน (90+)" },
+                ] as const
+              ).map((opt) => {
+                const optCount = initialAgeCounts?.[opt.id];
+                const isActive = (filters.ageDays || "ALL") === opt.id;
+                const isDisabled = opt.id !== "ALL" && optCount === 0 && !isActive;
+
+                return (
+                  <SelectItem
+                    key={opt.id}
+                    value={opt.id}
+                    disabled={isDisabled}
+                    className={cn(
+                      isDisabled &&
+                        "text-slate-400 bg-slate-50/50 cursor-not-allowed opacity-50 select-none",
+                    )}
+                  >
+                    <span className="flex items-center justify-between w-full gap-2">
+                      <span>{opt.label}</span>
+                      {typeof optCount === "number" && (
+                        <span
+                          className={cn(
+                            "text-[10px] px-1.5 py-0.5 rounded-md font-semibold shrink-0 ml-1.5",
+                            opt.id === "90+" && optCount > 0
+                              ? "bg-rose-50 text-rose-700"
+                              : isDisabled
+                                ? "bg-slate-200/60 text-slate-400"
+                                : "bg-slate-100 text-slate-600",
+                          )}
+                        >
+                          {optCount}
+                        </span>
+                      )}
+                    </span>
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
 
           {/* ✨ Sentinel Quick Filter Chip */}
           <Tooltip>
@@ -508,23 +628,6 @@ export function PropertyFilters({
               {isEn ? "Show only properties assigned to you" : "แสดงเฉพาะรายการทรัพย์สินที่คุณได้รับมอบหมาย"}
             </TooltipContent>
           </Tooltip>
-
-          {/* 📥 Export Button */}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportAllWithFilters}
-            disabled={isExporting}
-            className="h-9 px-4 text-xs font-bold border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 transition-all rounded-xl shadow-xs shrink-0 flex items-center gap-1.5 cursor-pointer"
-          >
-            {isExporting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Download className="h-3.5 w-3.5" />
-            )}
-            {isEn ? "Export Filtered Listings (Excel)" : "Export รายการที่เลือกตามฟิลเตอร์ (Excel/CSV)"}
-          </Button>
-        </div>
       </div>
 
       <div className="relative flex flex-col sm:flex-row items-stretch lg:items-center gap-3 w-full">
@@ -581,11 +684,13 @@ export function PropertyFilters({
             value={`${filters.sortBy}-${filters.sortOrder}`}
             onValueChange={(value) => {
               const [sortBy, sortOrder] = value.split("-");
-              setFilters({ ...filters, sortBy, sortOrder });
+              setFilters({ ...filters, sort: "", sortBy, sortOrder });
 
               const params = new URLSearchParams(searchParams.toString());
+              params.delete("sort");
               params.set("sortBy", sortBy);
               params.set("sortOrder", sortOrder);
+              params.delete("page");
               startTransition(() => {
                 router.push(
                   `/protected/properties?${params.toString()}#table`,

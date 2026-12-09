@@ -14,6 +14,7 @@ import {
 import { logAudit } from "@/lib/audit";
 import { getSystemConfig } from "@/lib/actions/system-config";
 import { PropertyStatus, PropertyType, ListingType } from "./types";
+import { resolveAgeDaysCutoff } from "./table-sort";
 
 const PROPERTY_COLUMNS: ExcelColumn[] = [
   { key: "id", header: "รหัสทรัพย์", width: 36 },
@@ -152,6 +153,7 @@ export async function exportPropertiesAction(
     status?: string;
     type?: string;
     listing?: string;
+    ageDays?: string;
     minPrice?: string;
     maxPrice?: string;
     bedrooms?: string;
@@ -198,6 +200,7 @@ export async function exportPropertiesAction(
       status,
       type,
       listing,
+      ageDays,
       minPrice,
       maxPrice,
       bedrooms,
@@ -242,12 +245,14 @@ export async function exportPropertiesAction(
       query = query.eq("property_type", type as PropertyType);
     }
     if (listing && listing !== "ALL") {
-      if (listing === "SALE") {
-        query = query.in("listing_type", ["SALE", "SALE_AND_RENT"]);
-      } else if (listing === "RENT") {
-        query = query.in("listing_type", ["RENT", "SALE_AND_RENT"]);
+      query = query.eq("listing_type", listing as ListingType);
+    }
+    const ageCutoff = resolveAgeDaysCutoff(ageDays);
+    if (ageCutoff) {
+      if (ageCutoff.operator === "gte") {
+        query = query.gte("updated_at", ageCutoff.iso);
       } else {
-        query = query.eq("listing_type", listing as ListingType);
+        query = query.lt("updated_at", ageCutoff.iso);
       }
     }
     if (bedrooms) {

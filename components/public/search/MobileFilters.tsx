@@ -1977,7 +1977,7 @@ export function MobileFilters({
 
       {/* Mobile Active Filter Badges Strip */}
       {hasActiveFilters && (
-        <div className="xl:hidden flex items-center gap-1.5 pb-2.5 overflow-x-auto no-scrollbar -mx-4 px-4 animate-in fade-in slide-in-from-top-1">
+        <div className="xl:hidden flex items-center gap-1.5 py-2.5 overflow-x-auto no-scrollbar -mx-4 px-4 animate-in fade-in slide-in-from-top-1">
           {keyword && keyword.trim() !== "" && (
             <MobileBadge
               label={`"${keyword}"`}
