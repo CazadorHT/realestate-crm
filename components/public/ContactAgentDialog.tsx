@@ -696,14 +696,16 @@ export function ContactAgentDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {trigger || (
-          <Button className="w-full h-12 rounded-xl text-base font-semibold bg-slate-900 text-white hover:bg-slate-800 shadow-lg transition-all hover:-translate-y-0.5 cursor-pointer">
-            <MessageSquare className="w-5 h-5 mr-2" />
-            {t("property.contact_dialog.trigger") || "สนใจทรัพย์นี้ / นัดชม"}
-          </Button>
-        )}
-      </DialogTrigger>
+      {(trigger !== undefined ? trigger !== null : controlledOpen === undefined) && (
+        <DialogTrigger asChild>
+          {trigger || (
+            <Button className="w-full h-12 rounded-xl text-base font-semibold bg-slate-900 text-white hover:bg-slate-800 shadow-lg transition-all hover:-translate-y-0.5 cursor-pointer">
+              <MessageSquare className="w-5 h-5 mr-2" />
+              {t("property.contact_dialog.trigger") || "สนใจทรัพย์นี้ / นัดชม"}
+            </Button>
+          )}
+        </DialogTrigger>
+      )}
 
       <DialogContent
         onOpenAutoFocus={(e) => e.preventDefault()}

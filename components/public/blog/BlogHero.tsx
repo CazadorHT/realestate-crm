@@ -1,8 +1,7 @@
 "use client";
 
 import React from "react";
-import { BookOpen } from "lucide-react";
-import Image from "next/image";
+import { BookOpen, Sparkles } from "lucide-react";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 
 interface BlogHeroProps {
@@ -17,47 +16,50 @@ interface BlogHeroProps {
 export function BlogHero({ translations: initialTranslations }: BlogHeroProps) {
   const { t } = useLanguage();
 
-  const title_main = t("blog.title_main") || initialTranslations?.title_main || "บทความและสาระน่ารู้{highlight}";
-  const desc = t("blog.desc") || initialTranslations?.desc || "รวมข่าวสารและบทความน่าสนใจเกี่ยวกับ{bold} อัปเดตล่าสุด";
-  const title_highlight = t("blog.title_highlight") || initialTranslations?.title_highlight || "อสังหาริมทรัพย์";
-  const title_badge = t("blog.title_badge") || initialTranslations?.title_badge || "บทความและข่าวสาร";
+  const title_main =
+    t("blog.title_main") ||
+    initialTranslations?.title_main ||
+    "บทความและสาระน่ารู้{highlight}";
+  const desc =
+    t("blog.desc") ||
+    initialTranslations?.desc ||
+    "รวมข่าวสารและบทความน่าสนใจเกี่ยวกับ{bold} อัปเดตล่าสุด";
+  const title_highlight =
+    t("blog.title_highlight") ||
+    initialTranslations?.title_highlight ||
+    "อสังหาริมทรัพย์";
+  const title_badge =
+    t("blog.title_badge") ||
+    initialTranslations?.title_badge ||
+    "บทความและข่าวสาร";
 
   const mainParts = title_main.split("{highlight}");
   const descParts = desc.split("{bold}");
 
-
   return (
-    <section className="relative pt-32 pb-20 overflow-hidden">
-      {/* Background Pattern - Optimized with next/image */}
-      <div className="absolute inset-0 bg-slate-900 z-0">
-        <Image
-          src="https://images.unsplash.com/photo-1560518883-ce09059eeffa?q=80&w=2073&auto=format&fit=crop"
-          alt="Blog Hero Background"
-          fill
-          priority
-          className="object-cover opacity-10 mix-blend-overlay"
-          sizes="100vw"
-        />
-        <div className="absolute inset-0 bg-linear-to-t from-slate-900/90 via-slate-900/50 to-transparent"></div>
-      </div>
+    <section className="relative overflow-hidden border-b border-slate-200/80 bg-gradient-to-b from-blue-50/80 via-sky-50/40 to-slate-50 pt-28 pb-14 md:pt-32 md:pb-16">
+      {/* Soft decorative glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 left-1/2 h-72 w-[680px] -translate-x-1/2 rounded-full bg-blue-200/35 blur-3xl"
+      />
 
-      <div className="container mx-auto relative z-10 px-4 md:px-6 text-center text-white">
-        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-400/20 text-blue-300 text-xs font-bold uppercase tracking-wider mb-6">
-          <BookOpen className="w-3.5 h-3.5" />
-          {title_badge}
+      <div className="relative z-10 mx-auto max-w-4xl px-4 text-center sm:px-6">
+        <div className="inline-flex items-center gap-2 rounded-full border border-blue-200/80 bg-white/90 px-4 py-1.5 text-xs font-bold tracking-wide text-blue-700 shadow-2xs">
+          <BookOpen className="h-3.5 w-3.5 text-blue-600" />
+          <span>{title_badge}</span>
+          <Sparkles className="h-3 w-3 text-sky-500" />
         </div>
 
-        <h1 className="text-4xl md:text-6xl font-bold tracking-tight mb-4">
+        <h1 className="mt-5 text-[clamp(30px,4vw,52px)] leading-[1.2] font-bold tracking-tight text-slate-900">
           {mainParts[0]}
-          <span className="text-transparent bg-clip-text bg-linear-to-r from-blue-400 via-purple-400 to-blue-400">
-            {title_highlight}
-          </span>
+          <span className="text-blue-600">{title_highlight}</span>
           {mainParts[1]}
         </h1>
 
-        <p className="text-lg md:text-xl text-slate-300 max-w-2xl mx-auto mb-10 leading-relaxed">
+        <p className="mx-auto mt-4 max-w-2xl text-base leading-[1.8] text-slate-600 md:text-lg">
           {descParts[0]}
-          <span className="font-semibold text-white">{title_highlight}</span>
+          <span className="font-semibold text-slate-900">{title_highlight}</span>
           {descParts[1]}
         </p>
       </div>

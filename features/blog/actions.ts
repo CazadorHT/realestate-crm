@@ -128,6 +128,7 @@ export async function createBlogPostAction(
         excerpt_ru: validated.excerpt_ru || null,
         category: validated.category,
         tags: tagsArray,
+        faqs: (validated.faqs || []).filter((f) => f.question?.trim() && f.answer?.trim()),
         structured_data: structuredData, // ⚡ AUTOMATED
         requires_ai_review: validated.requires_ai_review,
         seo_feedback: validated.seo_feedback || null,
@@ -266,6 +267,7 @@ export async function updateBlogPostAction(
           excerpt_ru: validated.excerpt_ru || null,
           category: validated.category,
           tags: tagsArray,
+          faqs: (validated.faqs || []).filter((f) => f.question?.trim() && f.answer?.trim()),
           structured_data: structuredData,
           requires_ai_review: validated.requires_ai_review,
           seo_feedback: validated.seo_feedback || null,
@@ -1063,21 +1065,29 @@ export async function generateBlogPostAction(
         if (!dbResult.success) throw new Error(dbResult.message);
         
         // ✅ CRITICAL: Finalize the task in DB so the Monitor knows it's DONE
+        const createdDraftId = (dbResult.data as any)?.id;
+        const createdDraftSlug = (dbResult.data as any)?.slug || result.slug;
+        const resultWithDraftId = {
+          ...result,
+          id: createdDraftId,
+          slug: createdDraftSlug,
+        };
+
         if (finalTaskId) {
           const { updateBackgroundTaskAction } = await import("@/lib/background-tasks/actions");
           await updateBackgroundTaskAction({
             id: finalTaskId,
             status: "SUCCESS",
             message: "สร้างบทความสำเร็จ (Sync Fallback)",
-            result_link: `/protected/blogs/${(dbResult.data as any).slug}`,
-            result: result
+            result_link: `/protected/blogs/${createdDraftSlug}`,
+            result: resultWithDraftId
           });
         }
 
         return {
           success: true,
           message: "เจนบทความสำเร็จ (รันแบบ Synchronous เนื่องจากระบบพื้นหลังไม่พร้อม)",
-          data: { ...result, slug: (dbResult.data as any).slug }
+          data: resultWithDraftId
         };
       } catch (syncError: any) {
         console.error("❌ Both Inngest and Sync generation failed:", syncError);
@@ -2169,6 +2179,423 @@ Return strictly JSON:
     return {
       success: false,
       message: error instanceof Error ? error.message : "ไม่สามารถสร้างสคริปต์วิดีโอได้",
+    };
+  }
+}
+
+/**
+ * 1. Real Portfolio Photo Picker: Fetches real active listing photos matching
+ * the article's area/title so editors can use authentic portfolio images as Cover or Inline photos.
+ */
+export async function fetchPortfolioPhotosForBlogAction(query: string = ""): Promise<
+  ActionResponse<
+    Array<{
+      id: string;
+      url: string;
+      title: string;
+      projectName: string;
+      area: string;
+      slug: string;
+    }>
+  >
+> {
+  try {
+    const user = await getCurrentProfile();
+    if (!user || !["ADMIN", "AGENT", "MANAGER"].includes(user.role)) {
+      return { success: false, message: "Unauthorized" };
+    }
+
+    const { getPublicProperties } = await import("@/lib/services/properties");
+    const { slimPropertyForCard } = await import("@/lib/utils/slim-property-card");
+
+    const trimmed = query.trim();
+    let res = await getPublicProperties({
+      q: trimmed || undefined,
+      limit: 12,
+      sort: "NEWEST",
+      includeFacets: false,
+    });
+
+    if ((!res.properties || res.properties.length === 0) && trimmed) {
+      res = await getPublicProperties({
+        limit: 12,
+        sort: "NEWEST",
+        includeFacets: false,
+      });
+    }
+
+    const photos = (res.properties || [])
+      .map(slimPropertyForCard)
+      .map((p: any) => {
+        const firstImg = Array.isArray(p.images) ? p.images[0] : p.image_url;
+        const url =
+          typeof firstImg === "string"
+            ? firstImg
+            : firstImg && typeof firstImg === "object"
+            ? firstImg.url
+            : "";
+        return {
+          id: String(p.id),
+          url: url || "",
+          title: String(p.title || ""),
+          projectName: String(
+            p.project_name_en ||
+              p.projects?.name_en ||
+              p.project_name_th ||
+              p.projects?.name_th ||
+              p.project_name ||
+              "",
+          ),
+          area: String(p.popular_area || p.location || ""),
+          slug: String(p.slug || p.id),
+        };
+      })
+      .filter((item) => item.url.startsWith("http") || item.url.startsWith("/"));
+
+    return {
+      success: true,
+      message: `พบภาพทรัพย์จริง ${photos.length} รายการ`,
+      data: photos,
+    };
+  } catch (error) {
+    console.error("[fetchPortfolioPhotosForBlogAction] Error:", error);
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "ไม่สามารถดึงรูปทรัพย์ได้",
+    };
+  }
+}
+
+/**
+ * 2a. Fetch active popular areas & top projects for the VS Comparison mode.
+ */
+export async function fetchVsComparisonOptionsAction(): Promise<
+  ActionResponse<{
+    areas: string[];
+    projects: string[];
+    areaPairs: Array<{ a: string; b: string; countA: number; countB: number }>;
+    projectPairs: Array<{ a: string; b: string; countA: number; countB: number }>;
+  }>
+> {
+  try {
+    const user = await getCurrentProfile();
+    if (!user || !["ADMIN", "AGENT", "MANAGER"].includes(user.role)) {
+      return { success: false, message: "Unauthorized" };
+    }
+
+    const supabase = await createClient();
+    const { queryPublicPropertiesView } = await import("@/lib/supabase/public-list-view");
+
+    const [{ data: areaRows }, { data: projectRows }, slimActiveRes] = await Promise.all([
+      supabase
+        .from("popular_areas_v3")
+        .select("name, name_en")
+        .eq("is_active", true)
+        .limit(40),
+      supabase
+        .from("projects_v3")
+        .select("id, name_en, name_th")
+        .limit(80),
+      queryPublicPropertiesView<Array<{ popular_area?: string | null; project_id?: string | null }>>(
+        (viewName) =>
+          (supabase.from(viewName) as any)
+            .select("popular_area, project_id")
+            .order("updated_at", { ascending: false, nullsFirst: false })
+            .limit(100),
+      ).catch(() => ({ data: [] as Array<{ popular_area?: string | null; project_id?: string | null }> })),
+    ]);
+
+    const areas = (areaRows || [])
+      .map((r: any) => {
+        if (typeof r.name === "string" && r.name.trim()) return r.name.trim();
+        if (r.name && typeof r.name === "object" && r.name.th) return String(r.name.th).trim();
+        return String(r.name_en || "").trim();
+      })
+      .filter(Boolean);
+
+    const projectNameById = new Map<string, string>();
+    const projects = (projectRows || [])
+      .map((p: any) => {
+        const label = String(p.name_en || p.name_th || "").trim();
+        if (p.id && label) projectNameById.set(String(p.id), label);
+        return label;
+      })
+      .filter(Boolean);
+
+    // Count latest 100 active listings per area & project (ultra-lightweight 2-column payload)
+    const areaCounts = new Map<string, number>();
+    const projectCounts = new Map<string, number>();
+
+    for (const p of slimActiveRes.data || []) {
+      const areaName = String(p.popular_area || "").trim();
+      if (areaName) {
+        areaCounts.set(areaName, (areaCounts.get(areaName) || 0) + 1);
+      }
+      const projName = p.project_id ? projectNameById.get(String(p.project_id)) || "" : "";
+      if (projName) {
+        projectCounts.set(projName, (projectCounts.get(projName) || 0) + 1);
+      }
+    }
+
+    const buildSmartPairs = (countsMap: Map<string, number>) => {
+      const top = Array.from(countsMap.entries())
+        .sort((x, y) => y[1] - x[1])
+        .slice(0, 8);
+      const pairs: Array<{ a: string; b: string; countA: number; countB: number }> = [];
+      for (let i = 0; i < top.length; i++) {
+        for (let j = i + 1; j < top.length; j++) {
+          pairs.push({
+            a: top[i][0],
+            b: top[j][0],
+            countA: top[i][1],
+            countB: top[j][1],
+          });
+          if (pairs.length >= 10) return pairs;
+        }
+      }
+      return pairs;
+    };
+
+    const areaPairs = buildSmartPairs(areaCounts);
+    const projectPairs = buildSmartPairs(projectCounts);
+
+    return {
+      success: true,
+      message: "Loaded comparison options",
+      data: {
+        areas: Array.from(new Set([...areaCounts.keys(), ...areas])),
+        projects: Array.from(new Set([...projectCounts.keys(), ...projects])),
+        areaPairs,
+        projectPairs,
+      },
+    };
+  } catch (error) {
+    console.error("[fetchVsComparisonOptionsAction] Error:", error);
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "ไม่สามารถโหลดข้อมูลเปรียบเทียบได้",
+    };
+  }
+}
+
+/**
+ * 2b. Computes live side-by-side DB stats for Area A vs Area B or Project A vs Project B
+ * and returns a ready-to-generate VS keyword & real market brief.
+ */
+export async function buildVsComparisonBriefAction(
+  mode: "area" | "project",
+  itemA: string,
+  itemB: string,
+): Promise<
+  ActionResponse<{
+    keyword: string;
+    audience: string;
+    summaryText: string;
+  }>
+> {
+  try {
+    const user = await getCurrentProfile();
+    if (!user || !["ADMIN", "AGENT", "MANAGER"].includes(user.role)) {
+      return { success: false, message: "Unauthorized" };
+    }
+
+    const a = itemA.trim();
+    const b = itemB.trim();
+    if (!a || !b) {
+      return { success: false, message: "กรุณาระบุชื่อทั้ง 2 ฝั่งที่ต้องการเปรียบเทียบ" };
+    }
+
+    const { getPublicProperties } = await import("@/lib/services/properties");
+
+    const fetchSideStats = async (label: string) => {
+      const res = await getPublicProperties({
+        ...(mode === "area" ? { area: label } : { q: label }),
+        limit: 50,
+        includeFacets: false,
+      });
+      const props = res.properties || [];
+      const sales = props
+        .map((p: any) => Number(p.price || p.original_price || 0))
+        .filter((n: number) => Number.isFinite(n) && n > 0);
+      const rents = props
+        .map((p: any) => Number(p.rental_price || p.original_rental_price || 0))
+        .filter((n: number) => Number.isFinite(n) && n > 0);
+
+      const minSale = sales.length ? Math.min(...sales) : 0;
+      const maxSale = sales.length ? Math.max(...sales) : 0;
+      const minRent = rents.length ? Math.min(...rents) : 0;
+      const maxRent = rents.length ? Math.max(...rents) : 0;
+
+      const fmtM = (v: number) =>
+        v >= 1_000_000 ? `${(v / 1_000_000).toFixed(2).replace(/\.?0+$/, "")} ล้านบาท` : `${Math.round(v).toLocaleString()} บาท`;
+
+      const saleText = sales.length
+        ? `ราคาขายจริง ${fmtM(minSale)} - ${fmtM(maxSale)} (${sales.length} ยูนิต)`
+        : "ยังไม่มีประกาศขายในระบบ";
+      const rentText = rents.length
+        ? `ค่าเช่าจริง ${Math.round(minRent).toLocaleString()} - ${Math.round(maxRent).toLocaleString()} บาท/เดือน (${rents.length} ยูนิต)`
+        : "ยังไม่มีประกาศเช่าในระบบ";
+
+      return `${label}: พบ ${props.length} ยูนิต Active | ${saleText} | ${rentText}`;
+    };
+
+    const [statsA, statsB] = await Promise.all([fetchSideStats(a), fetchSideStats(b)]);
+    const keyword =
+      mode === "area"
+        ? `เปรียบเทียบทำเล ${a} vs ${b} 2026: ราคา ค่าเช่า การเดินทาง และความคุ้มค่าในการอยู่อาศัย/ลงทุน`
+        : `เปรียบเทียบโครงการ ${a} vs ${b} 2026: เจาะลึกทำเล สเปกห้อง ราคาซื้อ-เช่า และผลตอบแทน`;
+
+    const summaryText = `ข้อมูลเปรียบเทียบจริงจากฐานข้อมูลระบบ:\n- ${statsA}\n- ${statsB}`;
+    const audience = `ผู้ซื้อ ผู้เช่า และนักลงทุนที่กำลังลังเลระหว่าง ${a} กับ ${b} | ${summaryText}`;
+
+    return {
+      success: true,
+      message: "ดึงข้อมูลเปรียบเทียบจริงจากฐานข้อมูลสำเร็จ",
+      data: { keyword, audience, summaryText },
+    };
+  } catch (error) {
+    console.error("[buildVsComparisonBriefAction] Error:", error);
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "ไม่สามารถสร้างข้อมูลเปรียบเทียบได้",
+    };
+  }
+}
+
+/**
+ * 3a. 1-Click AI Auto-Fix: Generates 5 high-intent FAQs from existing article title & content.
+ */
+export async function generateMissingFaqsAction(
+  title: string,
+  content: string,
+  count: number = 5,
+): Promise<ActionResponse<Array<{ question: string; answer: string }>>> {
+  try {
+    const user = await getCurrentProfile();
+    if (!user || !["ADMIN", "AGENT", "MANAGER"].includes(user.role)) {
+      return { success: false, message: "Unauthorized" };
+    }
+
+    if (!title.trim() && !content.trim()) {
+      return { success: false, message: "กรุณากรอกหัวข้อหรือเนื้อหาบทความก่อน" };
+    }
+
+    const { generateText } = await import("@/lib/ai/gemini");
+    const plainContent = content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 4000);
+
+    const prompt = `คุณคือผู้เชี่ยวชาญ SEO อสังหาริมทรัพย์ไทย
+จากบทความเรื่อง: "${title}"
+เนื้อหาโดยย่อ: "${plainContent}"
+
+จงสร้างคำถามที่พบบ่อย (FAQ) จำนวน ${count} ข้อ ที่ผู้ซื้อ/ผู้เช่า/นักลงทุนค้นหาจริงบน Google เพื่อติด FAQPage Rich Snippets
+- คำถามต้องกระชับ ตรงประเด็น ภาษาไทยธรรมชาติ
+- คำตอบชัดเจน 2-3 ประโยค ใช้ข้อมูลจริงจากบทความ (ห้ามแต่งตัวเลขมั่ว)
+
+ตอบกลับเป็น JSON เท่านั้น:
+{
+  "faqs": [
+    { "question": "...", "answer": "..." }
+  ]
+}`;
+
+    const aiRes = await generateText(prompt, undefined, 0, {
+      responseMimeType: "application/json",
+      temperature: 0.5,
+      maxOutputTokens: 2048,
+    });
+
+    const parsed = JSON.parse(aiRes.text);
+    const faqs = Array.isArray(parsed?.faqs)
+      ? parsed.faqs
+          .filter((f: any) => f?.question && f?.answer)
+          .map((f: any) => ({
+            question: String(f.question).trim(),
+            answer: String(f.answer).trim(),
+          }))
+      : [];
+
+    if (faqs.length === 0) {
+      return { success: false, message: "AI ไม่สามารถสร้าง FAQ ได้ กรุณาลองใหม่อีกครั้ง" };
+    }
+
+    return {
+      success: true,
+      message: `สร้าง FAQ สำเร็จ ${faqs.length} ข้อแล้ว!`,
+      data: faqs,
+    };
+  } catch (error) {
+    console.error("[generateMissingFaqsAction] Error:", error);
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "ไม่สามารถสร้าง FAQ ได้",
+    };
+  }
+}
+
+/**
+ * 3b. 1-Click AI Auto-Fix: Expands and upgrades an existing article to SEO Rank S
+ * (adds missing sections, comparison table, callouts, and deeper insights while preserving existing content).
+ */
+export async function expandBlogContentToRankSAction(
+  title: string,
+  content: string,
+  missingItems: string[] = [],
+): Promise<ActionResponse<string>> {
+  try {
+    const user = await getCurrentProfile();
+    if (!user || !["ADMIN", "AGENT", "MANAGER"].includes(user.role)) {
+      return { success: false, message: "Unauthorized" };
+    }
+
+    if (!content.trim()) {
+      return { success: false, message: "ยังไม่มีเนื้อหาบทความให้ขยาย" };
+    }
+
+    const { generateText } = await import("@/lib/ai/gemini");
+    const missingStr =
+      missingItems.length > 0
+        ? `สิ่งที่บทความนี้ยังขาดและต้องเติมให้ครบ:\n- ${missingItems.join("\n- ")}`
+        : "เติมเนื้อหาเจาะลึกให้ครบระดับ SEO Rank S";
+
+    const prompt = `คุณคือบรรณาธิการอสังหาริมทรัพย์ระดับ SEO Rank S
+บทความเรื่อง: "${title}"
+${missingStr}
+
+กฎการอัปเกรดเนื้อหา HTML:
+1. คงโครงสร้างรูปภาพ (<img ...>, <figure ...>) และลิงก์เดิม (<a ...>) ไว้ทั้งหมด ห้ามลบทิ้ง
+2. ขยายเนื้อหาให้เข้มข้นระดับ 1,800+ คำ แบ่งเป็น 6-7 หัวข้อ <h2> ชัดเจน (ไม่ต้องใส่เลขนำหน้า H2)
+3. ต้องมีกล่องสรุปก่อนอ่าน <blockquote class="blog-tldr"><ul>...</ul></blockquote> ไว้บนสุด (3-4 ข้อ)
+4. ต้องมีอย่างน้อย 1-2 ตารางเปรียบเทียบ HTML (<table><thead>...</thead><tbody>...</tbody></table>)
+5. แทรกกล่อง Callout อย่างน้อย 2 กล่อง: <blockquote class="blog-callout-tip"> และ <blockquote class="blog-callout-warning">
+6. ตอบกลับเป็น HTML สะอาดเท่านั้น (ห้ามครอบด้วย \`\`\`html)
+
+เนื้อหาเดิม:
+${content}`;
+
+    const aiRes = await generateText(prompt, undefined, 0, {
+      temperature: 0.6,
+      maxOutputTokens: 10000,
+    });
+
+    const cleanedHtml = (aiRes.text || "")
+      .replace(/^```html\s*/i, "")
+      .replace(/```$/i, "")
+      .trim();
+
+    if (!cleanedHtml) {
+      return { success: false, message: "AI ไม่สามารถขยายเนื้อหาได้" };
+    }
+
+    return {
+      success: true,
+      message: "อัปเกรดเนื้อหาสู่ระดับ SEO Rank S เรียบร้อยแล้ว!",
+      data: cleanedHtml,
+    };
+  } catch (error) {
+    console.error("[expandBlogContentToRankSAction] Error:", error);
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "ไม่สามารถขยายเนื้อหาได้",
     };
   }
 }

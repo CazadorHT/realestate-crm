@@ -111,6 +111,9 @@ export function BlogForm({ initialData, categories = [] }: BlogFormProps) {
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [generationTaskId, setGenerationTaskId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("content");
+  const [savedPostId, setSavedPostId] = useState<string | null>(
+    initialData?.id || null,
+  );
   const [successData, setSuccessData] = useState<{
     slug: string;
     isPublished: boolean;
@@ -145,6 +148,7 @@ export function BlogForm({ initialData, categories = [] }: BlogFormProps) {
         content_cn: initialData.content_cn || "",
         content_ru: initialData.content_ru || "",
         requires_ai_review: initialData.requires_ai_review || false,
+        faqs: Array.isArray((initialData as any).faqs) ? (initialData as any).faqs : [],
       }
     : {
         title: "",
@@ -153,6 +157,7 @@ export function BlogForm({ initialData, categories = [] }: BlogFormProps) {
         title_ru: "",
         slug: "",
         excerpt: "",
+        faqs: [],
         excerpt_en: "",
         excerpt_cn: "",
         excerpt_ru: "",
@@ -263,6 +268,10 @@ export function BlogForm({ initialData, categories = [] }: BlogFormProps) {
     if (data.category) setValue("category", data.category, options);
     if (data.tags) setValue("tags", data.tags, options);
     if (data.cover_image) setValue("cover_image", data.cover_image, options);
+    // Remember the auto-saved draft ID from AI generation so clicking Save/Publish updates it instead of duplicating
+    if ((data as any).id) {
+      setSavedPostId(String((data as any).id));
+    }
 
     // Multilingual support
     if (data.title_en) setValue("title_en", data.title_en, options);
@@ -283,6 +292,9 @@ export function BlogForm({ initialData, categories = [] }: BlogFormProps) {
         JSON.stringify(data.structured_data, null, 2),
         options
       );
+    }
+    if (Array.isArray(data.faqs) && data.faqs.length > 0) {
+      setValue("faqs", data.faqs, options);
     }
 
     const scoreMsg = data.seo_score ? ` (SEO Score: ${data.seo_score})` : "";
@@ -511,10 +523,14 @@ export function BlogForm({ initialData, categories = [] }: BlogFormProps) {
       };
 
       let res;
-      if (initialData) {
-        res = await updateBlogPostAction(initialData.id, payload);
+      const targetPostId = savedPostId || initialData?.id;
+      if (targetPostId) {
+        res = await updateBlogPostAction(targetPostId, payload);
       } else {
         res = await createBlogPostAction(payload);
+        if (res.success && (res.data as any)?.id) {
+          setSavedPostId(String((res.data as any).id));
+        }
       }
 
       if (res.success) {
@@ -648,7 +664,12 @@ export function BlogForm({ initialData, categories = [] }: BlogFormProps) {
           </TabsContent>
 
           <TabsContent value="seo">
-            <BlogSeoTab form={form} postId={initialData?.id} />
+            <BlogSeoTab
+              form={form}
+              postId={initialData?.id}
+              onTranslateAll={handleTranslateBlog}
+              isTranslating={isTranslating || isTranslatingContent}
+            />
           </TabsContent>
         </Tabs>
 

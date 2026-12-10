@@ -208,26 +208,26 @@ export async function generateBlogPost(
 
   switch (length) {
     case "Short":
-      lengthInstruction = "เขียนแบบกระชับ (Concise) เน้นสาระสำคัญ";
-      minWords = "ประมาณ 300 - 450";
-      sectionCount = "3-4 หัวข้อ";
-      tableCount = "อย่างน้อย 1 ตารางเพื่อสรุปข้อมูล";
-      faqCount = "3 ข้อ";
+      lengthInstruction = "เขียนแบบกระชับแต่ครบประเด็น (Focused SEO Guide) อ่านจบได้ข้อมูลครบพร้อมตัดสินใจ";
+      minWords = "ประมาณ 1,000 - 1,300";
+      sectionCount = "4-5 หัวข้อหลัก (H2)";
+      tableCount = "อย่างน้อย 1 ตารางเปรียบเทียบข้อมูล";
+      faqCount = "4 ข้อ";
       break;
     case "Long":
-      lengthInstruction = "เขียนแบบเจาะลึกพิเศษ (Comprehensive In-depth Guide) พร้อมสถิติและข้อมูลอ้างอิง";
-      minWords = "ประมาณ 1,000 - 1,200";
-      sectionCount = "6-8 หัวข้อ";
-      tableCount = "อย่างน้อย 2 ตารางเพื่อเปรียบเทียบข้อมูลหรือสรุปราคา/ทำเล";
-      faqCount = "4 ข้อ";
+      lengthInstruction = "เขียนแบบเจาะลึกพิเศษระดับ SEO Rank S Pillar Guide (Comprehensive Authority Guide 2,200+ คำ) ครบทุกมิติเหมือนคู่มือมืออาชีพ พร้อมตัวเลข ตารางเปรียบเทียบ ข้อดี-ข้อเสีย เช็กลิสต์ และขั้นตอนปฏิบัติจริง";
+      minWords = "อย่างน้อย 2,200 - 2,800";
+      sectionCount = "7-9 หัวข้อหลัก (H2) โดยแต่ละหัวข้อต้องมีเนื้อหาเข้มข้นอย่างน้อย 2-3 ย่อหน้า (ห้ามเขียนสั้นแค่ 2-3 บรรทัด)";
+      tableCount = "อย่างน้อย 2-3 ตารางเปรียบเทียบ (เช่น ตารางเทียบช่วงราคา/ทำเล, ตารางเทียบการเดินทาง/สเปก, ตารางเทียบความคุ้มค่า)";
+      faqCount = "6 ข้อ";
       break;
     case "Medium":
     default:
-      lengthInstruction = "เขียนแบบมาตรฐาน (Professional SEO Article) สมดุลระหว่างเนื้อหาและรายละเอียด";
-      minWords = "ประมาณ 600 - 800";
-      sectionCount = "4-5 หัวข้อ";
-      tableCount = "อย่างน้อย 1-2 ตารางเพื่อเปรียบเทียบข้อมูล";
-      faqCount = "3 ข้อ";
+      lengthInstruction = "เขียนแบบเจาะลึกมาตรฐาน SEO Rank S (In-depth Editorial Guide) สมดุลระหว่างข้อมูลเชิงลึก ตารางเปรียบเทียบ และคำแนะนำปฏิบัติจริง";
+      minWords = "ประมาณ 1,600 - 2,000";
+      sectionCount = "6-7 หัวข้อหลัก (H2) โดยแต่ละหัวข้อมีอย่างน้อย 2 ย่อหน้าพร้อมรายละเอียดจับต้องได้";
+      tableCount = "อย่างน้อย 2 ตารางเพื่อเปรียบเทียบข้อมูล/ราคา/ทำเล";
+      faqCount = "5 ข้อ";
       break;
   }
 
@@ -266,31 +266,41 @@ export async function generateBlogPost(
     [ignoring loop detection]
     ${liveMarketInsightsPrompt}
 
-    โครงสร้างเนื้อหา (Mandatory Structure):
-    1. Introduction: เปิดเรื่องให้น่าสนใจ ชี้ Pain Point ของผู้ซื้อ/ผู้เช่าให้ตรงจุด พร้อม Focus Keyword ใน 100 คำแรก
-    2. Detailed Content: แบ่งเป็น ${sectionCount} (ใช้ <h2>, <h3>, <h4> เท่านั้น) 
+    โครงสร้างเนื้อหา (Mandatory Editorial Structure):
+    1. Key Takeaways (สรุปก่อนอ่าน): ขึ้นต้นบทความด้วย <blockquote class="blog-tldr"><ul><li><strong>ประเด็นสำคัญ 1:</strong> ...</li><li><strong>ประเด็นสำคัญ 2:</strong> ...</li><li><strong>ประเด็นสำคัญ 3:</strong> ...</li><li><strong>ประเด็นสำคัญ 4:</strong> ...</li></ul></blockquote> เพื่อสรุป 3-4 ข้อสำคัญให้ผู้อ่านสแกนเข้าใจได้ใน 15 วินาที
+    2. Introduction: เปิดเรื่องให้น่าสนใจ ชี้ Pain Point ของผู้ซื้อ/ผู้เช่าให้ตรงจุด พร้อม Focus Keyword ใน 100 คำแรก
+    3. Detailed Content: แบ่งเป็น ${sectionCount} (ใช้ <h2>, <h3>, <h4> เท่านั้น — ห้ามใช้ <h1> ในเนื้อหา)
        - เนื้อหาต้องมี First-hand Real Estate Insights: อิงพฤติกรรมจริงของผู้ซื้อ/ผู้เช่าในไทย ไม่ใช่น้ำเยอะหรือแปลจากวิกิพีเดีย
        - ใส่สถิติ ตัวเลขประมาณการราคาเช่า/ซื้อต่อ ตร.ม. หรือผลตอบแทน Rental Yield ประกอบให้น่าเชื่อถือและจับต้องได้จริง
+       - RICH EDITORIAL CALLOUTS (ต้องแทรกอย่างน้อย 2 กล่องในบทความ):
+         * กล่องเคล็ดลับ/ข้อมูลวงใน: <blockquote class="blog-callout-tip"><strong>💡 เคล็ดลับจากผู้เชี่ยวชาญ:</strong> ...</blockquote>
+         * กล่องข้อควรระวังก่อนตัดสินใจ/ก่อนโอนจอง: <blockquote class="blog-callout-warning"><strong>⚠️ ข้อควรระวัง:</strong> ...</blockquote>
+         * กล่องสูตรคำนวณ/ตัวอย่างงบประมาณ (ถ้าเกี่ยวข้อง): <blockquote class="blog-callout-formula"><strong>🧮 ตัวอย่างการคำนวณ:</strong> ...</blockquote>
        - MANDATORY INSIDER SECTION (ต้องมีหัวข้อย่อยนี้เสมอ):
-         "💡 ข้อมูลวงในจากนายหน้าภาคสนาม (Field Agent Insider Tips)" 
+         "ข้อมูลวงในจากนายหน้าภาคสนาม (Field Agent Insider Tips)"
          เจาะลึกข้อเท็จจริงที่คนอยู่จริงต้องรู้และกูเกิลไม่มีบอก:
          * สภาพการจราจรจริงชั่วโมงเร่งด่วน (เช้า 07:30-09:00 / เย็น 17:30-19:30) และทางลัดเลี่ยงรถติด
          * ปัญหาน้ำรอระบาย/น้ำท่วมในซอยช่วงฤดูฝน
          * อัตราส่วนที่จอดรถ และค่าที่จอดรถคันที่สอง
          * ความเข้มงวดของนิติบุคคล และบรรยากาศกลางวัน vs กลางคืน
          * Checklist 3-4 ข้อที่ต้องตรวจให้ดีก่อนทำสัญญา
-    3. Interactive Elements: 
-       - ตาราง HTML (<table>) ${tableCount}
-       - ใส่ [Infographic Ideas: ...] แทรกระหว่างเนื้อหา (2-3 จุด) โดยบรรยายเป็น **ฉากภาพถ่ายจริงภาษาอังกฤษล้วน** (Pure Visual Scene) เช่น [Infographic Ideas: Bright modern Bangkok condominium living room with panoramic city skyline view in warm morning sunlight] — **ห้ามมีคำว่า chart, diagram, text, table, checklist หรือตัวหนังสือ/ตัวเลขในคำอธิบายภาพเด็ดขาด**
-    4. Link Strategy (Mandatory SEO Rule):
+    4. Interactive Elements & Context-Accurate Thai Visuals (สำคัญมาก — ภาพต้องตรงระดับทำเลจริง!):
+       - ตาราง HTML (<table> พร้อม <thead> และ <tbody> ชัดเจน) ${tableCount}
+       - ใส่ [Infographic Ideas: ...] แทรกในหัวข้อที่สำคัญที่สุด **ไม่เกิน 2 จุดเท่านั้น** โดยบรรยายเป็น **ฉากภาพถ่ายสารคดีอสังหาฯ ไทยสมจริงภาษาอังกฤษล้วน** ที่ **ตรงกับระดับทำเลและประเภททรัพย์ของบทความเป๊ะๆ**:
+         * ถ้าเป็นทำเล CBD / New CBD / ไฮเอนด์ (เช่น พระราม 9, ทองหล่อ, เอกมัย, พร้อมพงษ์, อโศก, สาทร, สีลม, เพลินจิต, สุขุมวิท, ราชเทวี, รัชดา, คอนโดหรู, ออฟฟิศเกรด A): ต้องบรรยายเป็น **ตึกระฟ้ากระจกสมัยใหม่, ถนนใหญ่ย่าน CBD สะอาดหรู, คอนโด High-Rise ดีไซน์โมเดิร์น, คาเฟ่/ไลฟ์สไตล์ระดับไฮเอนด์, Skywalk/BTS/MRT ยุคใหม่, ห้องคอนโดหรูวิวเมืองกระจกบานใหญ่** — **ห้ามบรรยายเป็นซอยตึกแถวเก่า ร้านรถเข็น หรือสายไฟรกรุงรังเด็ดขาด!**
+         * ถ้าเป็นบ้านเดี่ยว/ทาวน์โฮม/พูลวิลล่า (เช่น กรุงเทพกรีฑา, บางนา, พัฒนาการ, ราชพฤกษ์): บรรยายเป็นหมู่บ้านจัดสรรสมัยใหม่ สวนร่มรื่น ถนนในโครงการกว้างสะอาด บ้านสไตล์โมเดิร์น ครอบครัวไทย
+         * ถ้าเป็นหอพัก/ห้องเช่าประหยัด: บรรยายเป็นตึกอพาร์ตเมนต์สมัยใหม่สะอาดตาใกล้สถานีรถไฟฟ้า
+         * ตัวอย่างสำหรับย่าน CBD/Luxury: [Infographic Ideas: Bright daylight architectural editorial photograph of Bangkok Rama 9 and Thonglor upscale district with sleek modern glass skyscrapers, luxury high-rise condominiums, clean tree-lined boulevard, upscale contemporary cafes, and clear blue sky]
+         * **ห้ามมีคำว่า chart, diagram, text, table, checklist, infographic, sign หรือตัวหนังสือ/ตัวเลขในคำอธิบายภาพเด็ดขาด**
+    5. Link Strategy (Mandatory SEO Rule):
        - EXTERNAL: หากมีการอ้างอิงข้อมูลสถิติหรือหน่วยงาน ให้ระบุชื่อหน่วยงานชัดเจน (เช่น ธนาคารแห่งประเทศไทย https://www.bot.or.th, ศูนย์ข้อมูลอสังหาริมทรัพย์ https://www.reic.or.th, สภาพัฒน์ https://www.nesdc.go.th) โดยใช้ Root URL ที่มีอยู่จริงเท่านั้น (ห้ามสร้างหรือกุ Deep URL หรือ Path ย่อยปลอมขึ้นมาเด็ดขาด เพื่อป้องกัน 404 Outbound Link เสียคะแนน SEO)
        - INTERNAL: ${internalLinksPrompt}
-    5. FAQ Section (ฝังใน HTML): คำถามพบบ่อย ${faqCount} ใช้โครงสร้าง <h3>คำถาม</h3><p>คำตอบ</p>
-    6. Conclusion: สรุปจบพร้อมสรุปใจความสำคัญในรูปแบบ Checklist หรือ Bullet points ที่ผู้อ่านนำไปใช้ตัดสินใจได้ทันที
-    7. High-Conversion CTA: ออกแบบปุ่ม 2-3 สไตล์ (เช่น "ปรึกษาผู้เชี่ยวชาญ", "ดูรายละเอียดโครงการ", "ดาวน์โหลดคู่มือ")
-       - ครอบด้วย <div class="flex flex-wrap gap-4 mt-8 mb-4">
-       - ปุ่มหลัก: 'contact-agent-trigger inline-flex items-center justify-center px-8 py-4 text-base font-bold text-white transition-all duration-200 bg-indigo-600 rounded-full hover:-translate-y-1 shadow-lg hover:shadow-xl'
-       - ปุ่มรอง: 'contact-agent-trigger cta-secondary inline-flex items-center justify-center px-8 py-4 text-base font-bold text-indigo-600 transition-all duration-200 bg-indigo-50 border border-indigo-200 rounded-full hover:bg-indigo-100 hover:shadow-md'
+    6. FAQ Data (สำคัญมาก): สร้างคำถามพบบ่อย ${faqCount} ข้อลงในฟิลด์ JSON "faqs" (ระบบหน้าเว็บจะนำ "faqs" ไปเรนเดอร์เป็น FAQ Accordion + JSON-LD อัตโนมัติ จึงไม่ต้องเขียนหัวข้อ FAQ ซ้ำใน HTML content)
+    7. Conclusion: สรุปจบพร้อมสรุปใจความสำคัญในรูปแบบ Checklist หรือ Bullet points ที่ผู้อ่านนำไปใช้ตัดสินใจได้ทันที
+    8. High-Conversion CTA: ออกแบบปุ่ม 2 สไตล์ (เช่น "ปรึกษาผู้เชี่ยวชาญ", "นัดชมโครงการ")
+       - ครอบด้วย <div class="flex flex-wrap gap-3 mt-8 mb-4">
+       - ปุ่มหลัก: 'contact-agent-trigger inline-flex items-center justify-center px-6 py-3 text-sm font-bold text-white transition-all duration-200 bg-blue-600 rounded-full hover:bg-blue-700 shadow-md'
+       - ปุ่มรอง: 'contact-agent-trigger cta-secondary inline-flex items-center justify-center px-6 py-3 text-sm font-bold text-blue-700 transition-all duration-200 bg-blue-50 border border-blue-200 rounded-full hover:bg-blue-100'
 
     9. SEO & STRUCTURED DATA:
        - สร้าง JSON-LD Structured Data (Schema.org) สำหรับบทความ (Article) และ FAQPage
@@ -307,7 +317,7 @@ export async function generateBlogPost(
       "excerpt_cn": "...",
       "excerpt_ru": "...",
       "content": "Full HTML Content (TH) including Table, FAQ, Infographic Ideas, and CTAs",
-      "cover_image_prompt": "English-only pure architectural or lifestyle photography scene description matching the article topic, warm natural lighting, shot on full-frame camera, strictly no text, no signs, no numbers",
+      "cover_image_prompt": "English-only bright daylight editorial architectural photograph that ACCURATELY matches the neighborhood tier and property type of the topic (for Prime CBD/New CBD like Rama 9, Thonglor, Asoke, Sathorn, Sukhumvit: sleek modern glass skyscrapers, luxury high-rise condominiums, clean upscale tree-lined avenue, NO old shophouses or messy street stalls; for houses/villas: modern Thai gated residential community with manicured gardens), clear blue sky, crisp natural daylight, shot on 35mm architectural/editorial lens, strictly no text, no signs, no billboards, no numbers",
       "category": "เลือกจากรายการนี้เท่านั้น: ${categoriesInstruction}",
       "tags": "tag1, tag2, tag3",
       "seo_score": 95,
@@ -350,8 +360,8 @@ export async function generateBlogPost(
       systemInstruction,
       //@ts-ignore
       responseMimeType: "application/json",
-      // 🛡️ SECURITY: Increased limit to prevent truncation on "Long" articles
-      maxOutputTokens: 8192, 
+      // 🛡️ SECURITY: Increased limit to prevent truncation on SEO Rank S "Long" articles (2,200+ words)
+      maxOutputTokens: 12288,
       temperature: 0.7,
     });
     
@@ -371,8 +381,8 @@ export async function generateBlogPost(
       const coverBasePrompt =
         finalBlogData.cover_image_prompt ||
         finalBlogData.title_en ||
-        `Modern luxury Bangkok real estate architecture related to ${keyword}`;
-      const imagePrompt = await sanitizeVisualImagePrompt(coverBasePrompt, imageStyle);
+        `Modern Bangkok real estate architecture and upscale urban lifestyle related to ${keyword}`;
+      const imagePrompt = await sanitizeVisualImagePrompt(coverBasePrompt, imageStyle, keyword);
       const imageUrl = await generateAndUploadAiImage(imagePrompt);
       if (imageUrl) {
         finalBlogData.cover_image = imageUrl;
@@ -380,16 +390,16 @@ export async function generateBlogPost(
 
       // 🎨 Embed AI-Generated images inside the rich text content where [Infographic Ideas: ...] is suggested
       if (finalBlogData.content) {
-        finalBlogData.content = await replaceInfographicPlaceholders(finalBlogData.content, imageStyle);
+        finalBlogData.content = await replaceInfographicPlaceholders(finalBlogData.content, imageStyle, keyword);
       }
       if (finalBlogData.content_en) {
-        finalBlogData.content_en = await replaceInfographicPlaceholders(finalBlogData.content_en, imageStyle);
+        finalBlogData.content_en = await replaceInfographicPlaceholders(finalBlogData.content_en, imageStyle, keyword);
       }
       if (finalBlogData.content_cn) {
-        finalBlogData.content_cn = await replaceInfographicPlaceholders(finalBlogData.content_cn, imageStyle);
+        finalBlogData.content_cn = await replaceInfographicPlaceholders(finalBlogData.content_cn, imageStyle, keyword);
       }
       if (finalBlogData.content_ru) {
-        finalBlogData.content_ru = await replaceInfographicPlaceholders(finalBlogData.content_ru, imageStyle);
+        finalBlogData.content_ru = await replaceInfographicPlaceholders(finalBlogData.content_ru, imageStyle, keyword);
       }
     }
 
@@ -494,6 +504,7 @@ export async function refineBlogContent(
 async function replaceInfographicPlaceholders(
   content: string,
   imageStyle: string,
+  contextKeyword?: string,
 ): Promise<string> {
   if (!content || !imageStyle) return content;
 
@@ -511,20 +522,28 @@ async function replaceInfographicPlaceholders(
 
   if (placeholders.length === 0) return content;
 
-  console.log(`[AI-BLOG-IMAGE] Found ${placeholders.length} infographic suggestions to replace in content.`);
+  const MAX_INLINE_AI_IMAGES = 2;
+  const toGenerate = placeholders.slice(0, MAX_INLINE_AI_IMAGES);
+  const toStrip = placeholders.slice(MAX_INLINE_AI_IMAGES);
+
+  console.log(`[AI-BLOG-IMAGE] Found ${placeholders.length} infographic suggestions; generating up to ${MAX_INLINE_AI_IMAGES} to optimize image API cost.`);
   let updatedContent = content;
 
-  for (const item of placeholders) {
+  for (const extra of toStrip) {
+    updatedContent = updatedContent.replace(extra.raw, "");
+  }
+
+  for (const item of toGenerate) {
     try {
-      const detailedPrompt = await sanitizeVisualImagePrompt(item.prompt, imageStyle);
+      const detailedPrompt = await sanitizeVisualImagePrompt(item.prompt, imageStyle, contextKeyword);
       console.log(`[AI-BLOG-IMAGE] Generating inline image for: "${detailedPrompt}"`);
       const imageUrl = await generateAndUploadAiImage(detailedPrompt);
       
       if (imageUrl) {
-        const imgHtml = `<div class="my-8 flex flex-col items-center gap-2">
-  <img src="${imageUrl}" alt="${item.prompt}" class="w-full max-w-3xl h-auto rounded-2xl shadow-lg border border-slate-100 object-cover" />
-  <span class="text-xs text-slate-500 italic font-medium">${item.prompt}</span>
-</div>`;
+        const safeAlt = item.prompt.replace(/"/g, "&quot;");
+        const imgHtml = `<figure class="my-6 overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 shadow-xs">
+  <img src="${imageUrl}" alt="${safeAlt}" loading="lazy" decoding="async" class="w-full aspect-[16/10] object-cover" />
+</figure>`;
         updatedContent = updatedContent.replace(item.raw, imgHtml);
       } else {
         // Remove placeholder if failed
@@ -550,23 +569,52 @@ const THAI_TEXT_INDUCING_KEYWORDS = [
   "ป้าย",
 ];
 
+const PRIME_CBD_LUXURY_REGEX =
+  /พระราม\s*9|rama\s*9|ทองหล่อ|thonglor|เอกมัย|ekkamai|พร้อมพงษ์|phrom\s*phong|อโศก|asoke?|สาทร|sathorn|สีลม|silom|เพลินจิต|ploenchit|หลังสวน|langsuan|วิทยุ|wireless|สุขุมวิท|sukhumvit|ราชเทวี|ratchathewi|พญาไท|phaya\s*thai|รัชดา|ratchada|new\s*cbd|cbd|luxury|ลักชัวรี|หรู|penthouse|เพนท์เฮาส์|ไฮเอนด์|high-end|grade\s*a/i;
+
 /**
  * Sanitizes an image prompt so it describes a pure architectural/lifestyle photograph
- * without text-inducing keywords (e.g. infographic, chart, diagram, checklist).
+ * matched to the exact neighborhood tier (Prime CBD/Luxury vs Suburban vs Everyday)
+ * without text-inducing keywords.
  */
-export async function sanitizeVisualImagePrompt(rawPrompt: string, imageStyle: string = "Realistic"): Promise<string> {
+export async function sanitizeVisualImagePrompt(
+  rawPrompt: string,
+  imageStyle: string = "Realistic",
+  contextKeyword: string = "",
+): Promise<string> {
   const thaiKeywordRegex = new RegExp(`(${THAI_TEXT_INDUCING_KEYWORDS.join("|")})`, "g");
-  const cleaned = rawPrompt
+  const isPrimeCbd = PRIME_CBD_LUXURY_REGEX.test(`${rawPrompt} ${contextKeyword}`);
+
+  let cleaned = rawPrompt
     .replace(/\b(infographic|chart|charts|diagram|diagrams|graph|graphs|table|tables|checklist|text|words|letters|typography|label|labels|caption|captions|watermark|logo|logos|signage|banner)\b/gi, "")
     .replace(thaiKeywordRegex, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 
+  // Guard: Prevent old rustic shophouses/street stalls from leaking into Prime CBD / Luxury districts
+  if (isPrimeCbd) {
+    cleaned = cleaned
+      .replace(/\b(shophouses?|street\s*stalls?|narrow\s*soi|old\s*alley|overhead\s*wires?|cables?)\b/gi, "modern glass high-rise towers and upscale boulevard")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  }
+
   const subject = cleaned.length >= 8
     ? cleaned
-    : "Modern luxury Bangkok condominium architecture and interior living space";
+    : isPrimeCbd
+    ? "Modern upscale Bangkok CBD skyline with sleek glass skyscrapers, luxury high-rise condominiums, and clean tree-lined avenue"
+    : "Authentic Bangkok residential neighborhood with modern Thai homes, condominiums, and green trees under clear daylight";
 
-  return `Editorial real estate photography of ${subject}, ${imageStyle} style, natural golden hour lighting, ultra sharp, clean composition, strictly no text, no words, no numbers, no signs`;
+  const tierAtmosphere = isPrimeCbd
+    ? "upscale modern Bangkok metropolitan skyline, sleek contemporary glass towers, clean luxury urban avenue, modern architecture, no old shophouses, no cluttered street stalls, no messy overhead wires"
+    : "realistic Thailand residential architecture and clean everyday neighborhood atmosphere";
+
+  const stylePreset =
+    imageStyle.toLowerCase() === "realistic"
+      ? `authentic Thai editorial architectural photography, bright natural morning daylight, clear blue sky, true-to-life colors, candid 35mm lens, ${tierAtmosphere}`
+      : `${imageStyle} style, ${tierAtmosphere}, bright natural daylight, crisp focus, true-to-life colors`;
+
+  return `${subject}, ${stylePreset}, ultra sharp, natural depth of field, no CGI look, strictly no text, no words, no numbers, no shop signs, no street signs, no watermarks`;
 }
 
 /**

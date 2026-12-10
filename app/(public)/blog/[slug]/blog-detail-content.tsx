@@ -32,8 +32,16 @@ import { BlogDetailHero } from "@/components/public/blog/BlogDetailHero";
 import { BlogDetailContent } from "@/components/public/blog/BlogDetailContent";
 import { BlogDetailSidebar } from "@/components/public/blog/BlogDetailSidebar";
 import { BlogDetailBreadcrumbs } from "@/components/public/blog/BlogDetailBreadcrumbs";
-import { AppBreadcrumbs } from "@/components/common/AppBreadcrumbs";
 import { BlogViewCounter } from "@/components/public/blog/BlogViewCounter";
+import {
+  BlogReadingProgressBar,
+  BlogMobileActionBar,
+} from "@/components/public/blog/BlogReadingEnhancements";
+import {
+  computePropertySnapshot,
+  estimateReadingTimeMinutes,
+  extractHeadingsAndEnhanceHtml,
+} from "@/lib/utils/blog-editorial";
 
 import { siteConfig } from "@/lib/site-config";
 
@@ -172,8 +180,8 @@ export async function BlogPostContent({
     : [];
 
   // Schema.org Structured Data (@graph with BlogPosting, Breadcrumbs, and FAQPage for Rich Snippets)
-  const postHeadline = getLocalizedField(post, "title", language) || post.title;
-  const postDesc = getLocalizedField(post, "excerpt", language) || "";
+  const postHeadline = getLocalizedField<string>(post, "title", language) || post.title;
+  const postDesc = getLocalizedField<string>(post, "excerpt", language) || "";
   const postCanonical = `${siteConfig.url}${langPrefix}/blog/${encodeURIComponent(decodedSlug)}`;
 
   const blogPostingSchema: any = {
@@ -261,7 +269,7 @@ export async function BlogPostContent({
   };
 
   // Contextual Content-to-Inventory Linking (Match area/property type from blog)
-  const contextualResult = await getBlogContextualProperties(post, 4).catch(() => ({
+  const contextualResult = await getBlogContextualProperties(post, 3).catch(() => ({
     properties: [],
     contextTitleTh: "อสังหาริมทรัพย์แนะนำล่าสุด",
     contextTitleEn: "Latest Featured Properties",
@@ -290,103 +298,151 @@ export async function BlogPostContent({
     ? `${langPrefix}/properties?area=${encodeURIComponent(contextualResult.matchedArea)}`
     : `${langPrefix}/properties`;
 
+  // Server-computed editorial metadata (Reading time, TOC, Live Property Snapshot)
+  const localizedContent =
+    getLocalizedField<string>(post, "content", language) || post.content || "";
+  const { toc } = extractHeadingsAndEnhanceHtml(localizedContent);
+  const readingTimeMinutes = estimateReadingTimeMinutes(localizedContent);
+  const propertySnapshot = computePropertySnapshot(
+    featuredProperties,
+    language,
+    contextualResult.matchedArea,
+  );
+  const hasFaqs = Array.isArray(rawFaqs) && rawFaqs.length > 0;
+
   return (
-    <article className="min-h-screen bg-slate-50 pb-20 pt-16 md:pt-16">
-      {/* Analytics: Silent View Tracking */}
+    <article className="min-h-screen bg-slate-50/80 pb-24 pt-16 md:pt-20 lg:pb-20">
+      {/* Top Reading Progress Bar */}
+      <BlogReadingProgressBar />
+
+      {/* Analytics: Silent View Tracking (Single instance) */}
       <BlogViewCounter id={post.id} />
+
       {/* Schema.org Structured Data */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(finalSchema) }}
       />
 
-      <div className="container mx-auto px-4 md:px-6 py-4">
-        <BlogDetailBreadcrumbs
+      <div className="mx-auto max-w-screen-xl px-4 sm:px-6">
+        {/* Breadcrumbs */}
+        <div className="py-3 sm:py-4">
+          <BlogDetailBreadcrumbs
+            post={post}
+            slug={decodedSlug}
+            initialLanguage={language}
+          />
+        </div>
+
+        {/* Split Editorial Hero + Live Inventory Snapshot */}
+        <BlogDetailHero
           post={post}
-          slug={decodedSlug}
-          initialLanguage={language}
+          author={author}
+          formattedDate={formattedDate}
+          language={language}
+          readingTimeMinutes={readingTimeMinutes}
+          tocCount={toc.length + (hasFaqs ? 1 : 0)}
+          propertySnapshot={propertySnapshot}
+          morePropertiesLink={morePropertiesLink}
         />
-      </div>
 
-      {/* Hero Section */}
-      <BlogDetailHero
-        post={post}
-        author={author}
-        formattedDate={formattedDate}
-        language={language}
-      />
+        {/* 2-Column Editorial Body + Sticky TOC/CRM Sidebar */}
+        <div className="mt-6 grid gap-6 lg:mt-8 lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-8">
+          <BlogDetailContent
+            post={post}
+            author={author}
+            language={language}
+            initialToc={toc}
+            featuredProperties={featuredProperties}
+            morePropertiesLink={morePropertiesLink}
+            propertySectionTitle={propertySectionTitle}
+            slug={decodedSlug}
+          />
 
-      <div className="container px-4 md:px-6 -mt-16 relative z-20 max-w-screen-2xl mx-auto">
-        <div className="grid lg:grid-cols-12 gap-8">
-          {/* Main Content */}
-          <div className="lg:col-span-9 min-w-0">
-            <BlogDetailContent post={post} author={author} language={language} />
-
-
-            {/* View Counter (Client-side) */}
-            <BlogViewCounter id={post.id} />
-          </div>
-
-          {/* Sidebar */}
           <BlogDetailSidebar
             slug={decodedSlug}
-            title={post.title}
+            title={postHeadline}
             relatedPosts={relatedPosts}
             language={language}
             dict={dictionaries[language as Language]}
+            toc={toc}
+            hasFaqs={hasFaqs}
+            morePropertiesLink={morePropertiesLink}
+            propertyCount={featuredProperties.length}
           />
         </div>
-      </div>
 
-      {/* Contextual Inventory Linking: Recommended Properties for readers */}
-      {featuredProperties && featuredProperties.length > 0 && (
-        <Suspense fallback={null}>
-          <div className="container px-4 md:px-6 mt-16 max-w-6xl mx-auto">
-            <div className="flex items-center justify-between mb-8 border-b border-slate-200/80 pb-4">
-              <div className="flex items-center gap-2">
-                <div className="h-6 w-1 bg-linear-to-b from-blue-600 to-indigo-600 rounded-full"></div>
-                <h2 className="text-xl md:text-2xl font-bold text-slate-900">
-                  {propertySectionTitle}
+        {/* Contextual Inventory Linking: Recommended Properties for readers */}
+        {featuredProperties && featuredProperties.length > 0 && (
+          <Suspense fallback={null}>
+            <section
+              id="contextual-properties"
+              className="mt-14 scroll-mt-24 sm:mt-16"
+            >
+              <div className="mb-6 flex items-end justify-between gap-3 border-b border-slate-200/80 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-6 w-1 rounded-full bg-gradient-to-b from-blue-600 to-sky-500" />
+                  <h2 className="text-xl font-bold text-slate-900 md:text-2xl">
+                    {propertySectionTitle}
+                  </h2>
+                </div>
+                <Link
+                  prefetch={false}
+                  href={morePropertiesLink}
+                  className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-blue-600 transition-colors hover:text-blue-700"
+                >
+                  {t("common.more") || "ดูทั้งหมด"} →
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {featuredProperties.slice(0, 3).map((property: any) => (
+                  <PropertyCard key={property.id} property={property} />
+                ))}
+              </div>
+            </section>
+          </Suspense>
+        )}
+
+        {/* Related Articles Section (Full Width) at the bottom */}
+        {relatedPosts.length > 0 && (
+          <section className="mt-14 sm:mt-16">
+            <div className="mb-6 flex items-end justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="h-6 w-1 rounded-full bg-gradient-to-b from-blue-600 to-indigo-600" />
+                <h2 className="text-xl font-bold text-slate-900 md:text-2xl">
+                  {t("blog.more_articles_in")} {post.category}
                 </h2>
               </div>
               <Link
                 prefetch={false}
-                href={morePropertiesLink}
-                className="text-sm font-semibold text-blue-600 hover:text-blue-700 transition-colors flex items-center gap-1"
+                href={`${langPrefix}/blog`}
+                className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-blue-600 transition-colors hover:text-blue-700"
               >
                 {t("common.more") || "ดูทั้งหมด"} →
               </Link>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {featuredProperties.map((property: any) => (
-                <PropertyCard key={property.id} property={property} />
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {relatedPosts.slice(0, 3).map((relatedPost) => (
+                <BlogCard
+                  key={relatedPost.id}
+                  post={relatedPost}
+                  language={language}
+                  t={t}
+                />
               ))}
             </div>
-          </div>
-        </Suspense>
-      )}
+          </section>
+        )}
+      </div>
 
-      {/* Related Articles Section (Full Width) at the bottom */}
-      {relatedPosts.length > 3 && (
-        <div className="container px-4 md:px-6 mt-16 max-w-6xl mx-auto">
-          <div className="flex items-center gap-2 mb-8">
-            <div className="h-6 w-1 bg-linear-to-b from-blue-600 to-purple-600 rounded-full"></div>
-            <h2 className="text-2xl font-bold">
-              {t("blog.more_articles_in")} {post.category}
-            </h2>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {relatedPosts.slice(3, 6).map((relatedPost) => (
-              <BlogCard
-                key={relatedPost.id}
-                post={relatedPost}
-                language={language}
-                t={t}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      {/* Mobile Floating Action Bar (Listings + Ask Agent with CRM Attribution) */}
+      <BlogMobileActionBar
+        title={postHeadline}
+        slug={decodedSlug}
+        propertyCount={featuredProperties.length}
+        morePropertiesLink={morePropertiesLink}
+        language={language}
+      />
     </article>
   );
 }

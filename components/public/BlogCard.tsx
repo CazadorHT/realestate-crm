@@ -1,11 +1,11 @@
 import Link from "next/link";
 import Image from "next/image";
 import { BlogPost } from "@/lib/services/blog";
-import { Calendar, ArrowRight } from "lucide-react";
+import { Calendar, ArrowRight, Clock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-// Removed date-fns imports for bundle optimization
 import { getLocalizedField, getLangPrefix } from "@/lib/i18n";
+import { estimateReadingTimeMinutes } from "@/lib/utils/blog-editorial";
 
 interface BlogCardProps {
   post: BlogPost;
@@ -47,6 +47,11 @@ export function BlogCard({ post, className, language, t, priority = false }: Blo
 
   const title = getLocalizedField<string>(post, "title", language);
   const excerpt = getLocalizedField<string>(post, "excerpt", language);
+  const content =
+    getLocalizedField<string>(post, "content", language) || post.content || "";
+  const readingMinutes = estimateReadingTimeMinutes(content || excerpt || title);
+  const readingUnit =
+    language === "th" ? "นาที" : language === "cn" ? "分钟" : language === "ru" ? "мин" : "min";
   const langPrefix = getLangPrefix(language);
 
   return (
@@ -112,9 +117,17 @@ export function BlogCard({ post, className, language, t, priority = false }: Blo
             <span className="text-xs font-normal text-slate-400 truncate max-w-[150px]" title={author.name}>
               {author.name}
             </span>
-            <div className="ml-auto flex items-center gap-1.5 text-slate-400 text-[11px] font-medium">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>{formattedDate}</span>
+            <div className="ml-auto flex items-center gap-2.5 text-slate-400 text-[11px] font-medium">
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5" />
+                <span>{formattedDate}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 text-slate-500">
+                <Clock className="w-3.5 h-3.5 text-blue-500/80" />
+                <span>
+                  {readingMinutes} {readingUnit}
+                </span>
+              </span>
             </div>
           </div>
 

@@ -8,11 +8,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
-import { ImageIcon, Tag, Calendar as CalendarIcon, Sparkles, Loader2 } from "lucide-react";
+import Image from "next/image";
+import { ImageIcon, Tag, Calendar as CalendarIcon, Sparkles, Loader2, Building2, Plus, Check, Search } from "lucide-react";
 import { BlogImageUploader } from "../BlogImageUploader";
 import { CategoryDialog } from "../CategoryDialog";
 import { CategoryResponsiveSelect } from "./CategoryResponsiveSelect";
-import { regenerateBlogCoverImageAction } from "@/features/blog/actions";
+import {
+  regenerateBlogCoverImageAction,
+  fetchPortfolioPhotosForBlogAction,
+} from "@/features/blog/actions";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { th, enUS } from "date-fns/locale";
@@ -30,6 +34,48 @@ export function BlogMediaTab({ form, categories }: BlogMediaTabProps) {
   const dateLocale = isEn ? enUS : th;
   const [isRegeneratingCover, setIsRegeneratingCover] = useState(false);
   const [customCoverPrompt, setCustomCoverPrompt] = useState("");
+  const [showPortfolioPicker, setShowPortfolioPicker] = useState(false);
+  const [portfolioQuery, setPortfolioQuery] = useState("");
+  const [isLoadingPortfolio, setIsLoadingPortfolio] = useState(false);
+  const [portfolioPhotos, setPortfolioPhotos] = useState<
+    Array<{ id: string; url: string; title: string; projectName: string; area: string; slug: string }>
+  >([]);
+
+  const handleLoadPortfolioPhotos = async (overrideQuery?: string) => {
+    const q = (overrideQuery !== undefined ? overrideQuery : portfolioQuery).trim() ||
+      form.getValues("tags")?.split(",")[0]?.trim() ||
+      form.getValues("title")?.slice(0, 30) ||
+      "";
+    setIsLoadingPortfolio(true);
+    try {
+      const res = await fetchPortfolioPhotosForBlogAction(q);
+      if (res.success && res.data) {
+        setPortfolioPhotos(res.data);
+        if (res.data.length === 0) {
+          toast.info(isEn ? "No matching portfolio photos found" : "ไม่พบรูปทรัพย์ที่ตรงกับคำค้น");
+        }
+      } else {
+        toast.error(res.message || "Failed to fetch portfolio photos");
+      }
+    } catch {
+      toast.error(isEn ? "Failed to fetch portfolio photos" : "ไม่สามารถดึงรูปทรัพย์ได้");
+    } finally {
+      setIsLoadingPortfolio(false);
+    }
+  };
+
+  const handleInsertPhotoToContent = (photo: { url: string; title: string; projectName: string; slug: string }) => {
+    const current = form.getValues("content") || "";
+    const label = photo.projectName || photo.title;
+    const safeAlt = label.replace(/"/g, "&quot;");
+    const block = `<figure class="my-6 overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 shadow-xs"><a href="/properties/${photo.slug}"><img src="${photo.url}" alt="${safeAlt}" loading="lazy" class="w-full aspect-[16/10] object-cover" /></a></figure><p></p>`;
+    form.setValue("content", `${current}\n${block}`, { shouldDirty: true });
+    toast.success(
+      isEn
+        ? `Inserted "${label}" photo into article content`
+        : `แทรกรูป "${label}" พร้อมลิงก์ทรัพย์ลงในเนื้อหาแล้ว!`,
+    );
+  };
 
   const handleRegenerateCover = async () => {
     const title = form.getValues("title_en") || form.getValues("title") || "";
@@ -112,6 +158,119 @@ export function BlogMediaTab({ form, categories }: BlogMediaTabProps) {
                       ? (isEn ? "Generating..." : "กำลังเจนภาพ...")
                       : (isEn ? "Regenerate Cover (AI)" : "รีเจนภาพปกใหม่ (AI)")}
                   </Button>
+                </div>
+
+                {/* Real Portfolio Photo Picker Toggle */}
+                <div className="pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const next = !showPortfolioPicker;
+                      setShowPortfolioPicker(next);
+                      if (next && portfolioPhotos.length === 0) {
+                        handleLoadPortfolioPhotos();
+                      }
+                    }}
+                    className="w-full h-9 text-xs font-semibold border-blue-200 bg-blue-50/60 text-blue-700 hover:bg-blue-100 gap-1.5 cursor-pointer"
+                  >
+                    <Building2 className="h-3.5 w-3.5" />
+                    {isEn
+                      ? "Pick Real Photos from Active Portfolio (Free & Authentic)"
+                      : "เลือกรูปจริงจากพอร์ตทรัพย์ในระบบ (สมจริง 100% + ลิงก์เข้าทรัพย์ได้)"}
+                  </Button>
+
+                  {showPortfolioPicker && (
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-3">
+                      <div className="flex gap-2">
+                        <Input
+                          value={portfolioQuery}
+                          onChange={(e) => setPortfolioQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleLoadPortfolioPhotos(portfolioQuery);
+                            }
+                          }}
+                          placeholder={isEn ? "Search area or project (e.g. Bangna, Thonglor)..." : "ค้นหาทำเลหรือชื่อโครงการ (เช่น บางนา, ทองหล่อ)..."}
+                          className="h-8 text-xs bg-white"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => handleLoadPortfolioPhotos(portfolioQuery)}
+                          disabled={isLoadingPortfolio}
+                          className="h-8 px-3 text-xs cursor-pointer"
+                        >
+                          {isLoadingPortfolio ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+                        </Button>
+                      </div>
+
+                      {isLoadingPortfolio ? (
+                        <div className="flex items-center justify-center py-6 text-xs text-slate-500 gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                          {isEn ? "Loading portfolio photos..." : "กำลังดึงรูปจากพอร์ตทรัพย์..."}
+                        </div>
+                      ) : portfolioPhotos.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-slate-400">
+                          {isEn ? "No photos found. Try another keyword." : "ไม่พบรูปทรัพย์ ลองค้นหาชื่อทำเลอื่น"}
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
+                          {portfolioPhotos.map((photo) => {
+                            const isCurrentCover = field.value === photo.url;
+                            return (
+                              <div
+                                key={photo.id}
+                                className={cn(
+                                  "group overflow-hidden rounded-lg border bg-white transition",
+                                  isCurrentCover ? "border-blue-500 ring-2 ring-blue-200" : "border-slate-200",
+                                )}
+                              >
+                                <div className="relative aspect-[16/10] bg-slate-100">
+                                  <Image
+                                    src={photo.url}
+                                    alt={photo.projectName || photo.title}
+                                    fill
+                                    className="object-cover"
+                                    sizes="160px"
+                                  />
+                                </div>
+                                <div className="p-1.5 space-y-1">
+                                  <p className="truncate text-[10px] font-semibold text-slate-800">
+                                    {photo.projectName || photo.title}
+                                  </p>
+                                  <div className="flex gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        form.setValue("cover_image", photo.url, { shouldDirty: true, shouldValidate: true });
+                                        toast.success(isEn ? "Set as cover image!" : "ตั้งเป็นรูปปกแล้ว!");
+                                      }}
+                                      className="flex-1 inline-flex items-center justify-center gap-0.5 rounded bg-blue-600 px-1.5 py-1 text-[10px] font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                                    >
+                                      {isCurrentCover ? <Check className="h-2.5 w-2.5" /> : null}
+                                      {isEn ? "Cover" : "ตั้งปก"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleInsertPhotoToContent(photo)}
+                                      className="inline-flex items-center justify-center rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                      title={isEn ? "Insert into article content" : "แทรกลงในเนื้อหาบทความ"}
+                                    >
+                                      <Plus className="h-2.5 w-2.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <FormMessage />
               </FormItem>

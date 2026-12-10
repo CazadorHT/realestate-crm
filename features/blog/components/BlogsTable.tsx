@@ -36,6 +36,7 @@ import {
   Video,
   Copy,
   Users,
+  Link2,
 } from "lucide-react";
 import { useTableSelection } from "@/hooks/useTableSelection";
 import { BulkActionToolbar } from "@/components/ui/bulk-action-toolbar";
@@ -124,9 +125,13 @@ function BlogsTableSkeleton() {
 function MobileActionDrawer({
   post,
   isTrash,
+  onCopyReferralUrl,
+  onCopyShareKit,
 }: {
   post: BlogPost;
   isTrash?: boolean;
+  onCopyReferralUrl?: (post: BlogPost) => void;
+  onCopyShareKit?: (post: BlogPost) => void;
 }) {
   const router = useRouter();
   const { language } = useLanguage();
@@ -247,6 +252,32 @@ function MobileActionDrawer({
               )}
               {isEn ? "Edit Content" : "แก้ไขเนื้อหา"}
             </Button>
+            {post.is_published && onCopyReferralUrl && (
+              <Button
+                variant="outline"
+                className="h-12 rounded-xl justify-start font-bold gap-3 border-indigo-200 bg-indigo-50/50 text-indigo-700 cursor-pointer"
+                onClick={() => {
+                  onCopyReferralUrl(post);
+                  setOpen(false);
+                }}
+              >
+                <Link2 className="h-5 w-5 text-indigo-600" />
+                {isEn ? "Copy ?ref= Link" : "ก๊อปลิงก์ (?ref)"}
+              </Button>
+            )}
+            {post.is_published && onCopyShareKit && (
+              <Button
+                variant="outline"
+                className="h-12 rounded-xl justify-start font-bold gap-3 border-emerald-200 bg-emerald-50/50 text-emerald-700 cursor-pointer"
+                onClick={() => {
+                  onCopyShareKit(post);
+                  setOpen(false);
+                }}
+              >
+                <Share2 className="h-5 w-5 text-emerald-600" />
+                {isEn ? "Share Kit" : "ก๊อปข้อความแชร์"}
+              </Button>
+            )}
             <div className="col-span-2 pt-2 border-t border-slate-100">
               <DeleteBlogPostButton
                 id={post.id}
@@ -315,6 +346,25 @@ export function BlogsTable({
       active = false;
     };
   }, []);
+
+  const handleCopyReferralUrl = async (post: BlogPost) => {
+    const refId = currentUserId || post.author_id || "";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://vccasset.com";
+    const shareUrl = refId
+      ? `${origin}/blog/${post.slug}?ref=${refId}`
+      : `${origin}/blog/${post.slug}`;
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      toast.success(
+        isEn
+          ? "Copied Agent Referral URL (?ref=)!"
+          : "คัดลอกลิงก์ติดรหัสเอเจนต์ (?ref=) แล้ว!"
+      );
+    } catch {
+      toast.error(isEn ? "Failed to copy link" : "ไม่สามารถคัดลอกลิงก์ได้");
+    }
+  };
 
   const handleCopyShareKit = async (post: BlogPost) => {
     const refId = currentUserId || post.author_id || "";
@@ -914,6 +964,20 @@ export function BlogsTable({
                               <Button
                                 variant="ghost"
                                 size="icon"
+                                className="h-8 w-8 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                                title={
+                                  post.is_published
+                                    ? (isEn ? "Copy Agent Referral URL (?ref=)" : "ก๊อปลิงก์ติดรหัสเอเจนต์ (?ref=...)")
+                                    : (isEn ? "Publish first to copy link" : "เผยแพร่ก่อนเพื่อก๊อปลิงก์")
+                                }
+                                onClick={() => handleCopyReferralUrl(post)}
+                                disabled={!post.is_published}
+                              >
+                                <Link2 className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
                                 className="h-8 w-8 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg cursor-pointer"
                                 title={
                                   post.is_published
@@ -990,7 +1054,12 @@ export function BlogsTable({
                 >
                   {/* Actions - Absolute Top Far Right */}
                   <div className="absolute top-2 right-2">
-                    <MobileActionDrawer post={post} isTrash={isTrash} />
+                    <MobileActionDrawer
+                      post={post}
+                      isTrash={isTrash}
+                      onCopyReferralUrl={handleCopyReferralUrl}
+                      onCopyShareKit={handleCopyShareKit}
+                    />
                   </div>
 
                   <div className="flex gap-4">

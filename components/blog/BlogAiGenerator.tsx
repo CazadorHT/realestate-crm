@@ -21,6 +21,9 @@ import {
   Check,
   Trash2,
   RefreshCw,
+  Image as ImageIcon,
+  Scale,
+  Shuffle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ResponsiveDialog } from "../ui/responsive-dialog";
@@ -40,6 +43,8 @@ import {
   checkKeywordCannibalizationAction,
   generateBlogOutlineAction,
   getBlogContentGapsAction,
+  fetchVsComparisonOptionsAction,
+  buildVsComparisonBriefAction,
 } from "@/features/blog/actions";
 import { toast } from "sonner";
 import { AiUsageMonitor } from "@/components/ai-monitor/AiUsageMonitor";
@@ -212,6 +217,88 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
   const [targetAudience, setTargetAudience] = useState("");
   const [tone, setTone] = useState("Professional");
   const [length, setLength] = useState("Medium");
+  const [imageStyle, setImageStyle] = useState("Realistic");
+  const [showVsPanel, setShowVsPanel] = useState(false);
+  const [vsMode, setVsMode] = useState<"area" | "project">("area");
+  const [vsItemA, setVsItemA] = useState("");
+  const [vsItemB, setVsItemB] = useState("");
+  const [vsOptions, setVsOptions] = useState<{
+    areas: string[];
+    projects: string[];
+    areaPairs: Array<{ a: string; b: string; countA: number; countB: number }>;
+    projectPairs: Array<{ a: string; b: string; countA: number; countB: number }>;
+  }>({ areas: [], projects: [], areaPairs: [], projectPairs: [] });
+  const [vsPairCursor, setVsPairCursor] = useState(0);
+  const [isBuildingVs, setIsBuildingVs] = useState(false);
+
+  const FALLBACK_AREA_PAIRS = [
+    { a: "พระราม 9", b: "ทองหล่อ", countA: 0, countB: 0 },
+    { a: "บางนา", b: "อ่อนนุช", countA: 0, countB: 0 },
+    { a: "อโศก", b: "พร้อมพงษ์", countA: 0, countB: 0 },
+    { a: "สาทร", b: "สีลม", countA: 0, countB: 0 },
+    { a: "รัชดาภิเษก", b: "ลาดพร้าว", countA: 0, countB: 0 },
+  ];
+
+  const activeVsPairs =
+    vsMode === "area"
+      ? vsOptions.areaPairs.length > 0
+        ? vsOptions.areaPairs
+        : FALLBACK_AREA_PAIRS
+      : vsOptions.projectPairs;
+
+  const handleToggleVsPanel = async () => {
+    const next = !showVsPanel;
+    setShowVsPanel(next);
+    if (next && vsOptions.areas.length === 0 && vsOptions.projects.length === 0) {
+      const res = await fetchVsComparisonOptionsAction();
+      if (res.success && res.data) {
+        setVsOptions(res.data);
+      }
+    }
+  };
+
+  const handleBuildVsBrief = async (overrideA?: string, overrideB?: string) => {
+    const sideA = (overrideA ?? vsItemA).trim();
+    const sideB = (overrideB ?? vsItemB).trim();
+    if (!sideA || !sideB) {
+      toast.error(isEn ? "Please enter both A and B to compare" : "กรุณาระบุชื่อทั้งฝั่ง A และฝั่ง B ที่ต้องการเทียบ");
+      return;
+    }
+    setIsBuildingVs(true);
+    try {
+      const res = await buildVsComparisonBriefAction(vsMode, sideA, sideB);
+      if (res.success && res.data) {
+        setKeyword(res.data.keyword);
+        setTargetAudience(res.data.audience);
+        setSearchIntent("Comparison");
+        setLength("Long");
+        setTone("Professional");
+        toast.success(
+          isEn
+            ? `Loaded live DB stats for ${sideA} vs ${sideB}!`
+            : `ดึงสถิติจริงจากฐานข้อมูลสำหรับ "${sideA} vs ${sideB}" พร้อมสร้างบทความ Rank S แล้ว!`,
+        );
+      } else {
+        toast.error(res.message || "Failed to build comparison");
+      }
+    } catch {
+      toast.error(isEn ? "Failed to load comparison stats" : "ไม่สามารถดึงข้อมูลเปรียบเทียบได้");
+    } finally {
+      setIsBuildingVs(false);
+    }
+  };
+
+  const handleAutoMatchVsPair = () => {
+    if (activeVsPairs.length === 0) {
+      toast.info(isEn ? "No active pairs found yet for this mode" : "ยังไม่มีคู่โครงการเพียงพอในระบบ ลองสลับเป็น ทำเล vs ทำเล");
+      return;
+    }
+    const nextPair = activeVsPairs[vsPairCursor % activeVsPairs.length];
+    setVsPairCursor((prev) => prev + 1);
+    setVsItemA(nextPair.a);
+    setVsItemB(nextPair.b);
+    handleBuildVsBrief(nextPair.a, nextPair.b);
+  };
   const [searchIntent, setSearchIntent] = useState<"Informational" | "Comparison" | "LeadGen">("Informational");
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [inventoryIdeas, setInventoryIdeas] = useState<InventoryBlogIdea[]>([]);
@@ -301,9 +388,9 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
   };
 
   const handleSuggestRandom = () => {
-    const others = BLOG_PRESETS.filter((p) => p.id !== activePresetId);
-    const pick = others[Math.floor(Math.random() * others.length)] || BLOG_PRESETS[0];
-    applyPreset(pick);
+    const currentIdx = BLOG_PRESETS.findIndex((p) => p.id === activePresetId);
+    const nextIdx = (currentIdx + 1) % BLOG_PRESETS.length;
+    applyPreset(BLOG_PRESETS[nextIdx] || BLOG_PRESETS[0]);
   };
 
   const handleSuggestFromInventory = async (loadMore: boolean = false) => {
@@ -415,7 +502,7 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
         enrichedAudience,
         tone,
         length,
-        "Realistic", // default image style
+        imageStyle,
         taskId
       );
 
@@ -513,6 +600,19 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
               </button>
               <button
                 type="button"
+                onClick={handleToggleVsPanel}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold transition-all cursor-pointer",
+                  showVsPanel
+                    ? "bg-blue-600 border-blue-600 text-white"
+                    : "bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100",
+                )}
+              >
+                <Scale className="h-3.5 w-3.5" />
+                {isEn ? "A vs B Comparison" : "โหมดเทียบ A vs B (จาก DB จริง)"}
+              </button>
+              <button
+                type="button"
                 onClick={handleSuggestRandom}
                 className="text-xs font-semibold text-slate-500 hover:text-violet-700 hover:underline cursor-pointer"
               >
@@ -520,6 +620,115 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
               </button>
             </div>
           </div>
+
+          {showVsPanel && (
+            <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200/80 space-y-3 animate-in fade-in duration-200">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                  <Scale className="h-4 w-4 text-blue-600" />
+                  {isEn ? "Compare 2 Areas or Projects with Real DB Prices" : "เปรียบเทียบ 2 ทำเล หรือ 2 โครงการ (ดึงราคาและจำนวนยูนิตจริงจาก DB)"}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleAutoMatchVsPair}
+                    disabled={isBuildingVs}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 shadow-2xs transition-colors hover:bg-indigo-50 cursor-pointer disabled:opacity-60"
+                  >
+                    <Shuffle className="h-3.5 w-3.5" />
+                    {isEn ? "Auto-Match Pair" : "สุ่มคู่แมตช์"}
+                  </button>
+                  <div className="inline-flex rounded-lg border border-blue-200 bg-white p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVsMode("area");
+                        setVsPairCursor(0);
+                      }}
+                      className={cn(
+                        "px-2.5 py-1 rounded-md cursor-pointer transition-colors",
+                        vsMode === "area" ? "bg-blue-600 text-white" : "text-slate-600 hover:text-blue-700",
+                      )}
+                    >
+                      {isEn ? "Area vs Area" : "ทำเล vs ทำเล"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVsMode("project");
+                        setVsPairCursor(0);
+                      }}
+                      className={cn(
+                        "px-2.5 py-1 rounded-md cursor-pointer transition-colors",
+                        vsMode === "project" ? "bg-blue-600 text-white" : "text-slate-600 hover:text-blue-700",
+                      )}
+                    >
+                      {isEn ? "Project vs Project" : "โครงการ vs โครงการ"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
+                <Input
+                  list="vs-comparison-options"
+                  value={vsItemA}
+                  onChange={(e) => setVsItemA(e.target.value)}
+                  placeholder={vsMode === "area" ? (isEn ? "Area A (e.g. Rama 9)" : "ทำเล A (เช่น พระราม 9)") : (isEn ? "Project A" : "โครงการ A")}
+                  className="h-9 bg-white text-xs"
+                />
+                <span className="text-center text-xs font-black text-blue-600">VS</span>
+                <Input
+                  list="vs-comparison-options"
+                  value={vsItemB}
+                  onChange={(e) => setVsItemB(e.target.value)}
+                  placeholder={vsMode === "area" ? (isEn ? "Area B (e.g. Thonglor)" : "ทำเล B (เช่น ทองหล่อ)") : (isEn ? "Project B" : "โครงการ B")}
+                  className="h-9 bg-white text-xs"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handleBuildVsBrief()}
+                  disabled={isBuildingVs}
+                  className="h-9 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer gap-1.5"
+                >
+                  {isBuildingVs ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  {isEn ? "Load DB Stats" : "ดึงสถิติจริง"}
+                </Button>
+              </div>
+
+              {/* Clickable Smart Match Suggestions from Real Inventory */}
+              {activeVsPairs.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[11px] font-semibold text-blue-800/80">
+                    {isEn ? "Smart Matches:" : "คู่แนะนำจากพอร์ตจริง:"}
+                  </span>
+                  {activeVsPairs.slice(0, 4).map((pair) => (
+                    <button
+                      key={`${pair.a}-${pair.b}`}
+                      type="button"
+                      disabled={isBuildingVs}
+                      onClick={() => {
+                        setVsItemA(pair.a);
+                        setVsItemB(pair.b);
+                        handleBuildVsBrief(pair.a, pair.b);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-blue-200/80 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-blue-400 hover:bg-blue-600 hover:text-white cursor-pointer"
+                    >
+                      <span>{pair.a}</span>
+                      <span className="text-[10px] font-black text-blue-500">vs</span>
+                      <span>{pair.b}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <datalist id="vs-comparison-options">
+                {(vsMode === "area" ? vsOptions.areas : vsOptions.projects).map((opt) => (
+                  <option key={opt} value={opt} />
+                ))}
+              </datalist>
+            </div>
+          )}
 
           {contentGaps.length > 0 && (
             <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-2.5 animate-in fade-in duration-300">
@@ -748,8 +957,8 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
           </div>
         </div>
 
-        {/* Style & Length Section (2 Columns) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Style, Length & Image Style Section (3 Columns) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {/* Tone of Voice Selection */}
           <div className="space-y-3">
             <Label className="text-slate-900 font-bold text-sm flex items-center gap-2">
@@ -798,17 +1007,50 @@ export function BlogAiGenerator({ onGenerated }: BlogAiGeneratorProps) {
               options={
                 isEn
                   ? [
-                      { label: "Short (~800 words)", value: "Short" },
-                      { label: "Medium (~1,500 words)", value: "Medium" },
-                      { label: "Long / In-depth (2,500+ words)", value: "Long" },
+                      { label: "Short (~1,100 words)", value: "Short" },
+                      { label: "Medium / Rank S (~1,800 words)", value: "Medium" },
+                      { label: "Long / Pillar Guide (2,500+ words)", value: "Long" },
                     ]
                   : [
-                      { label: "Short (สั้นกระชับ ~800 คำ)", value: "Short" },
-                      { label: "Medium (มาตรฐาน ~1,500 คำ)", value: "Medium" },
-                      { label: "Long (เจาะลึกพิเศษ 2,500+ คำ)", value: "Long" },
+                      { label: "Short (กระชับ ~1,100 คำ)", value: "Short" },
+                      { label: "Medium (SEO Rank S ~1,800 คำ)", value: "Medium" },
+                      { label: "Long (Pillar Guide 2,500+ คำ)", value: "Long" },
                     ]
               }
               placeholder={isEn ? "Select article length" : "เลือกความยาว"}
+            />
+          </div>
+
+          {/* Image Style Selection */}
+          <div className="space-y-3">
+            <Label className="text-slate-900 font-bold text-sm flex items-center gap-2">
+              <div className="p-1 bg-sky-100 rounded-md">
+                <ImageIcon className="h-3.5 w-3.5 text-sky-600" />
+              </div>
+              {isEn ? "AI Image Style" : "สไตล์ภาพประกอบ AI"}
+            </Label>
+
+            <ResponsiveSelect
+              value={imageStyle}
+              onValueChange={setImageStyle}
+              options={
+                isEn
+                  ? [
+                      { label: "Thai Documentary (Recommended)", value: "Realistic" },
+                      { label: "Modern Architectural", value: "Architectural Photography" },
+                      { label: "Minimalist Bright Interior", value: "Minimalist Editorial" },
+                      { label: "Luxury Resort Living", value: "Luxury Editorial" },
+                      { label: "No AI Images", value: "" },
+                    ]
+                  : [
+                      { label: "สารคดีไทยสมจริง (แนะนำ)", value: "Realistic" },
+                      { label: "ภาพถ่ายสถาปัตยกรรม", value: "Architectural Photography" },
+                      { label: "มินิมอลสว่างโปร่ง", value: "Minimalist Editorial" },
+                      { label: "ลักชัวรีพรีเมียม", value: "Luxury Editorial" },
+                      { label: "ไม่เจนภาพประกอบ", value: "" },
+                    ]
+              }
+              placeholder={isEn ? "Select image style" : "เลือกสไตล์ภาพ"}
             />
           </div>
         </div>

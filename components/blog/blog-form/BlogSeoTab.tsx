@@ -1,23 +1,27 @@
 "use client";
 
 import React from "react";
-import { UseFormReturn } from "react-hook-form";
+import { UseFormReturn, useFieldArray } from "react-hook-form";
 import { BlogPostInput } from "@/features/blog/types";
 import { FormField, FormItem, FormLabel, FormControl, FormMessage } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { Globe, Search, Sparkles, Languages, BarChart3, TrendingUp, Type } from "lucide-react";
+import { Globe, Search, Sparkles, BarChart3, TrendingUp, HelpCircle, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BlogRelatedSuggestions } from "./BlogRelatedSuggestions";
+import { BlogRankSAuditCard } from "./BlogRankSAuditCard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLanguage } from "@/lib/i18n/language-context";
 
 interface BlogSeoTabProps {
   form: UseFormReturn<BlogPostInput>;
   postId?: string;
+  onTranslateAll?: () => void;
+  isTranslating?: boolean;
 }
 
-export function BlogSeoTab({ form, postId }: BlogSeoTabProps) {
+export function BlogSeoTab({ form, postId, onTranslateAll, isTranslating }: BlogSeoTabProps) {
   const { language } = useLanguage();
   const isEn = language === "en";
 
@@ -28,6 +32,11 @@ export function BlogSeoTab({ form, postId }: BlogSeoTabProps) {
   const watchedExcerptEn = form.watch("excerpt_en");
   const watchedCategory = form.watch("category");
   const watchedTags = form.watch("tags") || "";
+
+  const { fields: faqFields, append: appendFaq, remove: removeFaq } = useFieldArray({
+    control: form.control,
+    name: "faqs",
+  });
 
   return (
     <div className="grid lg:grid-cols-3 gap-6">
@@ -208,6 +217,112 @@ export function BlogSeoTab({ form, postId }: BlogSeoTabProps) {
           </Tabs>
         </div>
 
+        {/* Interactive FAQ Manager (Synced with FAQ Accordion & FAQPage JSON-LD) */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 mb-5">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-sky-100 rounded-lg">
+                <HelpCircle className="h-5 w-5 text-sky-600" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-slate-900">
+                  {isEn ? "FAQ Accordion & Rich Snippets" : "คำถามที่พบบ่อย (FAQ Accordion & SEO)"}
+                </h3>
+                <p className="text-sm text-slate-500">
+                  {isEn
+                    ? "Displayed as interactive FAQ cards at the bottom of the article + Google FAQPage schema"
+                    : "แสดงเป็นการ์ดคำถาม-คำตอบท้ายบทความ และสร้าง FAQPage Schema อัตโนมัติ"}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => appendFaq({ question: "", answer: "" })}
+              className="gap-1.5 rounded-lg border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              {isEn ? "Add FAQ" : "เพิ่มคำถาม"}
+            </Button>
+          </div>
+
+          {faqFields.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center">
+              <p className="text-sm text-slate-500">
+                {isEn
+                  ? "No FAQs yet. Generate with AI or click 'Add FAQ' to boost Google Rich Snippets."
+                  : "ยังไม่มีคำถามพบบ่อย — สามารถให้ AI เจนให้อัตโนมัติ หรือกด 'เพิ่มคำถาม' เพื่อเพิ่มโอกาสติด Google Rich Snippets"}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {faqFields.map((faqField, index) => (
+                <div
+                  key={faqField.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center rounded-md bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-700">
+                      Q{index + 1}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeFaq(index)}
+                      className="h-7 px-2 text-xs text-rose-500 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 mr-1" />
+                      {isEn ? "Remove" : "ลบ"}
+                    </Button>
+                  </div>
+
+                  <FormField
+                    control={form.control}
+                    name={`faqs.${index}.question`}
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-xs font-semibold text-slate-700">
+                          {isEn ? "Question" : "คำถาม"}
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder={isEn ? "e.g., How far is the condo from BTS?" : "เช่น คอนโดห่างจาก BTS กี่เมตร?"}
+                            className="bg-white border-slate-200 text-sm"
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name={`faqs.${index}.answer`}
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-xs font-semibold text-slate-700">
+                          {isEn ? "Answer" : "คำตอบ"}
+                        </FormLabel>
+                        <FormControl>
+                          <Textarea
+                            placeholder={isEn ? "Write a concise, helpful answer..." : "เขียนคำตอบที่กระชับและชัดเจน..."}
+                            className="bg-white border-slate-200 text-sm min-h-[76px] resize-y"
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Structured Data */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
@@ -245,6 +360,13 @@ export function BlogSeoTab({ form, postId }: BlogSeoTabProps) {
       </div>
 
       <div className="space-y-6">
+        {/* Live SEO Rank S Audit + 1-Click Auto-Fix + 4-Lang Translate + Schedule */}
+        <BlogRankSAuditCard
+          form={form}
+          onTranslateAll={onTranslateAll}
+          isTranslating={isTranslating}
+        />
+
         {/* Analytics Insights */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
           <div className="flex items-center gap-3 pb-4 border-b border-slate-100 mb-6">

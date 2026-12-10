@@ -1,9 +1,12 @@
 import Link from "next/link";
 import Image from "next/image";
-import { BookOpen } from "lucide-react";
+import { ArrowRight, BookOpen, Clock, Sparkles } from "lucide-react";
 import { getLocalizedField, getLangPrefix } from "@/lib/i18n";
-// Removed date-fns imports for bundle optimization. Using native Intl API.
 import type { BlogPost } from "@/lib/services/blog";
+import {
+  estimateReadingTimeMinutes,
+  getBlogUiCopy,
+} from "@/lib/utils/blog-editorial";
 
 interface BlogFeaturedPostProps {
   post: BlogPost;
@@ -13,12 +16,12 @@ interface BlogFeaturedPostProps {
 
 const getCategoryKey = (category: string) => {
   const map: Record<string, string> = {
-    "ทั่วไป": "General",
-    "การลงทุน": "Investment",
-    "ไลฟ์สไตล์": "Lifestyle",
-    "แนวโน้มตลาด": "Market Trends",
-    "เคล็ดลับและเทคนิค": "Tips & Tricks",
-    "เคล็ดลับและสาระน่ารู้": "Tips & Tricks",
+    ทั่วไป: "General",
+    การลงทุน: "Investment",
+    ไลฟ์สไตล์: "Lifestyle",
+    แนวโน้มตลาด: "Market Trends",
+    เคล็ดลับและเทคนิค: "Tips & Tricks",
+    เคล็ดลับและสาระน่ารู้: "Tips & Tricks",
   };
   return map[category] || category;
 };
@@ -28,18 +31,23 @@ export function BlogFeaturedPost({ post, language, t }: BlogFeaturedPostProps) {
 
   const title = getLocalizedField<string>(post, "title", language);
   const excerpt = getLocalizedField<string>(post, "excerpt", language);
+  const content =
+    getLocalizedField<string>(post, "content", language) || post.content || "";
+  const readingMinutes = estimateReadingTimeMinutes(content || excerpt || title);
+  const copy = getBlogUiCopy(language);
   const langPrefix = getLangPrefix(language);
 
   return (
-    <div className="mb-12">
-      <div className="flex items-center gap-2 mb-4">
-        <div className="h-6 w-1 bg-linear-to-b from-blue-600 to-purple-600 rounded-full"></div>
+    <div className="mb-10">
+      <div className="mb-4 flex items-center gap-2.5">
+        <div className="h-6 w-1 rounded-full bg-gradient-to-b from-blue-600 to-sky-500" />
         <h2 className="text-xl font-bold text-slate-900">
           {t("blog.featured_title")}
         </h2>
       </div>
+
       <div
-        className="grid lg:grid-cols-2 gap-0 bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200 group cursor-pointer hover:shadow-3xl transition-all duration-500"
+        className="group grid overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-[0_12px_36px_-22px_rgba(15,23,42,0.22)] transition-all duration-300 hover:border-blue-200 hover:shadow-[0_20px_44px_-24px_rgba(37,99,235,0.3)] lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]"
         itemScope
         itemType="https://schema.org/BlogPosting"
       >
@@ -47,10 +55,11 @@ export function BlogFeaturedPost({ post, language, t }: BlogFeaturedPostProps) {
         <meta itemProp="datePublished" content={post.published_at || ""} />
         {excerpt && <meta itemProp="description" content={excerpt} />}
 
+        {/* Image */}
         <Link
           prefetch={false}
           href={`${langPrefix}/blog/${post.slug}`}
-          className="relative h-[280px] lg:h-full overflow-hidden block"
+          className="relative block aspect-[16/10] overflow-hidden bg-slate-100 lg:aspect-auto lg:min-h-[340px]"
           itemProp="url"
         >
           {post.cover_image ? (
@@ -64,86 +73,113 @@ export function BlogFeaturedPost({ post, language, t }: BlogFeaturedPostProps) {
               sizes="(max-width: 1024px) 100vw, 50vw"
             />
           ) : (
-            <div className="w-full h-full bg-linear-to-br from-slate-100 to-slate-200 flex items-center justify-center text-slate-400">
-              <BookOpen className="w-16 h-16 opacity-20" />
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-slate-400">
+              <BookOpen className="h-16 w-16 opacity-20" />
             </div>
           )}
-          <div className="absolute top-4 left-4 bg-linear-to-r from-blue-600 to-purple-600 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg">
+          <div className="absolute top-4 left-4 inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white shadow-md">
+            <Sparkles className="h-3 w-3" />
             {t("blog.featured_label")}
           </div>
-          {/* Gradient overlay */}
-          <div className="absolute inset-0 bg-linear-to-t from-blue-900/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-900/25 to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
         </Link>
-        <div className="p-8 lg:p-10 flex flex-col justify-center">
-          <div className="flex items-center gap-3 mb-4">
+
+        {/* Content */}
+        <div className="flex flex-col justify-center p-6 sm:p-8 lg:p-10">
+          <div className="mb-3 flex flex-wrap items-center gap-2.5">
             {post.category && (
-              <span className="text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded-full uppercase tracking-wide border border-blue-100">
+              <span className="rounded-full border border-blue-200/80 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
                 {t(`blog.categories.${getCategoryKey(post.category)}`) !==
                 `blog.categories.${getCategoryKey(post.category)}`
                   ? t(`blog.categories.${getCategoryKey(post.category)}`)
                   : post.category}
               </span>
             )}
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+              <Clock className="h-3.5 w-3.5 text-slate-400" />
+              {copy.readingTime(readingMinutes)}
+            </span>
           </div>
-          <Link prefetch={false} href={`${langPrefix}/blog/${post.slug}`} className="block">
+
+          <Link
+            prefetch={false}
+            href={`${langPrefix}/blog/${post.slug}`}
+            className="block"
+          >
             <h3
-              className="text-xl lg:text-2xl font-bold text-slate-900 mb-3 group-hover:text-transparent group-hover:bg-clip-text group-hover:bg-linear-to-r group-hover:from-blue-700 group-hover:to-purple-700 transition-all leading-tight"
+              className="mb-3 text-xl leading-[1.35] font-bold text-slate-900 transition-colors group-hover:text-blue-600 lg:text-2xl"
               itemProp="name"
             >
               {title}
             </h3>
           </Link>
+
           <p
-            className="text-slate-600 mb-5 line-clamp-3 leading-relaxed"
+            className="mb-6 line-clamp-3 text-sm leading-[1.8] text-slate-600 sm:text-[15px]"
             itemProp="description"
           >
             {excerpt}
           </p>
 
-          <div
-            className="flex items-center gap-3 mt-auto pt-5 border-t border-slate-100"
-            itemProp="author"
-            itemScope
-            itemType="https://schema.org/Person"
-          >
-            {post.profiles && (
-              <>
-                <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden relative">
-                  {post.profiles.avatar_url && (
-                    <Image
-                      src={post.profiles.avatar_url}
-                      fill
-                      className="object-cover"
-                      alt={post.profiles.full_name || "Author avatar"}
-                      sizes="40px"
-                    />
-                  )}
-                </div>
-                <div>
-                  <p
-                    className="text-sm font-bold text-slate-900"
-                    itemProp="name"
-                  >
-                    {post.profiles.full_name || "Admin"}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    <time
-                      itemProp="datePublished"
-                      dateTime={post.published_at || ""}
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-5">
+            <div
+              className="flex items-center gap-3"
+              itemProp="author"
+              itemScope
+              itemType="https://schema.org/Person"
+            >
+              {post.profiles && (
+                <>
+                  <div className="relative h-9 w-9 overflow-hidden rounded-full border border-slate-200 bg-slate-100">
+                    {post.profiles.avatar_url && (
+                      <Image
+                        src={post.profiles.avatar_url}
+                        fill
+                        className="object-cover"
+                        alt={post.profiles.full_name || "Author avatar"}
+                        sizes="36px"
+                      />
+                    )}
+                  </div>
+                  <div>
+                    <p
+                      className="text-sm font-semibold text-slate-900"
+                      itemProp="name"
                     >
-                      {post.published_at
-                        ? new Intl.DateTimeFormat(
-                            language === "th" ? "th-TH" : 
-                            language === "cn" ? "zh-CN" : 
-                            language === "ru" ? "ru-RU" : "en-US",
-                            { dateStyle: "long" }
-                          ).format(new Date(post.published_at))
-                        : ""}
-                    </time>
-                  </p>
-                </div>
-              </>
-            )}
+                      {post.profiles.full_name || "Admin"}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      <time
+                        itemProp="datePublished"
+                        dateTime={post.published_at || ""}
+                      >
+                        {post.published_at
+                          ? new Intl.DateTimeFormat(
+                              language === "th"
+                                ? "th-TH"
+                                : language === "cn"
+                                ? "zh-CN"
+                                : language === "ru"
+                                ? "ru-RU"
+                                : "en-US",
+                              { dateStyle: "medium" },
+                            ).format(new Date(post.published_at))
+                          : ""}
+                      </time>
+                    </p>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <Link
+              prefetch={false}
+              href={`${langPrefix}/blog/${post.slug}`}
+              className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-4 py-2 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-600 hover:text-white"
+            >
+              {t("blog.read_more")}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
         </div>
       </div>

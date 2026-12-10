@@ -108,6 +108,7 @@ async function mapCmsRowsToBlogPosts(
       structured_data: metaObj.structured_data
         ? rewriteStructuredDataUrls(metaObj.structured_data)
         : null,
+      faqs: Array.isArray(metaObj.faqs) ? metaObj.faqs : [],
       reading_time: metaObj.reading_time || null,
       profiles: row.author_id ? profilesMap[row.author_id] || null : null,
     } as BlogPost;
@@ -134,6 +135,7 @@ export async function getBlogPosts(
         )
         .eq("content_type", "BLOG")
         .eq("status", "PUBLISHED")
+        .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`)
         .order("published_at", { ascending: false })
         .range(offset, offset + limit - 1);
 

@@ -111,7 +111,7 @@ export const onBlogGenerateRequested = inngest.createFunction(
             aiResult.cover_image_prompt ||
             aiResult.title_en ||
             `Modern luxury Bangkok real estate architecture related to ${keyword}`;
-          const imagePrompt = await sanitizeVisualImagePrompt(coverBasePrompt, imageStyle);
+          const imagePrompt = await sanitizeVisualImagePrompt(coverBasePrompt, imageStyle, keyword);
           return await generateAndUploadAiImage(imagePrompt);
         });
       }
@@ -141,13 +141,13 @@ export const onBlogGenerateRequested = inngest.createFunction(
           }
         }
 
-        // Limit the number of inline placeholders to generate (e.g., max 5)
-        const limitedPlaceholders = placeholders.slice(0, 5);
+        // Limit the number of inline placeholders to generate (max 2 to keep image cost ~4 THB/post)
+        const limitedPlaceholders = placeholders.slice(0, 2);
 
         for (let i = 0; i < limitedPlaceholders.length; i++) {
           const item = limitedPlaceholders[i];
           const imgUrl = await step.run(`generate-inline-image-${i}`, async () => {
-            const detailedPrompt = await sanitizeVisualImagePrompt(item.prompt, imageStyle);
+            const detailedPrompt = await sanitizeVisualImagePrompt(item.prompt, imageStyle, keyword);
             return await generateAndUploadAiImage(detailedPrompt);
           });
           placeholderUrls[item.prompt.toLowerCase()] = imgUrl;
@@ -187,10 +187,10 @@ export const onBlogGenerateRequested = inngest.createFunction(
             for (const m of matches) {
               const imageUrl = placeholderUrls[m.prompt.toLowerCase()];
               if (imageUrl) {
-                const imgHtml = `<div class="my-8 flex flex-col items-center gap-2">
-  <img src="${imageUrl}" alt="${m.prompt}" class="w-full max-w-3xl h-auto rounded-2xl shadow-lg border border-slate-100 object-cover" />
-  <span class="text-xs text-slate-500 italic font-medium">${m.prompt}</span>
-</div>`;
+                const safeAlt = m.prompt.replace(/"/g, "&quot;");
+                const imgHtml = `<figure class="my-6 overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 shadow-xs">
+  <img src="${imageUrl}" alt="${safeAlt}" loading="lazy" decoding="async" class="w-full aspect-[16/10] object-cover" />
+</figure>`;
                 updated = updated.replace(m.raw, imgHtml);
               } else {
                 updated = updated.replace(m.raw, "");
@@ -240,6 +240,7 @@ export const onBlogGenerateRequested = inngest.createFunction(
             excerpt_ru: enrichedResult.excerpt_ru || null,
             category: enrichedResult.category,
             tags: tagsArray,
+            faqs: (enrichedResult as any).faqs || [],
             structured_data: enrichedResult.structured_data,
             requires_ai_review: true,
             seo_feedback: enrichedResult.seo_feedback || null,
@@ -271,7 +272,7 @@ export const onBlogGenerateRequested = inngest.createFunction(
           status: "SUCCESS",
           message: "สร้างบทความเสร็จสมบูรณ์",
           result_link: `/protected/blogs/${dbResult.slug}`,
-          result: dbResult.enrichedResult // 👈 บันทึกผลลัพธ์ดิบไว้เพื่อให้ UI ดึงไปใช้
+          result: { ...dbResult.enrichedResult, id: dbResult.id, slug: dbResult.slug } // 👈 แนบ id ของ draft เพื่อให้ BlogForm อัปเดตแทนการสร้างซ้ำ
         });
       });
 
