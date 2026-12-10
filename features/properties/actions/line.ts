@@ -86,9 +86,32 @@ export async function postPropertyToLineAction(
       ? await renderPropertySocialTemplate(customMessage, p, lang, targetListingType)
       : contentData.content;
 
-    // 3. สร้าง Flex Message
+    // 3. สร้าง Flex Message (แนบชื่อโครงการ EN/TH จากตาราง projects เพื่อแสดง EN เด่น + TH รอง)
+    let projectNames: {
+      project_name?: string | null;
+      project_name_en?: string | null;
+      project_name_cn?: string | null;
+      project_name_ru?: string | null;
+    } = {};
+    if ((property as any).project_id) {
+      const { data: proj } = await supabase
+        .from("projects")
+        .select("name")
+        .eq("id", (property as any).project_id)
+        .maybeSingle();
+      const nameObj = (proj?.name as Record<string, string> | null) || null;
+      if (nameObj) {
+        projectNames = {
+          project_name: nameObj.th || null,
+          project_name_en: nameObj.en || null,
+          project_name_cn: nameObj.cn || null,
+          project_name_ru: nameObj.ru || null,
+        };
+      }
+    }
+
     const flexMessage = buildSocialPostFlex(
-      property as any, // buildSocialPostFlex still takes any in some places, but we cast here to be explicit
+      { ...(property as any), ...projectNames },
       images,
       finalContent,
       lang as BotLang

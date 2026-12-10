@@ -14,7 +14,7 @@ import {
   Key,
   Repeat,
   Home,
-  Map,
+  Map as MapIcon,
   Briefcase,
   Store,
   CheckCircle2,
@@ -29,7 +29,13 @@ import {
   ShoppingBag,
   Flame,
   Building,
-  ChevronDown
+  ChevronDown,
+  Check,
+  CalendarClock,
+  LayoutGrid,
+  Compass,
+  Clock,
+  BedDouble,
 } from "lucide-react";
 import { searchPropertiesAction } from "@/features/leads/actions";
 import { sendPropertyCardAction } from "../actions";
@@ -37,6 +43,9 @@ import { toast } from "sonner";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { cn } from "@/lib/utils";
 import { StationSearchSelect } from "@/components/public/search/StationSearchSelect";
+import { PriceRangeSelect } from "@/components/public/search/PriceRangeSelect";
+import { AreaSizeSelect } from "@/components/public/search/AreaSizeSelect";
+import { MagicAiSearch } from "@/components/public/search/MagicAiSearch";
 import { getLocaleValue } from "@/lib/utils/locale-utils";
 import { translateLocation } from "@/lib/utils/provinces";
 import { m, AnimatePresence } from "framer-motion";
@@ -198,12 +207,18 @@ export function PropertyShareDialog({
   const [listingType, setListingType] = useState<string>("ALL");
   const [sort, setSort] = useState<string>("NEWEST");
   
-  const [priceRange, setPriceRange] = useState<string>("ALL");
-  const [sizeRange, setSizeRange] = useState<string>("ALL");
+  const [minPrice, setMinPrice] = useState<string>("");
+  const [maxPrice, setMaxPrice] = useState<string>("");
+  const [minSize, setMinSize] = useState<string>("");
+  const [maxSize, setMaxSize] = useState<string>("");
   const [bedrooms, setBedrooms] = useState<string>("ALL");
+  const [bathrooms, setBathrooms] = useState<string>("ALL");
+  const [unitLayout, setUnitLayout] = useState<string>("ALL");
+  const [leaseTerm, setLeaseTerm] = useState<string>("ALL");
+  const [ageDays, setAgeDays] = useState<string>("ALL");
   const [transitStation, setTransitStation] = useState<string>("ALL");
 
-  // Feature Toggles
+  // Feature Toggles (All 10 Public Quick Icons)
   const [nearTrain, setNearTrain] = useState(false);
   const [petFriendly, setPetFriendly] = useState(false);
   const [fullyFurnished, setFullyFurnished] = useState(false);
@@ -211,58 +226,91 @@ export function PropertyShareDialog({
   const [isInvestment, setIsInvestment] = useState(false);
   const [isHotDeal, setIsHotDeal] = useState(false);
   const [allowAirbnb, setAllowAirbnb] = useState(false);
+  const [isCbd, setIsCbd] = useState(false);
+  const [isNew, setIsNew] = useState(false);
+  const [allowShortTerm, setAllowShortTerm] = useState(false);
 
   const [properties, setProperties] = useState<any[]>([]);
+  const [totalMatches, setTotalMatches] = useState<number>(0);
   const [counts, setCounts] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [sendingId, setSendingId] = useState<string | null>(null);
-  const [successProperty, setSuccessProperty] = useState<any | null>(null);
+  const [isBatchSending, setIsBatchSending] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ sent: number; total: number } | null>(null);
+  const [selectedMap, setSelectedMap] = useState<Map<string, any>>(new Map());
+  const [successSummary, setSuccessSummary] = useState<{ count: number; items: any[] } | null>(null);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
 
-  const fetchProperties = async () => {
+  const selectedProperties = Array.from(selectedMap.values());
+
+  const toggleSelectProperty = (property: any) => {
+    setSelectedMap((prev) => {
+      const next = new Map(prev);
+      if (next.has(property.id)) {
+        next.delete(property.id);
+      } else {
+        next.set(property.id, property);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    const allVisibleSelected =
+      properties.length > 0 && properties.every((p) => selectedMap.has(p.id));
+    setSelectedMap((prev) => {
+      const next = new Map(prev);
+      if (allVisibleSelected) {
+        properties.forEach((p) => next.delete(p.id));
+      } else {
+        properties.forEach((p) => next.set(p.id, p));
+      }
+      return next;
+    });
+  };
+
+  const fetchProperties = async (overrideQuery?: string) => {
     setLoading(true);
     try {
-      // Parse price range
-      let minPrice: number | undefined = undefined;
-      let maxPrice: number | undefined = undefined;
-      if (priceRange !== "ALL") {
-        const [min, max] = priceRange.split("-").map(Number);
-        if (!isNaN(min) && min > 0) minPrice = min;
-        if (!isNaN(max) && max > 0) maxPrice = max;
-      }
-
-      // Parse size range
-      let minSize: number | undefined = undefined;
-      let maxSize: number | undefined = undefined;
-      if (sizeRange !== "ALL") {
-        const [min, max] = sizeRange.split("-").map(Number);
-        if (!isNaN(min) && min > 0) minSize = min;
-        if (!isNaN(max) && max > 0) maxSize = max;
-      }
+      const activeQuery = overrideQuery !== undefined ? overrideQuery : query;
+      const parsedMinPrice = minPrice ? Number(minPrice) : undefined;
+      const parsedMaxPrice = maxPrice ? Number(maxPrice) : undefined;
+      const parsedMinSize = minSize ? Number(minSize) : undefined;
+      const parsedMaxSize = maxSize ? Number(maxSize) : undefined;
 
       const res = await searchPropertiesAction({
-        q: query.trim() || undefined,
+        q: activeQuery.trim() || undefined,
         listing_type: listingType !== "ALL" ? listingType : undefined,
         property_type: propertyType !== "ALL" ? propertyType : undefined,
         province: province !== "ALL" ? province : undefined,
         bedrooms: bedrooms !== "ALL" ? bedrooms : undefined,
-        min_price: minPrice,
-        max_price: maxPrice,
-        min_size: minSize,
-        max_size: maxSize,
+        bathrooms: bathrooms !== "ALL" ? bathrooms : undefined,
+        unit_layout: unitLayout !== "ALL" ? unitLayout : undefined,
+        lease_term: leaseTerm !== "ALL" ? leaseTerm : undefined,
+        age_days: ageDays !== "ALL" ? ageDays : undefined,
+        min_price: parsedMinPrice && Number.isFinite(parsedMinPrice) && parsedMinPrice > 0 ? parsedMinPrice : undefined,
+        max_price: parsedMaxPrice && Number.isFinite(parsedMaxPrice) && parsedMaxPrice > 0 ? parsedMaxPrice : undefined,
+        min_size: parsedMinSize && Number.isFinite(parsedMinSize) && parsedMinSize > 0 ? parsedMinSize : undefined,
+        max_size: parsedMaxSize && Number.isFinite(parsedMaxSize) && parsedMaxSize > 0 ? parsedMaxSize : undefined,
         transit_station: transitStation !== "ALL" ? transitStation : undefined,
         near_train: nearTrain || undefined,
         pet_friendly: petFriendly || undefined,
         fully_furnished: fullyFurnished || undefined,
         is_foreigner: isForeigner || undefined,
+        is_investment: isInvestment || undefined,
         is_hot_deal: isHotDeal || undefined,
         allow_airbnb: allowAirbnb || undefined,
+        is_cbd: isCbd || undefined,
+        is_new: isNew || undefined,
+        allow_short_term: allowShortTerm || undefined,
         sort: sort,
+        pageSize: 24,
         status: ["ACTIVE"],
       });
 
       if (res.success && res.data) {
         setProperties(res.data.properties || []);
+        setTotalMatches(res.data.total ?? (res.data.properties?.length || 0));
         if (res.data.counts) {
           setCounts(res.data.counts);
         }
@@ -277,6 +325,9 @@ export function PropertyShareDialog({
   useEffect(() => {
     if (isOpen) {
       setSelectedLang(isEn ? "en" : "th");
+    } else {
+      setSelectedMap(new Map());
+      setBatchProgress(null);
     }
   }, [isOpen, isEn]);
 
@@ -291,9 +342,15 @@ export function PropertyShareDialog({
     propertyType, 
     listingType, 
     sort, 
-    priceRange, 
-    sizeRange, 
-    bedrooms, 
+    minPrice,
+    maxPrice,
+    minSize,
+    maxSize,
+    bedrooms,
+    bathrooms,
+    unitLayout,
+    leaseTerm,
+    ageDays,
     transitStation,
     nearTrain,
     petFriendly,
@@ -301,7 +358,10 @@ export function PropertyShareDialog({
     isForeigner,
     isInvestment,
     isHotDeal,
-    allowAirbnb
+    allowAirbnb,
+    isCbd,
+    isNew,
+    allowShortTerm,
   ]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -309,65 +369,73 @@ export function PropertyShareDialog({
     fetchProperties();
   };
 
+  const buildCardPayload = (property: any) => ({
+    id: property.id,
+    code: property.id.slice(0, 8).toUpperCase(),
+    title: property.title,
+    title_en: property.title_en,
+    title_cn: property.title_cn,
+    title_ru: property.title_ru,
+    project_name: property.project_name,
+    project_name_en: property.project_name_en,
+    project_name_cn: property.project_name_cn,
+    project_name_ru: property.project_name_ru,
+    listing_type: property.listing_type,
+    property_type: property.property_type,
+    price: property.price,
+    rental_price: property.rental_price,
+    bedrooms: property.bedrooms,
+    bathrooms: property.bathrooms,
+    size_sqm: property.size_sqm,
+    land_size_sqwah: property.land_size_sqwah,
+    popular_area: property.popular_area,
+    popular_area_en: property.popular_area_en,
+    district: property.district,
+    district_en: property.district_en,
+    province: property.province,
+    province_en: property.province_en,
+    images: property.images || (property.cover_image_url ? [property.cover_image_url] : []),
+    imageUrl: property.cover_image_url,
+    publicUrl: `/properties/${property.id}`,
+  });
+
+  const celebrateSuccess = (items: any[]) => {
+    setSuccessSummary({ count: items.length, items });
+    setShowSuccessModal(true);
+    try {
+      confetti({
+        particleCount: items.length > 1 ? 75 : 50,
+        spread: 65,
+        origin: { y: 0.6 },
+        colors: ["#3b82f6", "#10b981", "#8b5cf6", "#f59e0b"],
+      });
+    } catch {
+      // ignore if canvas not supported
+    }
+    onSuccess?.();
+    setTimeout(() => {
+      setShowSuccessModal(false);
+      setSuccessSummary(null);
+      setSelectedMap(new Map());
+      onClose();
+    }, 1400);
+  };
+
   const handleShare = async (property: any) => {
     setSendingId(property.id);
     try {
       const res = await sendPropertyCardAction(
         leadId,
-        {
-          id: property.id,
-          code: property.id.slice(0, 8).toUpperCase(),
-          title: property.title,
-          title_en: property.title_en,
-          title_cn: property.title_cn,
-          title_ru: property.title_ru,
-          project_name: property.project_name,
-          project_name_en: property.project_name_en,
-          project_name_cn: property.project_name_cn,
-          project_name_ru: property.project_name_ru,
-          listing_type: property.listing_type,
-          property_type: property.property_type,
-          price: property.price,
-          rental_price: property.rental_price,
-          bedrooms: property.bedrooms,
-          bathrooms: property.bathrooms,
-          size_sqm: property.size_sqm,
-          land_size_sqwah: property.land_size_sqwah,
-          popular_area: property.popular_area,
-          popular_area_en: property.popular_area_en,
-          district: property.district,
-          district_en: property.district_en,
-          province: property.province,
-          province_en: property.province_en,
-          images: property.images || (property.cover_image_url ? [property.cover_image_url] : []),
-          imageUrl: property.cover_image_url,
-          publicUrl: `/properties/${property.id}`,
-        },
+        buildCardPayload(property),
         selectedLang,
       );
       if (res.success) {
-        setSuccessProperty(property);
-        setShowSuccessModal(true);
-
-        try {
-          confetti({
-            particleCount: 50,
-            spread: 60,
-            origin: { y: 0.6 },
-            colors: ["#3b82f6", "#10b981", "#8b5cf6", "#f59e0b"],
-          });
-        } catch {
-          // ignore if canvas not supported
-        }
-
-        toast.success(isEn ? "Flex Message shared to chat successfully! ✨" : "แชร์ Flex Message เข้าแชทเรียบร้อยแล้ว! ✨");
-        onSuccess?.();
-
-        setTimeout(() => {
-          setShowSuccessModal(false);
-          setSuccessProperty(null);
-          onClose();
-        }, 1400);
+        toast.success(
+          isEn
+            ? "Flex Message shared to chat successfully! ✨"
+            : "แชร์ Flex Message เข้าแชทเรียบร้อยแล้ว! ✨",
+        );
+        celebrateSuccess([property]);
       } else {
         throw new Error(res.error);
       }
@@ -378,15 +446,74 @@ export function PropertyShareDialog({
     }
   };
 
+  const handleBatchShare = async () => {
+    if (selectedProperties.length === 0 || isBatchSending) return;
+    setIsBatchSending(true);
+    setBatchProgress({ sent: 0, total: selectedProperties.length });
+
+    const succeeded: any[] = [];
+    const failedNames: string[] = [];
+
+    try {
+      for (let i = 0; i < selectedProperties.length; i++) {
+        const prop = selectedProperties[i];
+        setSendingId(prop.id);
+        setBatchProgress({ sent: i + 1, total: selectedProperties.length });
+        try {
+          const res = await sendPropertyCardAction(
+            leadId,
+            buildCardPayload(prop),
+            selectedLang,
+          );
+          if (res.success) {
+            succeeded.push(prop);
+          } else {
+            failedNames.push(prop.project_name || prop.title || prop.id.slice(0, 8));
+          }
+        } catch {
+          failedNames.push(prop.project_name || prop.title || prop.id.slice(0, 8));
+        }
+      }
+
+      if (succeeded.length > 0) {
+        toast.success(
+          isEn
+            ? `Sent ${succeeded.length}/${selectedProperties.length} Flex cards to chat! ✨`
+            : `ส่งการ์ด Flex สำเร็จ ${succeeded.length}/${selectedProperties.length} รายการเข้าแชทแล้ว! ✨`,
+        );
+        if (failedNames.length > 0) {
+          toast.error(
+            isEn
+              ? `Failed to send ${failedNames.length} item(s)`
+              : `ส่งไม่สำเร็จ ${failedNames.length} รายการ`,
+          );
+        }
+        celebrateSuccess(succeeded);
+      } else {
+        toast.error(isEn ? "Failed to send selected properties" : "ไม่สามารถส่งการ์ดทรัพย์ที่เลือกได้");
+      }
+    } finally {
+      setSendingId(null);
+      setIsBatchSending(false);
+      setBatchProgress(null);
+    }
+  };
+
   const clearAllFilters = () => {
     setQuery("");
     setProvince("ALL");
     setPropertyType("ALL");
     setListingType("ALL");
     setSort("NEWEST");
-    setPriceRange("ALL");
-    setSizeRange("ALL");
+    setMinPrice("");
+    setMaxPrice("");
+    setMinSize("");
+    setMaxSize("");
     setBedrooms("ALL");
+    setBathrooms("ALL");
+    setUnitLayout("ALL");
+    setLeaseTerm("ALL");
+    setAgeDays("ALL");
     setTransitStation("ALL");
     setNearTrain(false);
     setPetFriendly(false);
@@ -395,6 +522,9 @@ export function PropertyShareDialog({
     setIsInvestment(false);
     setIsHotDeal(false);
     setAllowAirbnb(false);
+    setIsCbd(false);
+    setIsNew(false);
+    setAllowShortTerm(false);
   };
 
   const hasActiveFilters = 
@@ -402,9 +532,15 @@ export function PropertyShareDialog({
     province !== "ALL" || 
     propertyType !== "ALL" || 
     listingType !== "ALL" || 
-    priceRange !== "ALL" || 
-    sizeRange !== "ALL" || 
+    Boolean(minPrice) ||
+    Boolean(maxPrice) ||
+    Boolean(minSize) ||
+    Boolean(maxSize) ||
     bedrooms !== "ALL" || 
+    bathrooms !== "ALL" ||
+    unitLayout !== "ALL" ||
+    leaseTerm !== "ALL" ||
+    ageDays !== "ALL" ||
     transitStation !== "ALL" ||
     nearTrain ||
     petFriendly ||
@@ -412,7 +548,10 @@ export function PropertyShareDialog({
     isForeigner ||
     isInvestment ||
     isHotDeal ||
-    allowAirbnb;
+    allowAirbnb ||
+    isCbd ||
+    isNew ||
+    allowShortTerm;
 
   // Counts helpers
   const saleCount = counts?.listing_type?.SALE || 0;
@@ -502,7 +641,7 @@ export function PropertyShareDialog({
           </div>
         </div>
       }
-      className="max-w-6xl"
+      className="max-w-6xl xl:max-w-[92vw] 2xl:max-w-[1440px]"
     >
       <div className="p-4 space-y-4 relative min-h-[300px]">
         {/* Animated Success Modal Overlay */}
@@ -550,43 +689,54 @@ export function PropertyShareDialog({
                     transition={{ delay: 0.2 }}
                     className="text-xs text-slate-500 mt-1"
                   >
-                    {isEn
-                      ? "The property card was shared to the chat successfully."
-                      : "ส่งการ์ดข้อมูลทรัพย์สินเข้าห้องแชทเรียบร้อยแล้ว"}
+                    {successSummary && successSummary.count > 1
+                      ? (isEn
+                          ? `Sent ${successSummary.count} property cards to the chat successfully.`
+                          : `ส่งการ์ดข้อมูลทรัพย์สินทั้งหมด ${successSummary.count} รายการเข้าห้องแชทเรียบร้อยแล้ว`)
+                      : (isEn
+                          ? "The property card was shared to the chat successfully."
+                          : "ส่งการ์ดข้อมูลทรัพย์สินเข้าห้องแชทเรียบร้อยแล้ว")}
                   </m.p>
                 </div>
 
-                {successProperty && (
+                {successSummary && successSummary.items.length > 0 && (
                   <m.div
                     initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ delay: 0.25 }}
-                    className="w-full mt-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-center gap-3 text-left"
+                    className="w-full mt-2 space-y-1.5 max-h-36 overflow-y-auto"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-slate-200 overflow-hidden shrink-0">
-                      {successProperty.cover_image_url || successProperty.images?.[0] ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={successProperty.cover_image_url || successProperty.images?.[0]}
-                          alt="Cover"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <Building2 className="w-5 h-5 text-slate-400 m-auto mt-2.5" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-slate-800 truncate">
-                        {successProperty.project_name || successProperty.title}
-                      </p>
-                      <p className="text-[10px] text-emerald-600 font-extrabold">
-                        {successProperty.rental_price
-                          ? `฿${Number(successProperty.rental_price).toLocaleString()} /mo`
-                          : successProperty.price
-                            ? `฿${Number(successProperty.price).toLocaleString()}`
-                            : "-"}
-                      </p>
-                    </div>
+                    {successSummary.items.slice(0, 4).map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-2 rounded-2xl bg-slate-50 border border-slate-100 flex items-center gap-3 text-left"
+                      >
+                        <div className="w-9 h-9 rounded-xl bg-slate-200 overflow-hidden shrink-0">
+                          {item.cover_image_url || item.images?.[0] ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={item.cover_image_url || item.images?.[0]}
+                              alt="Cover"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Building2 className="w-4 h-4 text-slate-400 m-auto mt-2.5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-800 truncate">
+                            {item.project_name_en || item.project_name || item.title}
+                          </p>
+                          <p className="text-[10px] text-emerald-600 font-extrabold">
+                            {item.rental_price
+                              ? `฿${Number(item.rental_price).toLocaleString()} /mo`
+                              : item.price
+                                ? `฿${Number(item.price).toLocaleString()}`
+                                : "-"}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
                   </m.div>
                 )}
               </m.div>
@@ -594,37 +744,21 @@ export function PropertyShareDialog({
           )}
         </AnimatePresence>
         {/* =========================================================================
-            PROFESSIONAL DUAL-ROW FILTER BAR WITH REAL-TIME COUNTS
+            PUBLIC-GRADE 2-ROW FILTER BAR (EXACT PUBLIC LAYOUT + LIVE COUNTS)
            ========================================================================= */}
-        <div className="p-3.5 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
-          {/* ROW 1: Search Input (Spacious Flex-1), Province, Property Type, Sort */}
-          <div className="flex flex-wrap items-center gap-2.5 relative z-30">
-            {/* Search Input */}
-            <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-[280px]">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={isEn ? "Search location, project name, e.g. Sukhumvit..." : "ค้นหาทำเล, โครงการ, เช่น สุขุมวิท..."}
-                className="pl-9.5 pr-22 h-10 rounded-xl bg-slate-50 border-slate-200 text-xs focus:bg-white transition-colors w-full"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  className="absolute right-18 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <Button
-                type="submit"
-                size="sm"
-                className="absolute right-1 top-1/2 -translate-y-1/2 h-8 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
-              >
-                {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : (isEn ? "Search" : "ค้นหา")}
-              </Button>
-            </form>
+        <div className="p-3 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-2.5">
+          {/* ROW 1: Search Input + Province + Property Type + Deal Type Switcher + Freshness/Age + Sort */}
+          <div className="flex flex-wrap items-center gap-2 relative z-30">
+            {/* Public Smart Autocomplete Search (MagicAiSearch — CDN cached, searches on Enter / Search click / Suggestion click) */}
+            <MagicAiSearch
+              keyword={query}
+              setKeyword={(val) => {
+                setQuery(val);
+                fetchProperties(val);
+              }}
+              isLoading={loading}
+              className="flex-1 min-w-[240px] 2xl:flex-none 2xl:w-sm"
+            />
 
             {/* Province Dropdown */}
             <FilterDropdown
@@ -633,7 +767,8 @@ export function PropertyShareDialog({
               placeholder={isEn ? "All Provinces" : "ทุกจังหวัด"}
               allLabel={isEn ? "All Provinces" : "ทุกจังหวัด"}
               allCount={counts?.total}
-              className="w-[145px] shrink-0"
+              className="w-[125px] shrink-0"
+              buttonHeight="h-9"
               options={[
                 { id: "กรุงเทพมหานคร", label: isEn ? "Bangkok" : "กรุงเทพฯ", count: counts?.provinces?.["กรุงเทพมหานคร"] || 0, badgeClass: "bg-blue-50 text-blue-600 border-blue-100" },
                 { id: "ภูเก็ต", label: isEn ? "Phuket" : "ภูเก็ต", count: counts?.provinces?.["ภูเก็ต"] || 0, badgeClass: "bg-blue-50 text-blue-600 border-blue-100" },
@@ -642,19 +777,20 @@ export function PropertyShareDialog({
                 { id: "นนทบุรี", label: isEn ? "Nonthaburi" : "นนทบุรี", count: counts?.provinces?.["นนทบุรี"] || 0, badgeClass: "bg-blue-50 text-blue-600 border-blue-100" },
                 { id: "สมุทรปราการ", label: isEn ? "Samut Prakan" : "สมุทรปราการ", count: counts?.provinces?.["สมุทรปราการ"] || 0, badgeClass: "bg-blue-50 text-blue-600 border-blue-100" },
                 { id: "ปทุมธานี", label: isEn ? "Pathum Thani" : "ปทุมธานี", count: counts?.provinces?.["ปทุมธานี"] || 0, badgeClass: "bg-blue-50 text-blue-600 border-blue-100" },
-              ].filter((p) => p.count > 0)}
+              ].filter((p) => p.count > 0 || p.id === province)}
             />
 
             {/* Property Types Dropdown */}
             <FilterDropdown
               value={propertyType}
               onChange={setPropertyType}
-              placeholder={isEn ? "All Property Types" : "ทุกประเภททรัพย์"}
-              allLabel={isEn ? "All Property Types" : "ทุกประเภททรัพย์"}
+              placeholder={isEn ? "Property Type" : "ทุกประเภททรัพย์"}
+              allLabel={isEn ? "All Types" : "ทุกประเภททรัพย์"}
               allCount={counts?.total}
-              className="w-[165px] shrink-0"
+              className="w-[140px] shrink-0"
+              buttonHeight="h-9"
               options={[
-                { id: "CONDO", label: isEn ? "Condo" : "คอนโด", count: counts?.property_type?.["CONDO"] || 0, badgeClass: "bg-indigo-50 text-indigo-600 border-indigo-100" },
+                { id: "CONDO", label: isEn ? "Condo" : "คอนโดมิเนียม", count: counts?.property_type?.["CONDO"] || 0, badgeClass: "bg-indigo-50 text-indigo-600 border-indigo-100" },
                 { id: "HOUSE", label: isEn ? "Single House" : "บ้านเดี่ยว", count: counts?.property_type?.["HOUSE"] || 0, badgeClass: "bg-emerald-50 text-emerald-600 border-emerald-100" },
                 { id: "TOWNHOME", label: isEn ? "Townhome" : "ทาวน์โฮม", count: counts?.property_type?.["TOWNHOME"] || 0, badgeClass: "bg-teal-50 text-teal-600 border-teal-100" },
                 { id: "VILLA", label: isEn ? "Villa" : "วิลล่า", count: counts?.property_type?.["VILLA"] || 0, badgeClass: "bg-purple-50 text-purple-600 border-purple-100" },
@@ -664,184 +800,137 @@ export function PropertyShareDialog({
                 { id: "HOME_OFFICE", label: isEn ? "Home Office" : "โฮมออฟฟิศ", count: counts?.property_type?.["HOME_OFFICE"] || 0, badgeClass: "bg-indigo-50 text-indigo-600 border-indigo-100" },
                 { id: "COMMERCIAL_BUILDING", label: isEn ? "Commercial" : "อาคารพาณิชย์", count: counts?.property_type?.["COMMERCIAL_BUILDING"] || 0, badgeClass: "bg-rose-50 text-rose-600 border-rose-100" },
                 { id: "WAREHOUSE", label: isEn ? "Warehouse" : "โกดัง", count: counts?.property_type?.["WAREHOUSE"] || 0, badgeClass: "bg-slate-100 text-slate-700 border-slate-200" },
-              ].filter((pt) => pt.count > 0)}
+              ].filter((pt) => pt.count > 0 || pt.id === propertyType)}
             />
 
-            {/* Sort Dropdown */}
-            <FilterDropdown
-              value={sort}
-              onChange={setSort}
-              placeholder={isEn ? "✨ Newest" : "✨ ล่าสุด"}
-              className="w-[130px] shrink-0 ml-auto"
-              align="right"
-              options={[
-                { id: "NEWEST", label: isEn ? "✨ Newest" : "✨ ล่าสุด" },
-                { id: "PRICE_ASC", label: isEn ? "💰 Price: Low" : "💰 ราคา: ต่ำ-สูง" },
-                { id: "PRICE_DESC", label: isEn ? "💎 Price: High" : "💎 ราคา: สูง-ต่ำ" },
-              ]}
-            />
-          </div>
-
-          {/* ROW 2: Deal Types, Prices, Sizes, Bedrooms with Counts, Stations, Quick Tag Badges, Reset */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 relative z-10">
-            {/* Deal Type Switcher with Colorful Counts */}
-            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
-              <button
-                type="button"
-                onClick={() => setListingType("ALL")}
-                className={cn(
-                  "px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5",
-                  listingType === "ALL"
-                    ? "bg-slate-800 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                )}
-              >
-                <span>{isEn ? "All" : "ทั้งหมด"}</span>
-                {counts?.total > 0 && (
-                  <span className={cn(
-                    "text-[10px] font-extrabold px-1.5 py-0.2 rounded-full",
-                    listingType === "ALL" ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
-                  )}>
-                    {counts.total}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setListingType("SALE")}
-                className={cn(
-                  "px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5",
-                  listingType === "SALE"
-                    ? "bg-slate-800 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                )}
-              >
-                <span>{isEn ? "Buy" : "ขาย"}</span>
-                {saleCount > 0 && (
-                  <span className={cn(
-                    "text-[10px] font-extrabold px-1.5 py-0.2 rounded-full",
-                    listingType === "SALE" ? "bg-white/20 text-white" : "bg-blue-100 text-blue-700"
-                  )}>
-                    {saleCount}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setListingType("RENT")}
-                className={cn(
-                  "px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5",
-                  listingType === "RENT"
-                    ? "bg-slate-800 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                )}
-              >
-                <span>{isEn ? "Rent" : "เช่า"}</span>
-                {rentCount > 0 && (
-                  <span className={cn(
-                    "text-[10px] font-extrabold px-1.5 py-0.2 rounded-full",
-                    listingType === "RENT" ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-700"
-                  )}>
-                    {rentCount}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setListingType("SALE_AND_RENT")}
-                className={cn(
-                  "px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5",
-                  listingType === "SALE_AND_RENT"
-                    ? "bg-slate-800 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                )}
-              >
-                <span>{isEn ? "Rent/Buy" : "ขาย/เช่า"}</span>
-                {saleRentCount > 0 && (
-                  <span className={cn(
-                    "text-[10px] font-extrabold px-1.5 py-0.2 rounded-full",
-                    listingType === "SALE_AND_RENT" ? "bg-white/20 text-white" : "bg-purple-100 text-purple-700"
-                  )}>
-                    {saleRentCount}
-                  </span>
-                )}
-              </button>
-            </div>
-
-            {/* Price Range Dropdown with Colorful Counts */}
-            <FilterDropdown
-              value={priceRange}
-              onChange={setPriceRange}
-              placeholder={isEn ? "All Prices" : "ทุกช่วงราคา"}
-              allLabel={isEn ? "All Prices" : "ทุกช่วงราคา"}
-              allCount={counts?.total}
-              className="w-[140px] shrink-0"
-              buttonHeight="h-9"
-              options={[
-                { id: "0-3000000", label: isEn ? "< ฿3M" : "< ฿3 ล้าน", count: counts?.prices?.["0-3000000"] || 0, badgeClass: "bg-emerald-50 text-emerald-600 border-emerald-100", group: isEn ? "🏷️ For Sale" : "🏷️ ราคาขาย" },
-                { id: "3000000-5000000", label: isEn ? "฿3M - ฿5M" : "฿3 - 5 ล้าน", count: counts?.prices?.["3000000-5000000"] || 0, badgeClass: "bg-emerald-50 text-emerald-600 border-emerald-100", group: isEn ? "🏷️ For Sale" : "🏷️ ราคาขาย" },
-                { id: "5000000-10000000", label: isEn ? "฿5M - ฿10M" : "฿5 - 10 ล้าน", count: counts?.prices?.["5000000-10000000"] || 0, badgeClass: "bg-emerald-50 text-emerald-600 border-emerald-100", group: isEn ? "🏷️ For Sale" : "🏷️ ราคาขาย" },
-                { id: "10000000-20000000", label: isEn ? "฿10M - ฿20M" : "฿10 - 20 ล้าน", count: counts?.prices?.["10000000-20000000"] || 0, badgeClass: "bg-emerald-50 text-emerald-600 border-emerald-100", group: isEn ? "🏷️ For Sale" : "🏷️ ราคาขาย" },
-                { id: "20000000-999999999", label: isEn ? "฿20M+" : "฿20 ล้าน+", count: counts?.prices?.["20000000-999999999"] || 0, badgeClass: "bg-emerald-50 text-emerald-600 border-emerald-100", group: isEn ? "🏷️ For Sale" : "🏷️ ราคาขาย" },
-                { id: "0-15000", label: isEn ? "< ฿15k/mo" : "< ฿15,000/ด.", count: counts?.prices?.["0-15000"] || 0, badgeClass: "bg-teal-50 text-teal-600 border-teal-100", group: isEn ? "🔑 For Rent" : "🔑 ราคาเช่า" },
-                { id: "15000-30000", label: isEn ? "฿15k - ฿30k/mo" : "฿15k - 30k/ด.", count: counts?.prices?.["15000-30000"] || 0, badgeClass: "bg-teal-50 text-teal-600 border-teal-100", group: isEn ? "🔑 For Rent" : "🔑 ราคาเช่า" },
-                { id: "30000-60000", label: isEn ? "฿30k - ฿60k/mo" : "฿30k - 60k/ด.", count: counts?.prices?.["30000-60000"] || 0, badgeClass: "bg-teal-50 text-teal-600 border-teal-100", group: isEn ? "🔑 For Rent" : "🔑 ราคาเช่า" },
-                { id: "60000-999999999", label: isEn ? "฿60k+/mo" : "฿60k+/ด.", count: counts?.prices?.["60000-999999999"] || 0, badgeClass: "bg-teal-50 text-teal-600 border-teal-100", group: isEn ? "🔑 For Rent" : "🔑 ราคาเช่า" },
-              ].filter((pr) => pr.count > 0)}
-            />
-
-            {/* Size Range Dropdown with Colorful Counts */}
-            <FilterDropdown
-              value={sizeRange}
-              onChange={setSizeRange}
-              placeholder={isEn ? "All Sizes" : "ทุกขนาดพื้นที่"}
-              allLabel={isEn ? "All Sizes" : "ทุกขนาด"}
-              allCount={counts?.total}
-              className="w-[135px] shrink-0"
-              buttonHeight="h-9"
-              options={[
-                { id: "0-35", label: isEn ? "< 35 sq.m." : "< 35 ตร.ม.", count: counts?.sizes?.["0-35"] || 0, badgeClass: "bg-amber-50 text-amber-700 border-amber-200" },
-                { id: "35-50", label: isEn ? "35 - 50 sq.m." : "35 - 50 ตร.ม.", count: counts?.sizes?.["35-50"] || 0, badgeClass: "bg-amber-50 text-amber-700 border-amber-200" },
-                { id: "50-80", label: isEn ? "50 - 80 sq.m." : "50 - 80 ตร.ม.", count: counts?.sizes?.["50-80"] || 0, badgeClass: "bg-amber-50 text-amber-700 border-amber-200" },
-                { id: "80-120", label: isEn ? "80 - 120 sq.m." : "80 - 120 ตร.ม.", count: counts?.sizes?.["80-120"] || 0, badgeClass: "bg-amber-50 text-amber-700 border-amber-200" },
-                { id: "120-999999", label: isEn ? "120+ sq.m." : "120+ ตร.ม.", count: counts?.sizes?.["120-999999"] || 0, badgeClass: "bg-amber-50 text-amber-700 border-amber-200" },
-              ].filter((sr) => sr.count > 0)}
-            />
-
-            {/* Bedrooms Segmented Group with Counts */}
-            <div className="flex items-center gap-1 bg-slate-50 px-2 py-1 rounded-xl border border-slate-200 shrink-0">
-              <span className="text-[11px] font-bold text-slate-500 mr-1">
-                {isEn ? "Bedrooms" : "ห้องนอน"}
-              </span>
-              {["ALL", "1", "2", "3", "4+"].map((b) => {
-                const bCount = b === "ALL" ? counts?.total : counts?.bedrooms?.[b] || 0;
+            {/* Deal Type Segmented Switcher (Exact Public Style) */}
+            <div className="flex items-center bg-slate-100/90 p-0.5 rounded-xl border border-slate-200 h-9 shrink-0">
+              {[
+                { id: "ALL", label: isEn ? "All" : "ทั้งหมด", count: counts?.total },
+                { id: "SALE", label: isEn ? "Buy" : "ซื้อ", count: saleCount },
+                { id: "RENT", label: isEn ? "Rent" : "เช่า", count: rentCount },
+                { id: "SALE_AND_RENT", label: isEn ? "Rent/Buy" : "เช่า/ซื้อ", count: saleRentCount },
+              ].map((tab) => {
+                const active = listingType === tab.id;
                 return (
                   <button
-                    key={b}
+                    key={tab.id}
                     type="button"
-                    onClick={() => setBedrooms(b)}
+                    onClick={() => setListingType(tab.id)}
                     className={cn(
-                      "px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5",
-                      bedrooms === b
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "text-slate-600 hover:bg-slate-200/60"
+                      "px-2.5 h-full rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap",
+                      active
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900",
                     )}
                   >
-                    <span>{b === "ALL" ? (isEn ? "All" : "ทั้งหมด") : b}</span>
-                    {bCount !== null && bCount > 0 && (
+                    <span>{tab.label}</span>
+                    {tab.count > 0 && (
                       <span
                         className={cn(
-                          "text-[10px] font-extrabold px-1.5 py-0.2 rounded-full",
-                          bedrooms === b ? "bg-white/20 text-white" : "bg-indigo-100 text-indigo-700"
+                          "text-[9.5px] font-extrabold px-1 rounded-full",
+                          active ? "bg-white/20 text-white" : "bg-slate-200/80 text-slate-600",
                         )}
                       >
-                        {bCount}
+                        {tab.count}
                       </span>
                     )}
                   </button>
                 );
               })}
             </div>
+
+            {/* Freshness / Age Dropdown (ไม่เกิน 7, 14, 30, 60, 90, 90+ วัน) */}
+            <FilterDropdown
+              value={ageDays}
+              onChange={setAgeDays}
+              placeholder={isEn ? "Freshness" : "ความใหม่"}
+              allLabel={isEn ? "Any Freshness" : "ความใหม่ทั้งหมด"}
+              allCount={counts?.total}
+              className="w-[132px] shrink-0"
+              buttonHeight="h-9"
+              options={[
+                { id: "7", label: isEn ? "≤ 7 days" : "ไม่เกิน 7 วัน", count: counts?.age_days?.["7"] || 0, badgeClass: "bg-emerald-50 text-emerald-700" },
+                { id: "14", label: isEn ? "≤ 14 days" : "ไม่เกิน 14 วัน", count: counts?.age_days?.["14"] || 0, badgeClass: "bg-emerald-50 text-emerald-700" },
+                { id: "30", label: isEn ? "≤ 30 days" : "ไม่เกิน 30 วัน", count: counts?.age_days?.["30"] || 0, badgeClass: "bg-blue-50 text-blue-700" },
+                { id: "60", label: isEn ? "≤ 60 days" : "ไม่เกิน 60 วัน", count: counts?.age_days?.["60"] || 0, badgeClass: "bg-amber-50 text-amber-700" },
+                { id: "90", label: isEn ? "≤ 90 days" : "ไม่เกิน 90 วัน", count: counts?.age_days?.["90"] || 0, badgeClass: "bg-orange-50 text-orange-700" },
+                { id: "90+", label: isEn ? "Over 90 days" : "มากกว่า 90 วัน", count: counts?.age_days?.["90+"] || 0, badgeClass: "bg-rose-50 text-rose-700" },
+              ].filter((o) => o.count > 0 || o.id === ageDays)}
+            />
+
+            {/* Sort Dropdown */}
+            <FilterDropdown
+              value={sort}
+              onChange={setSort}
+              placeholder={isEn ? "✨ Newest" : "✨ มาใหม่ล่าสุด"}
+              className="w-[140px] shrink-0"
+              align="right"
+              buttonHeight="h-9"
+              options={[
+                { id: "NEWEST", label: isEn ? "✨ Newest" : "✨ มาใหม่ล่าสุด" },
+                { id: "PRICE_ASC", label: isEn ? "💰 Price: Low → High" : "💰 ราคา: ต่ำ → สูง" },
+                { id: "PRICE_DESC", label: isEn ? "💎 Price: High → Low" : "💎 ราคา: สูง → ต่ำ" },
+                { id: "SIZE_DESC", label: isEn ? "📐 Size: Largest" : "📐 พื้นที่: มาก → น้อย" },
+              ]}
+            />
+          </div>
+
+          {/* ROW 2: Price + Area Size + Bedrooms/Layout + Transit Station + Lease Term + All 10 Public Quick Icons + Reset */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 relative z-20">
+            {/* Public Price Range Select (Popover z-200 so it opens ABOVE Dialog!) */}
+            <PriceRangeSelect
+              minPrice={minPrice}
+              maxPrice={maxPrice}
+              setMinPrice={setMinPrice}
+              setMaxPrice={setMaxPrice}
+              listingType={listingType}
+              className="h-9 min-w-[125px] rounded-xl text-xs"
+            />
+
+            {/* Public Area Size Select (Popover z-200 so it opens ABOVE Dialog!) */}
+            <AreaSizeSelect
+              minSize={minSize}
+              maxSize={maxSize}
+              setMinSize={setMinSize}
+              setMaxSize={setMaxSize}
+              className="h-9 min-w-[120px] rounded-xl text-xs"
+            />
+
+            {/* Combined Bedrooms / Unit Layout Dropdown (Exact Public Style) */}
+            <FilterDropdown
+              value={unitLayout !== "ALL" ? `LAYOUT:${unitLayout}` : bedrooms}
+              onChange={(val) => {
+                if (val === "ALL") {
+                  setBedrooms("ALL");
+                  setUnitLayout("ALL");
+                } else if (val.startsWith("LAYOUT:")) {
+                  setUnitLayout(val.replace("LAYOUT:", ""));
+                  setBedrooms("ALL");
+                } else {
+                  setBedrooms(val);
+                  setUnitLayout("ALL");
+                }
+              }}
+              placeholder={isEn ? "Beds / Layout" : "ห้องนอน / รูปแบบ"}
+              allLabel={isEn ? "All Beds & Layouts" : "ทุกห้องนอน / รูปแบบ"}
+              allCount={counts?.total}
+              className="w-[145px] shrink-0"
+              buttonHeight="h-9"
+              options={[
+                { id: "STUDIO", label: "Studio", count: counts?.bedrooms?.["STUDIO"] || 0, badgeClass: "bg-indigo-50 text-indigo-700", group: isEn ? "🛏️ Bedrooms" : "🛏️ จำนวนห้องนอน" },
+                { id: "1", label: isEn ? "1 Bedroom" : "1 ห้องนอน", count: counts?.bedrooms?.["1"] || 0, badgeClass: "bg-indigo-50 text-indigo-700", group: isEn ? "🛏️ Bedrooms" : "🛏️ จำนวนห้องนอน" },
+                { id: "2", label: isEn ? "2 Bedrooms" : "2 ห้องนอน", count: counts?.bedrooms?.["2"] || 0, badgeClass: "bg-indigo-50 text-indigo-700", group: isEn ? "🛏️ Bedrooms" : "🛏️ จำนวนห้องนอน" },
+                { id: "3", label: isEn ? "3 Bedrooms" : "3 ห้องนอน", count: counts?.bedrooms?.["3"] || 0, badgeClass: "bg-indigo-50 text-indigo-700", group: isEn ? "🛏️ Bedrooms" : "🛏️ จำนวนห้องนอน" },
+                { id: "4+", label: isEn ? "4+ Bedrooms" : "4+ ห้องนอน", count: counts?.bedrooms?.["4+"] || 0, badgeClass: "bg-indigo-50 text-indigo-700", group: isEn ? "🛏️ Bedrooms" : "🛏️ จำนวนห้องนอน" },
+                { id: "LAYOUT:SIMPLEX", label: "Simplex", count: counts?.unit_layouts?.["SIMPLEX"] || 0, badgeClass: "bg-sky-50 text-sky-700", group: isEn ? "📐 Unit Layout" : "📐 รูปแบบห้อง" },
+                { id: "LAYOUT:ONE_BED_PLUS", label: "1 Bed Plus", count: counts?.unit_layouts?.["ONE_BED_PLUS"] || 0, badgeClass: "bg-sky-50 text-sky-700", group: isEn ? "📐 Unit Layout" : "📐 รูปแบบห้อง" },
+                { id: "LAYOUT:DUPLEX", label: "Duplex", count: counts?.unit_layouts?.["DUPLEX"] || 0, badgeClass: "bg-purple-50 text-purple-700", group: isEn ? "📐 Unit Layout" : "📐 รูปแบบห้อง" },
+                { id: "LAYOUT:LOFT", label: "Loft", count: counts?.unit_layouts?.["LOFT"] || 0, badgeClass: "bg-violet-50 text-violet-700", group: isEn ? "📐 Unit Layout" : "📐 รูปแบบห้อง" },
+                { id: "LAYOUT:PENTHOUSE", label: "Penthouse", count: counts?.unit_layouts?.["PENTHOUSE"] || 0, badgeClass: "bg-amber-50 text-amber-700", group: isEn ? "📐 Unit Layout" : "📐 รูปแบบห้อง" },
+                { id: "LAYOUT:COMBINE", label: "Combine", count: counts?.unit_layouts?.["COMBINE"] || 0, badgeClass: "bg-teal-50 text-teal-700", group: isEn ? "📐 Unit Layout" : "📐 รูปแบบห้อง" },
+              ].filter((o) => o.count > 0 || o.id === bedrooms || o.id === `LAYOUT:${unitLayout}`)}
+            />
 
             {/* Dynamic Searchable Transit Stations Selector */}
             <StationSearchSelect
@@ -851,151 +940,69 @@ export function PropertyShareDialog({
               t={t}
               language={selectedLang || (isEn ? "en" : "th")}
               getLocaleValue={getLocaleValue}
-              align="end"
-              className="w-[165px] h-9"
+              align="start"
+              className="w-[150px] h-9"
             />
 
-            {/* Quick Feature Buttons (Icon Badges with Top-Right Green Counters) */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* Near Train */}
-              <button
-                type="button"
-                onClick={() => setNearTrain(!nearTrain)}
-                className={cn(
-                  "p-2 rounded-xl border transition-all cursor-pointer relative shadow-2xs",
-                  nearTrain
-                    ? "bg-blue-600 border-blue-600 text-white"
-                    : "bg-white border-slate-200 text-blue-600 hover:bg-blue-50"
-                )}
-                title={isEn ? "Near Transit" : "ใกล้รถไฟฟ้า"}
-              >
-                <Train className="w-3.5 h-3.5" />
-                {counts?.quick?.nearTrain > 0 && !nearTrain && (
-                  <span className="absolute -top-1 -right-1 text-[8.5px] font-extrabold bg-emerald-500 text-white px-1 h-3.5 min-w-[14px] rounded-full shadow-xs flex items-center justify-center">
-                    {counts.quick.nearTrain}
-                  </span>
-                )}
-              </button>
+            {/* Lease Term Dropdown (1, 3, 6 months, 1, 2, 3 years) */}
+            <FilterDropdown
+              value={leaseTerm}
+              onChange={setLeaseTerm}
+              placeholder={isEn ? "Lease Term" : "สัญญาเช่า"}
+              allLabel={isEn ? "Any Lease" : "ทุกสัญญาเช่า"}
+              className="w-[125px] shrink-0"
+              buttonHeight="h-9"
+              options={[
+                { id: "1", label: isEn ? "1 Month" : "1 เดือน", count: counts?.lease_terms?.["1"] || 0, badgeClass: "bg-teal-50 text-teal-700" },
+                { id: "3", label: isEn ? "3 Months" : "3 เดือน", count: counts?.lease_terms?.["3"] || 0, badgeClass: "bg-teal-50 text-teal-700" },
+                { id: "6", label: isEn ? "6 Months" : "6 เดือน", count: counts?.lease_terms?.["6"] || 0, badgeClass: "bg-sky-50 text-sky-700" },
+                { id: "12", label: isEn ? "1 Year" : "1 ปี", count: counts?.lease_terms?.["12"] || 0, badgeClass: "bg-blue-50 text-blue-700" },
+                { id: "24", label: isEn ? "2 Years" : "2 ปี", count: counts?.lease_terms?.["24"] || 0, badgeClass: "bg-indigo-50 text-indigo-700" },
+                { id: "36", label: isEn ? "3 Years" : "3 ปี", count: counts?.lease_terms?.["36"] || 0, badgeClass: "bg-violet-50 text-violet-700" },
+              ].filter((o) => o.count > 0 || o.id === leaseTerm)}
+            />
 
-              {/* Pet Friendly */}
-              <button
-                type="button"
-                onClick={() => setPetFriendly(!petFriendly)}
-                className={cn(
-                  "p-2 rounded-xl border transition-all cursor-pointer relative shadow-2xs",
-                  petFriendly
-                    ? "bg-orange-500 border-orange-500 text-white"
-                    : "bg-white border-slate-200 text-orange-600 hover:bg-orange-50"
-                )}
-                title={isEn ? "Pet Friendly" : "เลี้ยงสัตว์ได้"}
-              >
-                <PawPrint className="w-3.5 h-3.5" />
-                {counts?.quick?.petFriendly > 0 && !petFriendly && (
-                  <span className="absolute -top-1 -right-1 text-[8.5px] font-extrabold bg-emerald-500 text-white px-1 h-3.5 min-w-[14px] rounded-full shadow-xs flex items-center justify-center">
-                    {counts.quick.petFriendly}
-                  </span>
-                )}
-              </button>
-
-              {/* Fully Furnished */}
-              <button
-                type="button"
-                onClick={() => setFullyFurnished(!fullyFurnished)}
-                className={cn(
-                  "p-2 rounded-xl border transition-all cursor-pointer relative shadow-2xs",
-                  fullyFurnished
-                    ? "bg-emerald-600 border-emerald-600 text-white"
-                    : "bg-white border-slate-200 text-emerald-600 hover:bg-emerald-50"
-                )}
-                title={isEn ? "Fully Furnished" : "แต่งครบพร้อมอยู่"}
-              >
-                <Armchair className="w-3.5 h-3.5" />
-                {counts?.quick?.fullyFurnished > 0 && !fullyFurnished && (
-                  <span className="absolute -top-1 -right-1 text-[8.5px] font-extrabold bg-emerald-500 text-white px-1 h-3.5 min-w-[14px] rounded-full shadow-xs flex items-center justify-center">
-                    {counts.quick.fullyFurnished}
-                  </span>
-                )}
-              </button>
-
-              {/* Foreigner Quota */}
-              <button
-                type="button"
-                onClick={() => setIsForeigner(!isForeigner)}
-                className={cn(
-                  "p-2 rounded-xl border transition-all cursor-pointer relative shadow-2xs",
-                  isForeigner
-                    ? "bg-purple-600 border-purple-600 text-white"
-                    : "bg-white border-slate-200 text-purple-600 hover:bg-purple-50"
-                )}
-                title={isEn ? "Foreigner Quota" : "โควต้าต่างชาติ"}
-              >
-                <Globe className="w-3.5 h-3.5" />
-                {counts?.quick?.isForeigner > 0 && !isForeigner && (
-                  <span className="absolute -top-1 -right-1 text-[8.5px] font-extrabold bg-emerald-500 text-white px-1 h-3.5 min-w-[14px] rounded-full shadow-xs flex items-center justify-center">
-                    {counts.quick.isForeigner}
-                  </span>
-                )}
-              </button>
-
-              {/* Investment / Commercial */}
-              <button
-                type="button"
-                onClick={() => setIsInvestment(!isInvestment)}
-                className={cn(
-                  "p-2 rounded-xl border transition-all cursor-pointer relative shadow-2xs",
-                  isInvestment
-                    ? "bg-indigo-600 border-indigo-600 text-white"
-                    : "bg-white border-slate-200 text-indigo-600 hover:bg-indigo-50"
-                )}
-                title={isEn ? "Commercial / Investment" : "เพื่อการลงทุน / เชิงพาณิชย์"}
-              >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                {counts?.quick?.isInvestment > 0 && !isInvestment && (
-                  <span className="absolute -top-1 -right-1 text-[8.5px] font-extrabold bg-emerald-500 text-white px-1 h-3.5 min-w-[14px] rounded-full shadow-xs flex items-center justify-center">
-                    {counts.quick.isInvestment}
-                  </span>
-                )}
-              </button>
-
-              {/* Hot Deal */}
-              <button
-                type="button"
-                onClick={() => setIsHotDeal(!isHotDeal)}
-                className={cn(
-                  "p-2 rounded-xl border transition-all cursor-pointer relative shadow-2xs",
-                  isHotDeal
-                    ? "bg-rose-600 border-rose-600 text-white"
-                    : "bg-white border-slate-200 text-rose-600 hover:bg-rose-50"
-                )}
-                title={isEn ? "Hot Deal / Reduced" : "ราคาพิเศษ / Hot Deal"}
-              >
-                <Flame className="w-3.5 h-3.5" />
-                {counts?.quick?.isHotDeal > 0 && !isHotDeal && (
-                  <span className="absolute -top-1 -right-1 text-[8.5px] font-extrabold bg-emerald-500 text-white px-1 h-3.5 min-w-[14px] rounded-full shadow-xs flex items-center justify-center">
-                    {counts.quick.isHotDeal}
-                  </span>
-                )}
-              </button>
-
-              {/* Airbnb Friendly */}
-              <button
-                type="button"
-                onClick={() => setAllowAirbnb(!allowAirbnb)}
-                className={cn(
-                  "p-2 rounded-xl border transition-all cursor-pointer relative shadow-2xs",
-                  allowAirbnb
-                    ? "bg-rose-500 border-rose-500 text-white"
-                    : "bg-white border-slate-200 text-rose-500 hover:bg-rose-50"
-                )}
-                title={isEn ? "Airbnb Friendly" : "ปล่อยเช่ารายวันได้"}
-              >
-                <Building className="w-3.5 h-3.5" />
-                {counts?.quick?.allowAirbnb > 0 && !allowAirbnb && (
-                  <span className="absolute -top-1 -right-1 text-[8.5px] font-extrabold bg-emerald-500 text-white px-1 h-3.5 min-w-[14px] rounded-full shadow-xs flex items-center justify-center">
-                    {counts.quick.allowAirbnb}
-                  </span>
-                )}
-              </button>
+            {/* All 10 Public Quick Feature Icon Buttons (with live green count badges; dimmed when 0) */}
+            <div className="flex items-center gap-1 shrink-0">
+              {[
+                { key: "nearTrain", active: nearTrain, toggle: () => setNearTrain(!nearTrain), count: counts?.quick?.nearTrain || 0, icon: Train, activeCls: "bg-blue-600 border-blue-600 text-white", idleCls: "text-blue-600 hover:bg-blue-50", title: isEn ? "Near Transit" : "ใกล้รถไฟฟ้า" },
+                { key: "petFriendly", active: petFriendly, toggle: () => setPetFriendly(!petFriendly), count: counts?.quick?.petFriendly || 0, icon: PawPrint, activeCls: "bg-orange-500 border-orange-500 text-white", idleCls: "text-orange-600 hover:bg-orange-50", title: isEn ? "Pet Friendly" : "เลี้ยงสัตว์ได้" },
+                { key: "isCbd", active: isCbd, toggle: () => setIsCbd(!isCbd), count: counts?.quick?.isCbd || 0, icon: Compass, activeCls: "bg-teal-600 border-teal-600 text-white", idleCls: "text-teal-600 hover:bg-teal-50", title: isEn ? "Prime CBD" : "ทำเลใจกลางเมือง (Prime CBD)" },
+                { key: "fullyFurnished", active: fullyFurnished, toggle: () => setFullyFurnished(!fullyFurnished), count: counts?.quick?.fullyFurnished || 0, icon: Armchair, activeCls: "bg-emerald-600 border-emerald-600 text-white", idleCls: "text-emerald-600 hover:bg-emerald-50", title: isEn ? "Fully Furnished" : "แต่งครบพร้อมอยู่" },
+                { key: "isForeigner", active: isForeigner, toggle: () => setIsForeigner(!isForeigner), count: counts?.quick?.isForeigner || 0, icon: Globe, activeCls: "bg-purple-600 border-purple-600 text-white", idleCls: "text-purple-600 hover:bg-purple-50", title: isEn ? "Foreigner Quota" : "โควต้าต่างชาติ" },
+                { key: "isInvestment", active: isInvestment, toggle: () => setIsInvestment(!isInvestment), count: counts?.quick?.isInvestment || 0, icon: ShoppingBag, activeCls: "bg-indigo-600 border-indigo-600 text-white", idleCls: "text-indigo-600 hover:bg-indigo-50", title: isEn ? "Company Reg / Investment" : "จดบริษัทได้ / เพื่อการลงทุน" },
+                { key: "isHotDeal", active: isHotDeal, toggle: () => setIsHotDeal(!isHotDeal), count: counts?.quick?.isHotDeal || 0, icon: Flame, activeCls: "bg-rose-600 border-rose-600 text-white", idleCls: "text-rose-600 hover:bg-rose-50", title: isEn ? "Hot Deal" : "ราคาพิเศษ / Hot Deal" },
+                { key: "isNew", active: isNew, toggle: () => setIsNew(!isNew), count: counts?.quick?.isNew || 0, icon: Sparkles, activeCls: "bg-emerald-500 border-emerald-500 text-white", idleCls: "text-emerald-600 hover:bg-emerald-50", title: isEn ? "New Listing (≤14d)" : "ทรัพย์มาใหม่ (ไม่เกิน 14 วัน)" },
+                { key: "allowAirbnb", active: allowAirbnb, toggle: () => setAllowAirbnb(!allowAirbnb), count: counts?.quick?.allowAirbnb || 0, icon: Building, activeCls: "bg-rose-500 border-rose-500 text-white", idleCls: "text-rose-500 hover:bg-rose-50", title: isEn ? "Airbnb Friendly" : "ปล่อยเช่ารายวัน / Airbnb" },
+                { key: "allowShortTerm", active: allowShortTerm, toggle: () => setAllowShortTerm(!allowShortTerm), count: counts?.quick?.allowShortTerm || 0, icon: CalendarClock, activeCls: "bg-cyan-600 border-cyan-600 text-white", idleCls: "text-cyan-600 hover:bg-cyan-50", title: isEn ? "Short-term Rent" : "เช่าระยะสั้นได้" },
+              ].map((feat) => {
+                const IconComp = feat.icon;
+                const isZero = feat.count === 0 && !feat.active;
+                return (
+                  <button
+                    key={feat.key}
+                    type="button"
+                    disabled={isZero}
+                    onClick={feat.toggle}
+                    className={cn(
+                      "p-2 rounded-xl border transition-all relative shadow-2xs",
+                      feat.active
+                        ? feat.activeCls + " cursor-pointer"
+                        : isZero
+                          ? "bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed opacity-55"
+                          : "bg-white border-slate-200 cursor-pointer " + feat.idleCls,
+                    )}
+                    title={feat.title}
+                  >
+                    <IconComp className="w-3.5 h-3.5" />
+                    {feat.count > 0 && !feat.active && (
+                      <span className="absolute -top-1 -right-1 text-[8.5px] font-extrabold bg-emerald-500 text-white px-1 h-3.5 min-w-[14px] rounded-full shadow-xs flex items-center justify-center">
+                        {feat.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Reset Filters Button */}
@@ -1012,15 +1019,36 @@ export function PropertyShareDialog({
           </div>
         </div>
 
-        {/* Results Count & Grid */}
-        <div className="pt-2">
-          <div className="flex items-center justify-between mb-3 text-xs text-slate-500 font-medium">
-            <span>
-              {isEn ? `Found ${properties.length} active listings matching filters` : `พบทั้งหมด ${properties.length} รายการที่ตรงกับเงื่อนไข`}
-            </span>
+        {/* Results Count & Multi-Select Helper */}
+        <div className="pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-slate-500 font-medium">
+            <div className="flex items-center gap-2">
+              <span>
+                {isEn
+                  ? `Found ${totalMatches} active listings${totalMatches > properties.length ? ` (showing ${properties.length})` : ""}`
+                  : `พบทั้งหมด ${totalMatches} รายการที่ตรงกับเงื่อนไข${totalMatches > properties.length ? ` (แสดง ${properties.length})` : ""}`}
+              </span>
+              <span className="text-[11px] text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full font-semibold">
+                {isEn ? "Tip: Click cards to multi-select" : "💡 คลิกที่การ์ดเพื่อเลือกหลายทรัพย์แล้วส่งทีเดียวได้"}
+              </span>
+            </div>
+
+            {properties.length > 0 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleSelectAllVisible}
+                  className="text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                >
+                  {properties.every((p) => selectedMap.has(p.id))
+                    ? (isEn ? "Deselect all visible" : "ยกเลิกเลือกหน้านี้ทั้งหมด")
+                    : (isEn ? `Select all (${properties.length})` : `เลือกทั้งหมดในหน้านี้ (${properties.length})`)}
+                </button>
+              </div>
+            )}
           </div>
 
-          <div className="max-h-[50vh] overflow-y-auto pr-1">
+          <div className={cn("overflow-y-auto pr-1", selectedProperties.length > 0 ? "max-h-[42vh] 2xl:max-h-[50vh]" : "max-h-[50vh] 2xl:max-h-[58vh]")}>
             {loading ? (
               <div className="py-20 flex flex-col items-center justify-center text-slate-400 space-y-2">
                 <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
@@ -1035,7 +1063,7 @@ export function PropertyShareDialog({
                 <p className="text-xs">{isEn ? "Try changing deal type, price or keywords" : "ลองเปลี่ยนตัวกรองประเภทดีล หรือคำค้นหาอื่น"}</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
                 {properties.map((p) => {
                   const cardLang = selectedLang || (isEn ? "en" : "th");
                   const isSaleRent = p.listing_type === "SALE_RENT" || p.listing_type === "SALE_AND_RENT";
@@ -1056,24 +1084,29 @@ export function PropertyShareDialog({
                   };
                   const propEmoji = propTypeEmojiMap[p.property_type] || "🏠";
 
-                  // Bilingual project name for Thai: 🏡 เซนโทร บางนา (Centro Bangna)
+                  // Bilingual project name: EN prominent on line 1, (TH) secondary on line 2
                   let displayHeadline = "";
+                  let displaySubHeadline: string | null = null;
                   const thProject = p.project_name?.trim();
                   const enProject = p.project_name_en?.trim();
                   const thTitle = p.title?.trim();
                   const enTitle = p.title_en?.trim();
 
                   if (cardLang === "th") {
-                    if (thProject) {
-                      displayHeadline = enProject && enProject.toLowerCase() !== thProject.toLowerCase()
-                        ? `${thProject} (${enProject})`
-                        : thProject;
+                    if (enProject) {
+                      displayHeadline = enProject;
+                      if (thProject && thProject.toLowerCase() !== enProject.toLowerCase()) {
+                        displaySubHeadline = `(${thProject})`;
+                      }
+                    } else if (thProject) {
+                      displayHeadline = thProject;
                     } else if (thTitle) {
-                      displayHeadline = enTitle && enTitle.toLowerCase() !== thTitle.toLowerCase()
-                        ? `${thTitle} (${enTitle})`
-                        : thTitle;
+                      displayHeadline = thTitle;
+                      if (enTitle && enTitle.toLowerCase() !== thTitle.toLowerCase()) {
+                        displaySubHeadline = `(${enTitle})`;
+                      }
                     } else {
-                      displayHeadline = enProject || enTitle || "-";
+                      displayHeadline = enTitle || "-";
                     }
                   } else if (cardLang === "en") {
                     displayHeadline = enProject || enTitle || thProject || thTitle || "-";
@@ -1114,11 +1147,40 @@ export function PropertyShareDialog({
                   const contactPriceText = cardLang === "th" ? "สอบถามราคา" : cardLang === "cn" ? "欢迎垂询价格" : cardLang === "ru" ? "Цена по запросу" : "Contact for price";
                   const shareButtonText = isEn ? "Send Flex Card" : "ส่งการ์ด Flex";
 
+                  const isSelected = selectedMap.has(p.id);
+                  const selectedOrder = isSelected
+                    ? selectedProperties.findIndex((item) => item.id === p.id) + 1
+                    : null;
+
                   return (
                     <div
                       key={p.id}
-                      className="p-3.5 rounded-2xl border border-slate-200/80 bg-white hover:border-blue-300 hover:shadow-md transition-all flex flex-col justify-between gap-3 group"
+                      onClick={() => toggleSelectProperty(p)}
+                      className={cn(
+                        "p-3.5 rounded-2xl border bg-white transition-all flex flex-col justify-between gap-3 group cursor-pointer relative",
+                        isSelected
+                          ? "border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/20 shadow-md"
+                          : "border-slate-200/80 hover:border-blue-300 hover:shadow-md",
+                      )}
                     >
+                      {/* Multi-select Checkbox Badge (Top-Right) */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelectProperty(p);
+                        }}
+                        aria-label={isSelected ? "Deselect property" : "Select property"}
+                        className={cn(
+                          "absolute top-3 right-3 z-10 h-6 min-w-6 px-1.5 rounded-lg border flex items-center justify-center gap-1 text-[11px] font-extrabold transition-all cursor-pointer",
+                          isSelected
+                            ? "bg-blue-600 border-blue-600 text-white shadow-sm"
+                            : "bg-white/95 border-slate-300 text-slate-400 hover:border-blue-400 hover:text-blue-600",
+                        )}
+                      >
+                        <Check className={cn("w-3.5 h-3.5", isSelected ? "opacity-100" : "opacity-40")} />
+                        {selectedOrder !== null && <span>{selectedOrder}</span>}
+                      </button>
                       <div className="flex gap-3.5 min-w-0">
                         {/* Property Image (2x2 preview if available) */}
                         <div className="w-28 h-28 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-100 relative">
@@ -1167,10 +1229,15 @@ export function PropertyShareDialog({
                               )}
                             </div>
 
-                            {/* Main Headline: Prominent Colored Project Name (or Title fallback) with Emoji */}
-                            <h4 className="font-extrabold text-sm text-blue-900 group-hover:text-blue-600 line-clamp-1 leading-snug transition-colors">
+                            {/* Main Headline: Prominent EN Project Name + Secondary (TH) line below */}
+                            <h4 className="font-extrabold text-sm text-blue-900 group-hover:text-blue-600 line-clamp-1 leading-snug transition-colors pr-8">
                               {`${propEmoji} ${displayHeadline}`}
                             </h4>
+                            {displaySubHeadline && (
+                              <p className="text-[11px] font-medium text-slate-400 line-clamp-1 leading-tight mt-0.5 pr-8">
+                                {displaySubHeadline}
+                              </p>
+                            )}
                           </div>
 
                           <div className="space-y-1 mt-1">
@@ -1226,8 +1293,12 @@ export function PropertyShareDialog({
                         </div>
 
                         <Button
-                          onClick={() => handleShare(p)}
-                          disabled={sendingId === p.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleShare(p);
+                          }}
+                          disabled={sendingId === p.id || isBatchSending}
                           size="sm"
                           className="h-8.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold gap-1.5 px-4 shadow-xs active:scale-95 cursor-pointer"
                         >
@@ -1236,7 +1307,9 @@ export function PropertyShareDialog({
                           ) : (
                             <Send className="w-3.5 h-3.5" />
                           )}
-                          {shareButtonText}
+                          {selectedProperties.length > 0
+                            ? (isEn ? "Send Now" : "ส่งเลย")
+                            : shareButtonText}
                         </Button>
                       </div>
                     </div>
@@ -1246,6 +1319,92 @@ export function PropertyShareDialog({
             )}
           </div>
         </div>
+
+        {/* Sticky Bottom Batch Send Bar */}
+        {selectedProperties.length > 0 && (
+          <div className="sticky bottom-0 z-30 mt-3 p-3 rounded-2xl bg-slate-900 text-white shadow-xl border border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex -space-x-2 shrink-0">
+                {selectedProperties.slice(0, 4).map((item) => (
+                  <div
+                    key={item.id}
+                    className="w-9 h-9 rounded-xl border-2 border-slate-900 bg-slate-700 overflow-hidden shrink-0"
+                  >
+                    {item.cover_image_url || item.images?.[0] ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={item.cover_image_url || item.images?.[0]}
+                        alt={item.title}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Building2 className="w-4 h-4 text-slate-400 m-auto mt-2" />
+                    )}
+                  </div>
+                ))}
+                {selectedProperties.length > 4 && (
+                  <div className="w-9 h-9 rounded-xl border-2 border-slate-900 bg-blue-600 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                    +{selectedProperties.length - 4}
+                  </div>
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-white truncate">
+                  {isEn
+                    ? `${selectedProperties.length} properties selected`
+                    : `เลือกไว้แล้ว ${selectedProperties.length} ทรัพย์`}
+                </p>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {isEn
+                    ? `Ready to send in ${selectedLang.toUpperCase()} as Flex Cards`
+                    : `พร้อมส่งการ์ด Flex ภาษา ${selectedLang.toUpperCase()} ทีเดียวทั้งหมด`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isBatchSending}
+                onClick={() => setSelectedMap(new Map())}
+                className="h-9 px-3 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 text-xs font-bold cursor-pointer"
+              >
+                {isEn ? "Clear" : "ล้างที่เลือก"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isBatchSending}
+                onClick={handleBatchShare}
+                className="h-9 px-4 rounded-xl bg-blue-500 hover:bg-blue-400 text-white text-xs font-extrabold gap-2 shadow-lg shadow-blue-500/30 cursor-pointer flex-1 sm:flex-initial"
+              >
+                {isBatchSending ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>
+                      {batchProgress
+                        ? (isEn
+                            ? `Sending ${batchProgress.sent}/${batchProgress.total}...`
+                            : `กำลังส่ง ${batchProgress.sent}/${batchProgress.total}...`)
+                        : (isEn ? "Sending..." : "กำลังส่ง...")}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {isEn
+                        ? `Send All ${selectedProperties.length} Flex Cards`
+                        : `ส่งทั้งหมด ${selectedProperties.length} การ์ด Flex`}
+                    </span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </ResponsiveDialog>
   );

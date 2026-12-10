@@ -32,6 +32,10 @@ interface PropertyForFlex {
   title_en?: string | null;
   title_cn?: string | null;
   title_ru?: string | null;
+  project_name?: string | null;
+  project_name_en?: string | null;
+  project_name_cn?: string | null;
+  project_name_ru?: string | null;
   price?: number | null;
   rental_price?: number | null;
   original_price?: number | null;
@@ -100,6 +104,78 @@ function optimizeImageForLine(url: string): string {
   // Already proxied
   if (url.includes("wsrv.nl")) return url;
   return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=800&h=600&fit=cover&output=jpg&q=75`;
+}
+
+/**
+ * Resolve primary + secondary Flex Card headline across all LINE templates:
+ * - TH mode: EN project name prominent on top, (TH project name) on second line (or title fallback)
+ * - EN / CN / RU modes: localized project name or title
+ */
+function resolveFlexPropertyHeadline(
+  prop: {
+    title?: string | null;
+    title_en?: string | null;
+    title_cn?: string | null;
+    title_ru?: string | null;
+    project_name?: string | null;
+    project_name_en?: string | null;
+    project_name_cn?: string | null;
+    project_name_ru?: string | null;
+  },
+  lang: BotLang,
+): { headline: string; subHeadline: string | null } {
+  const thProject = prop.project_name?.trim() || "";
+  const enProject = prop.project_name_en?.trim() || "";
+  const cnProject = prop.project_name_cn?.trim() || "";
+  const ruProject = prop.project_name_ru?.trim() || "";
+  const thTitle = prop.title?.trim() || "";
+  const enTitle = prop.title_en?.trim() || "";
+  const cnTitle = prop.title_cn?.trim() || "";
+  const ruTitle = prop.title_ru?.trim() || "";
+
+  if (lang === "th") {
+    if (enProject) {
+      return {
+        headline: enProject,
+        subHeadline:
+          thProject && thProject.toLowerCase() !== enProject.toLowerCase()
+            ? `(${thProject})`
+            : null,
+      };
+    }
+    if (thProject) {
+      return { headline: thProject, subHeadline: null };
+    }
+    if (enTitle) {
+      return {
+        headline: enTitle,
+        subHeadline:
+          thTitle && thTitle.toLowerCase() !== enTitle.toLowerCase()
+            ? `(${thTitle})`
+            : null,
+      };
+    }
+    return { headline: thTitle || "—", subHeadline: null };
+  }
+
+  if (lang === "en") {
+    return {
+      headline: enProject || enTitle || thProject || thTitle || "—",
+      subHeadline: null,
+    };
+  }
+
+  if (lang === "cn") {
+    return {
+      headline: cnProject || cnTitle || enProject || thProject || thTitle || "—",
+      subHeadline: null,
+    };
+  }
+
+  return {
+    headline: ruProject || ruTitle || enProject || thProject || thTitle || "—",
+    subHeadline: null,
+  };
 }
 
 // ============================
@@ -861,11 +937,9 @@ export function buildPropertyCarousel(
 
         const imageUrl = optimizeImageForLine(ensureHttps(getPublicImageUrl(rawImageUrl)));
 
-        // Localized title
-        let title = prop.title || "—";
-        if (lang === "en" && prop.title_en) title = prop.title_en;
-        if (lang === "cn" && prop.title_cn) title = prop.title_cn;
-        if (lang === "ru" && prop.title_ru) title = prop.title_ru;
+        // Localized headline: EN prominent + (TH) secondary line
+        const { headline: carouselHeadline, subHeadline: carouselSubHeadline } =
+          resolveFlexPropertyHeadline(prop, lang);
 
         // Price display logic (New enhanced version based on Inquiry action)
         const priceContents = [];
@@ -990,13 +1064,26 @@ export function buildPropertyCarousel(
             contents: [
               {
                 type: "text",
-                text: title,
+                text: carouselHeadline,
                 weight: "bold",
                 size: "sm",
                 wrap: true,
                 maxLines: 2,
-                color: "#333333",
+                color: "#1E3A5F",
               },
+              ...(carouselSubHeadline
+                ? [
+                    {
+                      type: "text" as const,
+                      text: carouselSubHeadline,
+                      size: "xxs" as const,
+                      color: "#888888",
+                      wrap: true,
+                      maxLines: 1,
+                      margin: "xs" as const,
+                    },
+                  ]
+                : []),
               // Price Section
               {
                 type: "box",
@@ -1706,17 +1793,10 @@ export function buildSocialPostFlex(
   // Final sanitize via shared helper
   propertyUrl = ensureHttps(propertyUrl);
 
-  // Localized Title
-  const title =
-    (lang === "th"
-      ? prop.title
-      : lang === "en"
-        ? prop.title_en
-        : lang === "cn"
-          ? prop.title_cn
-          : prop.title_ru) ||
-    prop.title ||
-    "—";
+  // Localized Headline: EN prominent + (TH) secondary line
+  const { headline: socialHeadline, subHeadline: socialSubHeadline } =
+    resolveFlexPropertyHeadline(prop, lang);
+  const title = socialHeadline;
 
 
   const propertyTypeLabel_I18N: Record<string, Record<string, string>> = {
@@ -1889,12 +1969,24 @@ export function buildSocialPostFlex(
       contents: [
         {
           type: "text",
-          text: `🔥 ${title}`,
+          text: `🔥 ${socialHeadline}`,
           weight: "bold",
           size: "lg",
           wrap: true,
           color: "#1E3A5F",
         },
+        ...(socialSubHeadline
+          ? [
+              {
+                type: "text" as const,
+                text: socialSubHeadline,
+                size: "xs" as const,
+                color: "#888888",
+                wrap: true,
+                margin: "xs" as const,
+              },
+            ]
+          : []),
         {
           type: "box",
           layout: "horizontal",
@@ -2248,32 +2340,9 @@ export function buildPropertyCardFlexMessage(
   };
   const propEmoji = propTypeEmojiMap[ptKey] || "🏠";
 
-  // Project / Main Headline
-  const thProject = prop.project_name?.trim();
-  const enProject = prop.project_name_en?.trim();
-  const thTitle = prop.title?.trim();
-  const enTitle = prop.title_en?.trim();
-
-  let displayHeadline = "";
-  if (lang === "th") {
-    if (thProject) {
-      displayHeadline = enProject && enProject.toLowerCase() !== thProject.toLowerCase()
-        ? `${thProject} (${enProject})`
-        : thProject;
-    } else if (thTitle) {
-      displayHeadline = enTitle && enTitle.toLowerCase() !== thTitle.toLowerCase()
-        ? `${thTitle} (${enTitle})`
-        : thTitle;
-    } else {
-      displayHeadline = enProject || enTitle || title;
-    }
-  } else if (lang === "en") {
-    displayHeadline = enProject || enTitle || thProject || thTitle || title;
-  } else if (lang === "cn") {
-    displayHeadline = prop.project_name_cn || prop.title_cn || enProject || thProject || title;
-  } else {
-    displayHeadline = prop.project_name_ru || prop.title_ru || enProject || thProject || title;
-  }
+  // Project / Main Headline (EN prominent + (TH) secondary line)
+  const { headline: displayHeadline, subHeadline: displaySubHeadline } =
+    resolveFlexPropertyHeadline(prop, lang);
 
   // Clean Badge Subtitle (Deal Type + Property Type)
   const subtitle = [
@@ -2431,15 +2500,34 @@ export function buildPropertyCardFlexMessage(
           color: isRent ? "#2563EB" : "#059669",
           weight: "bold",
         },
-        // Main Headline: Colored & Bold Project Name
+        // Main Headline: Prominent EN Project Name + Secondary (TH) Line Below
         {
-          type: "text",
-          text: mainHeadline,
-          weight: "bold",
-          size: "lg",
-          wrap: true,
-          maxLines: 2,
-          color: (thProject || enProject) ? "#1E40AF" : "#0F172A",
+          type: "box",
+          layout: "vertical",
+          spacing: "xs",
+          contents: [
+            {
+              type: "text",
+              text: mainHeadline,
+              weight: "bold",
+              size: "lg",
+              wrap: true,
+              maxLines: 2,
+              color: (prop.project_name || prop.project_name_en) ? "#1E40AF" : "#0F172A",
+            },
+            ...(displaySubHeadline
+              ? [
+                  {
+                    type: "text" as const,
+                    text: displaySubHeadline,
+                    size: "xs" as const,
+                    color: "#64748B",
+                    wrap: true,
+                    maxLines: 1,
+                  },
+                ]
+              : []),
+          ],
         },
         // Price Highlight (Red & Large)
         {

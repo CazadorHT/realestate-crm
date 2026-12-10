@@ -248,6 +248,7 @@ export async function getLeadMessagesAction(
   leadId: string,
   offset: number = 0,
   limit: number = 20,
+  after?: string,
 ): Promise<ActionResponse<OmniMessage[]>> {
   try {
     const { supabase, tenantId } = await requireAuthContext();
@@ -283,6 +284,10 @@ export async function getLeadMessagesAction(
         created_at
       `)
       .or(`identity_id.eq.${lead.identity_id},and(identity_id.is.null,platform.eq.${lead.source || "OTHER"},created_at.gte.${lead.created_at || "1970-01-01"})`);
+
+    if (after) {
+      msgQuery = msgQuery.gt("created_at", after);
+    }
 
     const { data: rawMessages, error } = await msgQuery
       .order("created_at", { ascending: false })
@@ -699,16 +704,23 @@ export async function sendPropertyCardAction(
       property.title ||
       "—";
 
+    const thProject = property.project_name?.trim() || null;
+    const enProject = property.project_name_en?.trim() || null;
     const localizedProjectName =
-      (lang === "en"
-        ? property.project_name_en
+      lang === "en"
+        ? enProject || thProject
         : lang === "cn"
-          ? property.project_name_cn
+          ? property.project_name_cn || enProject || thProject
           : lang === "ru"
-            ? property.project_name_ru
-            : property.project_name) ||
-      property.project_name ||
-      null;
+            ? property.project_name_ru || enProject || thProject
+            : enProject || thProject;
+    const localizedProjectSubName =
+      lang === "th" &&
+      enProject &&
+      thProject &&
+      thProject.toLowerCase() !== enProject.toLowerCase()
+        ? `(${thProject})`
+        : null;
 
     const rawArea = (lang === "en" ? (property.popular_area_en || property.popular_area) : property.popular_area) || "";
     const rawProv = (lang === "en" ? (property.province_en || property.province) : property.province) || "";
@@ -809,6 +821,7 @@ export async function sendPropertyCardAction(
         price_text: formattedPrice,
         specs,
         project_name: localizedProjectName,
+        project_name_sub: localizedProjectSubName,
         listing_type: property.listing_type || null,
         property_type: property.property_type || null,
         bedrooms: property.bedrooms || null,

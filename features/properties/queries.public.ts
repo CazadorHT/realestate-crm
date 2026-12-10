@@ -5,6 +5,7 @@ import type { PropertyWithImages, PropertyType } from "./types";
 const BOT_SELECT_FIELDS = `
   id,
   slug,
+  project_id,
   title,
   title_en,
   title_cn,
@@ -25,6 +26,49 @@ const BOT_SELECT_FIELDS = `
   popular_area,
   property_type
 `;
+
+async function attachProjectNames<T extends Record<string, any>>(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  rows: T[],
+): Promise<
+  Array<
+    T & {
+      project_name?: string | null;
+      project_name_en?: string | null;
+      project_name_cn?: string | null;
+      project_name_ru?: string | null;
+    }
+  >
+> {
+  const projectIds = Array.from(
+    new Set(rows.map((r) => r.project_id).filter((id): id is string => Boolean(id))),
+  );
+  if (projectIds.length === 0) return rows;
+
+  const { data: projects } = await supabase
+    .from("projects")
+    .select("id, name")
+    .in("id", projectIds);
+
+  const projMap = new Map<string, Record<string, string>>();
+  for (const p of projects || []) {
+    if (p.id && p.name && typeof p.name === "object") {
+      projMap.set(p.id, p.name as Record<string, string>);
+    }
+  }
+
+  return rows.map((row) => {
+    const nameObj = row.project_id ? projMap.get(row.project_id) : undefined;
+    if (!nameObj) return row;
+    return {
+      ...row,
+      project_name: nameObj.th || null,
+      project_name_en: nameObj.en || null,
+      project_name_cn: nameObj.cn || null,
+      project_name_ru: nameObj.ru || null,
+    };
+  });
+}
 
 function sortPropertyImages<
   T extends { property_images?: { sort_order?: number | null }[] | null },
@@ -106,6 +150,8 @@ export async function searchPropertiesForBot(query: string, limit = 5) {
     .from("properties")
     .select(`
       id,
+      slug,
+      project_id,
       title,
       title_en,
       title_cn,
@@ -132,7 +178,7 @@ export async function searchPropertiesForBot(query: string, limit = 5) {
     return [];
   }
 
-  return sortPropertyImages(data || []);
+  return attachProjectNames(supabase, sortPropertyImages(data || []));
 }
 
 export async function getActivePropertyTypes(): Promise<string[]> {
@@ -213,7 +259,7 @@ export async function searchByTypeAndArea(propertyType: string, area: string, li
     return timeB - timeA;
   });
 
-  return sortPropertyImages(sortedByTime);
+  return attachProjectNames(supabase, sortPropertyImages(sortedByTime));
 }
 
 export async function getHotProperties(limit = 10) {
@@ -237,7 +283,7 @@ export async function getHotProperties(limit = 10) {
     return timeB - timeA;
   });
 
-  return sortPropertyImages(sortedByTime);
+  return attachProjectNames(supabase, sortPropertyImages(sortedByTime));
 }
 
 export async function getPopularAreaTranslations() {

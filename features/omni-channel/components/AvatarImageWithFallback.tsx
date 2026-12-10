@@ -39,6 +39,7 @@ export function AvatarImageWithFallback({
       alt={alt}
       className={className}
       loading="lazy"
+      referrerPolicy="no-referrer"
       onError={() => {
         setHasError(true);
       }}

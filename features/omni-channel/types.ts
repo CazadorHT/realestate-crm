@@ -32,6 +32,7 @@ export interface Conversation {
   identity_id: string;
   full_name: string;
   avatar_url?: string | null;
+  assigned_to?: string | null;
   source: string | null;
   tenant_id: string | null;
   note: string | null;

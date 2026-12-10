@@ -21,6 +21,7 @@ import { FaComment, FaFacebook, FaGlobe, FaInstagram, FaLine } from "react-icons
 import { useTenant } from "@/components/providers/TenantProvider";
 import { Conversation } from "../types";
 import { AvatarImageWithFallback } from "./AvatarImageWithFallback";
+import { formatMessagePreview } from "../flex-preview";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { Badge } from "@/components/ui/badge";
 import { useState } from "react";
@@ -214,7 +215,7 @@ export function ConversationList({
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] text-slate-500 truncate font-medium">
-                    {lastMsg ? lastMsg.content : (isEn ? "Start conversation" : "เริ่มการสนทนา")}
+                    {lastMsg ? formatMessagePreview(lastMsg.content) : (isEn ? "Start conversation" : "เริ่มการสนทนา")}
                   </p>
                 </div>
                   <div className="flex items-center justify-end gap-2">

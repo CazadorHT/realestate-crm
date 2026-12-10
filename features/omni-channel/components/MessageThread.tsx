@@ -51,6 +51,7 @@ import { toast } from "sonner";
 import { playChatPop } from "@/lib/audio";
 import { OmniMessage, Conversation } from "../types";
 import { AvatarImageWithFallback } from "./AvatarImageWithFallback";
+import { parseRawLineFlexMessage } from "../flex-preview";
 import { PropertyShareDialog } from "./PropertyShareDialog";
 import { ConversationDetailPanel } from "./ConversationDetailPanel";
 import { LeadSmartMatch } from "@/features/smart-match/components/LeadSmartMatch";
@@ -61,6 +62,85 @@ import { useLanguage } from "@/components/providers/LanguageProvider";
 
 export interface OptimisticMessage extends OmniMessage {
   status?: "sending" | "sent" | "error";
+}
+
+function FlexCardImageGrid({
+  images,
+  alt,
+  badgeLeft,
+  badgeRight,
+}: {
+  images: string[];
+  alt: string;
+  badgeLeft?: string | null;
+  badgeRight?: string | null;
+}) {
+  const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
+  const validImages = images.filter((url) => url && !brokenUrls[url]);
+
+  if (validImages.length === 0) return null;
+
+  const markBroken = (url: string) => {
+    setBrokenUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
+
+  if (validImages.length === 1) {
+    return (
+      <div className="w-full h-44 bg-slate-100 overflow-hidden relative">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={validImages[0]}
+          alt={alt}
+          className="w-full h-full object-cover"
+          loading="lazy"
+          onError={() => markBroken(validImages[0])}
+        />
+        {badgeLeft && (
+          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 text-[9px] font-bold text-white uppercase tracking-wider">
+            {badgeLeft}
+          </span>
+        )}
+        {badgeRight && (
+          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/75 text-[10px] font-bold text-white">
+            {badgeRight}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-2 gap-0.5 bg-slate-100 relative">
+      {validImages.slice(0, 4).map((imgUrl, imgIdx) => (
+        <div
+          key={imgUrl}
+          className={cn(
+            "bg-slate-200 overflow-hidden relative",
+            validImages.length === 3 && imgIdx === 0 ? "col-span-2 h-28 sm:h-32" : "h-20 sm:h-24",
+          )}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={imgUrl}
+            alt={alt}
+            className="w-full h-full object-cover"
+            loading="lazy"
+            onError={() => markBroken(imgUrl)}
+          />
+        </div>
+      ))}
+      {badgeLeft && (
+        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 text-[9px] font-bold text-white uppercase tracking-wider">
+          {badgeLeft}
+        </span>
+      )}
+      {badgeRight && (
+        <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/75 text-[10px] font-bold text-white">
+          {badgeRight}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function MessageThread({ lead }: { lead: Conversation }) {
@@ -155,9 +235,10 @@ export function MessageThread({ lead }: { lead: Conversation }) {
           setMessages(newMessages.reverse());
           setOffset(newMessages.length);
         } else {
-          // Scroll Anchoring: Save scroll height before prepending
+          // Scroll Anchoring: Save scroll height & scrollTop before prepending older messages
           const scrollContainer = scrollRef.current;
           const oldHeight = scrollContainer?.scrollHeight || 0;
+          const oldScrollTop = scrollContainer?.scrollTop || 0;
 
           setMessages((prev) => {
             const merged = [...newMessages.reverse(), ...prev];
@@ -169,11 +250,14 @@ export function MessageThread({ lead }: { lead: Conversation }) {
           
           setOffset((prev) => prev + newMessages.length);
 
-          // Restore scroll position after DOM update
+          // Restore scroll position only if older messages actually expanded the container height
           requestAnimationFrame(() => {
             if (scrollContainer) {
               const newHeight = scrollContainer.scrollHeight;
-              scrollContainer.scrollTop = newHeight - oldHeight;
+              const delta = newHeight - oldHeight;
+              if (delta > 0) {
+                scrollContainer.scrollTop = oldScrollTop + delta;
+              }
             }
           });
         }
@@ -186,6 +270,43 @@ export function MessageThread({ lead }: { lead: Conversation }) {
     } finally {
       setIsLoading(false);
       setIsLoadingMore(false);
+    }
+  };
+
+  const latestMsgTimeRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    latestMsgTimeRef.current = last?.created_at || undefined;
+  }, [messages]);
+
+  // Incremental silent refresh for tab focus / realtime reconnect:
+  // Only fetches messages NEWER than the latest message (0 rows / ~0 bytes egress when idle!)
+  const refreshLatestMessages = async () => {
+    try {
+      const afterTs = latestMsgTimeRef.current;
+      const result = await getLeadMessagesAction(lead.id, 0, afterTs ? 20 : 15, afterTs);
+      if (!result.success || !result.messages || result.messages.length === 0) return;
+      const latestMessages = result.messages.map((m) => ({
+        ...m,
+        direction:
+          m.direction === "OUTGOING" || (m.direction as any) === 1
+            ? ("OUTGOING" as const)
+            : ("INCOMING" as const),
+        status: "sent" as const,
+      }));
+      setMessages((prev) => {
+        const map = new Map(prev.map((m) => [m.id, m]));
+        for (const msg of latestMessages) {
+          map.set(msg.id, msg);
+        }
+        return Array.from(map.values()).sort(
+          (a, b) =>
+            new Date(a.created_at || 0).getTime() -
+            new Date(b.created_at || 0).getTime(),
+        );
+      });
+    } catch (err) {
+      console.error("[MessageThread] refreshLatestMessages error:", err);
     }
   };
 
@@ -274,7 +395,7 @@ export function MessageThread({ lead }: { lead: Conversation }) {
             console.error("[MessageThread] Realtime payload error:", err);
           }
         },
-        onRefresh: fetchHistory,
+        onRefresh: refreshLatestMessages,
         onPresence: (state) => {
           const users = Object.values(state).flat();
           setPresentUsers(users);
@@ -869,6 +990,7 @@ export function MessageThread({ lead }: { lead: Conversation }) {
             const isReply = msg.payload?.comment_reply;
             const isOutgoing = msg.direction === "OUTGOING" || msg.direction === 1;
             const isPropertyCard = msg.payload?.property_card === true;
+            const rawFlex = !isPropertyCard ? parseRawLineFlexMessage(msg.content) : null;
             const imageUrl = msg.payload?.image_url;
 
             // Distinguish AI Bot vs Human Admin
@@ -945,40 +1067,22 @@ export function MessageThread({ lead }: { lead: Conversation }) {
                     </div>
                   )}
 
-                  <div className="group relative flex items-end gap-2">
+                  <div className="group relative flex items-end gap-2 max-w-full min-w-0">
                     {/* Property Card Bubble (Flex-style in CRM) */}
                     {isPropertyCard ? (
                       <div className="rounded-2xl bg-white border border-slate-200 shadow-md max-w-xs sm:max-w-sm overflow-hidden text-slate-800 space-y-0">
-                        {/* 2x2 Photo Grid or Hero Photo */}
-                        {Array.isArray(msg.payload?.images) && msg.payload.images.length >= 4 ? (
-                          <div className="grid grid-cols-2 gap-0.5 bg-slate-100 relative">
-                            {msg.payload.images.slice(0, 4).map((imgUrl: string, imgIdx: number) => (
-                              <div key={imgIdx} className="h-20 sm:h-24 bg-slate-200 overflow-hidden relative">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={imgUrl} alt="Property" className="w-full h-full object-cover" />
-                              </div>
-                            ))}
-                            {msg.payload.property_code && (
-                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 text-[9px] font-bold text-white uppercase tracking-wider">
-                                {msg.payload.property_code}
-                              </span>
-                            )}
-                          </div>
-                        ) : msg.payload?.image_url ? (
-                          <div className="w-full h-44 bg-slate-100 overflow-hidden relative">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={msg.payload.image_url}
-                              alt={msg.payload.title || "Property"}
-                              className="w-full h-full object-cover"
-                            />
-                            {msg.payload.property_code && (
-                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 text-[9px] font-bold text-white uppercase tracking-wider">
-                                {msg.payload.property_code}
-                              </span>
-                            )}
-                          </div>
-                        ) : null}
+                        {/* 2x2 Photo Grid or Hero Photo (auto-reflows if a temp social-cover expires) */}
+                        <FlexCardImageGrid
+                          images={
+                            Array.isArray(msg.payload?.images) && msg.payload.images.length > 0
+                              ? msg.payload.images
+                              : msg.payload?.image_url
+                                ? [msg.payload.image_url]
+                                : []
+                          }
+                          alt={msg.payload?.title || "Property"}
+                          badgeLeft={msg.payload?.property_code || null}
+                        />
 
                         {/* Card Details Body */}
                         {(() => {
@@ -1032,10 +1136,17 @@ export function MessageThread({ lead }: { lead: Conversation }) {
                                 </p>
                               )}
 
-                              {/* Main Headline: Colored Project Name with Emoji */}
-                              <h4 className="font-extrabold text-sm text-blue-950 line-clamp-1 leading-snug">
-                                {`${propEmoji} ${msg.payload?.project_name || msg.payload?.title || msg.content}`}
-                              </h4>
+                              {/* Main Headline: Prominent EN Project Name + Secondary (TH) Line */}
+                              <div>
+                                <h4 className="font-extrabold text-sm text-blue-950 line-clamp-1 leading-snug">
+                                  {`${propEmoji} ${msg.payload?.project_name || msg.payload?.title || msg.content}`}
+                                </h4>
+                                {(msg.payload as any)?.project_name_sub && (
+                                  <p className="text-[11px] font-medium text-slate-400 line-clamp-1 leading-tight mt-0.5">
+                                    {(msg.payload as any).project_name_sub}
+                                  </p>
+                                )}
+                              </div>
 
                               {/* Red Bold Price */}
                               <p className="text-base font-extrabold text-rose-600">
@@ -1080,11 +1191,74 @@ export function MessageThread({ lead }: { lead: Conversation }) {
                           );
                         })()}
                       </div>
+                    ) : rawFlex ? (
+                      /* Legacy / Raw LINE Flex Message JSON rendered cleanly as a Flex Card */
+                      <div className="rounded-2xl bg-white border border-slate-200 shadow-md w-full max-w-xs sm:max-w-sm overflow-hidden text-slate-800">
+                        <FlexCardImageGrid
+                          images={rawFlex.images}
+                          alt={rawFlex.title}
+                          badgeRight={
+                            rawFlex.badgeCount && rawFlex.badgeCount > 1
+                              ? `+${rawFlex.badgeCount - 1} ${isEn ? "more" : "รายการ"}`
+                              : null
+                          }
+                        />
+
+                        <div className="p-3.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            {rawFlex.subtitle && (
+                              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide truncate">
+                                {rawFlex.subtitle}
+                              </p>
+                            )}
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-bold">
+                              LINE Flex
+                            </span>
+                          </div>
+
+                          <h4 className="font-extrabold text-sm text-blue-950 line-clamp-2 leading-snug">
+                            {rawFlex.title}
+                          </h4>
+
+                          {rawFlex.price && (
+                            <p className="text-sm font-extrabold text-rose-600 leading-snug">
+                              {rawFlex.price}
+                            </p>
+                          )}
+
+                          {rawFlex.location && (
+                            <p className="text-xs text-slate-500 font-medium flex items-center gap-1">
+                              <span>📍</span>
+                              <span className="truncate">{rawFlex.location}</span>
+                            </p>
+                          )}
+
+                          {rawFlex.specs && (
+                            <div className="pt-1.5 border-t border-slate-100 text-xs text-slate-600 font-medium">
+                              {rawFlex.specs}
+                            </div>
+                          )}
+
+                          {rawFlex.uri && (
+                            <div className="pt-2">
+                              <a
+                                href={rawFlex.uri}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold transition-all shadow-xs"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>{isEn ? "View Details" : "ดูรายละเอียด"}</span>
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     ) : (
                       /* Standard Message Bubble with Bot vs Admin Color Themes */
                       <div
                         className={cn(
-                          "px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed shadow-xs transition-all space-y-2",
+                          "px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed shadow-xs transition-all space-y-2 max-w-full min-w-0",
                           isBot
                             ? "bg-blue-100 text-blue-950 border border-blue-200/80 rounded-tr-none font-medium"
                             : isAdmin
@@ -1111,7 +1285,7 @@ export function MessageThread({ lead }: { lead: Conversation }) {
                           </div>
                         )}
 
-                        <div>{msg.content}</div>
+                        <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.content}</div>
                       </div>
                     )}
 

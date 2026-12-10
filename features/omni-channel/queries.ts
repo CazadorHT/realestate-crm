@@ -21,6 +21,7 @@ export async function getInboxConversationsQuery(): Promise<Conversation[]> {
       id,
       source,
       tenant_id,
+      assigned_to,
       utm_data,
       ai_summary,
       identity:identities_v3!crm_leads_v3_identity_id_fkey!inner (
@@ -68,6 +69,7 @@ export async function getInboxConversationsQuery(): Promise<Conversation[]> {
     id: string;
     source: string | null;
     tenant_id: string | null;
+    assigned_to: string | null;
     utm_data: Json | null;
     ai_summary: string | null;
     identity: {
@@ -117,16 +119,34 @@ export async function getInboxConversationsQuery(): Promise<Conversation[]> {
       });
 
       const latestMsg = sortedComms[0];
-      const latestPayload = (latestMsg?.payload as Record<string, any>) || null;
-      const compactPayload =
-        !identity?.avatar_url && (latestPayload?.profile?.pictureUrl || latestPayload?.pictureUrl)
-          ? {
-              ...(latestPayload?.profile?.pictureUrl
-                ? { profile: { pictureUrl: latestPayload.profile.pictureUrl } }
-                : {}),
-              ...(latestPayload?.pictureUrl ? { pictureUrl: latestPayload.pictureUrl } : {}),
-            }
-          : null;
+
+      // Resolve customer avatar from 3 sources (so existing LINE/IG customers show immediately even after admin replies):
+      // 1. identities_v3.avatar_url
+      // 2. Any recent message payload.profile.pictureUrl / payload.pictureUrl
+      // 3. Legacy LINE webhook note ("Photo: https://...")
+      let resolvedAvatarUrl: string | null = identity?.avatar_url || null;
+      if (!resolvedAvatarUrl) {
+        for (const msg of sortedComms) {
+          const p = (msg?.payload as Record<string, any>) || null;
+          const candidate = p?.profile?.pictureUrl || p?.pictureUrl || p?.profile?.profile_pic;
+          if (typeof candidate === "string" && candidate.startsWith("http")) {
+            resolvedAvatarUrl = candidate;
+            break;
+          }
+        }
+      }
+      if (!resolvedAvatarUrl) {
+        const prefsObj = (utmData.preferences as Record<string, any>) || {};
+        const noteStr = typeof prefsObj.note === "string" ? prefsObj.note : "";
+        const photoMatch = noteStr.match(/Photo:\s*(https?:\/\/[^\s\n]+)/i);
+        if (photoMatch?.[1]) {
+          resolvedAvatarUrl = photoMatch[1];
+        }
+      }
+
+      const compactPayload = resolvedAvatarUrl
+        ? { profile: { pictureUrl: resolvedAvatarUrl } }
+        : null;
 
       const omniMessages = latestMsg
         ? [
@@ -150,7 +170,8 @@ export async function getInboxConversationsQuery(): Promise<Conversation[]> {
         id: lead.id,
         identity_id: identity?.id || "",
         full_name: decrypt(rawDisplayName) || rawDisplayName,
-        avatar_url: identity?.avatar_url || null,
+        avatar_url: resolvedAvatarUrl,
+        assigned_to: lead.assigned_to || null,
         source: lead.source,
         tenant_id: lead.tenant_id,
         note: rawNote ? decrypt(rawNote) || rawNote : null,

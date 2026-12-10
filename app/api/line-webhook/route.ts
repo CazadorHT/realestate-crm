@@ -775,11 +775,12 @@ async function handleIncomingChannelMessage(
 
   const { data: leadRow } = await supabase
     .from("crm_leads_v3")
-    .select("id, tenant_id, utm_data, ai_summary, identity:identities_v3!crm_leads_v3_identity_id_fkey!inner(display_name)")
+    .select("id, identity_id, tenant_id, utm_data, ai_summary, identity:identities_v3!crm_leads_v3_identity_id_fkey!inner(display_name)")
     .eq("identity.social_links->>line_id_hash", lineIdHash)
     .maybeSingle();
 
   let activeLeadId = leadRow?.id;
+  let activeIdentityId = leadRow?.identity_id;
   const currentUtmData = (leadRow?.utm_data as Record<string, any>) || {};
   const currentPrefs = currentUtmData.preferences || {};
   const currentNote = currentPrefs.note || leadRow?.ai_summary || "";
@@ -805,6 +806,7 @@ async function handleIncomingChannelMessage(
         category: 2, // External
         role: "LEAD",
         display_name: encryptedDisplayName,
+        avatar_url: profile?.pictureUrl || null,
         line_id: encryptedLineId,
         social_links: {
           line_id_hash: lineIdHash,
@@ -849,6 +851,7 @@ async function handleIncomingChannelMessage(
       return;
     }
     activeLeadId = newLead.id;
+    activeIdentityId = newIdentity.id;
   }
 
   // Log Message
@@ -856,11 +859,19 @@ async function handleIncomingChannelMessage(
     let profile = null;
     try {
       profile = await getLineProfile(userId);
-      // 🔥 Update Lead Photo correctly
+      // 🔥 Persist LINE avatar directly onto identities_v3.avatar_url
       if (profile?.pictureUrl) {
+        if (activeIdentityId) {
+          await supabase
+            .from("identities_v3")
+            .update({ avatar_url: profile.pictureUrl })
+            .eq("id", activeIdentityId);
+        }
         const updatedPrefs = {
           ...currentPrefs,
-          note: `Photo: ${profile.pictureUrl}\n\n${currentNote}`
+          note: currentNote.includes(profile.pictureUrl)
+            ? currentNote
+            : `Photo: ${profile.pictureUrl}\n\n${currentNote}`,
         };
         await supabase
           .from("crm_leads_v3")

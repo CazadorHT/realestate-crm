@@ -75,6 +75,14 @@ const nextConfig: NextConfig = {
         },
         {
           protocol: "https",
+          hostname: "**.line-scdn.net",
+        },
+        {
+          protocol: "https",
+          hostname: "**.cdninstagram.com",
+        },
+        {
+          protocol: "https",
           hostname: "cdn.vccasset.com",
         },
         {

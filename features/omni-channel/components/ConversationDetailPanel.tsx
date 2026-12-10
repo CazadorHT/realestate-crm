@@ -91,7 +91,9 @@ export function ConversationDetailPanel({
   useEffect(() => {
     const prefs = (lead.preferences as any) || {};
     setTags(prefs.tags || []);
-    setAssignedTo(lead.assigned_to || null);
+    if (lead.assigned_to !== undefined) {
+      setAssignedTo(lead.assigned_to || null);
+    }
     setInternalNotes(Array.isArray(prefs.internal_notes) ? prefs.internal_notes : []);
     setIsAddingTag(false);
     setIsAddingNote(false);
@@ -250,7 +252,11 @@ export function ConversationDetailPanel({
         <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
           <div className="relative h-12 w-12 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 overflow-hidden shadow-inner text-slate-400 shrink-0">
             <AvatarImageWithFallback
-              src={lead.avatar_url}
+              src={
+                lead.avatar_url ||
+                lead.communications_hub_v3?.[0]?.payload?.profile?.pictureUrl ||
+                lead.communications_hub_v3?.[0]?.payload?.pictureUrl
+              }
               alt={lead.full_name || "Avatar"}
             />
           </div>

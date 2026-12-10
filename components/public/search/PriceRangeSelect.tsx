@@ -646,7 +646,7 @@ export function PriceRangeSelect({
       <PopoverContent
         align={align}
         sideOffset={6}
-        className="w-[360px] p-4 rounded-2xl border border-slate-200/80 bg-white shadow-xl z-50 animate-in fade-in-0 zoom-in-95"
+        className="w-[360px] p-4 rounded-2xl border border-slate-200/80 bg-white shadow-xl z-200 animate-in fade-in-0 zoom-in-95"
       >
         {FilterContent}
       </PopoverContent>
