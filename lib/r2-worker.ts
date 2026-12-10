@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
 
@@ -301,4 +302,116 @@ export async function fetchPropertyImageBuffer(
   }
 
   return null;
+}
+
+export interface SignedR2UploadOptions {
+  expiresInSeconds?: number;
+  contentType?: string;
+  maxBytes?: number;
+}
+
+export interface SignedR2UploadResult {
+  uploadUrl: string;
+  publicUrl: string;
+  r2Key: string;
+  expiresAt: number;
+  contentType: string;
+  maxBytes: number;
+}
+
+/**
+ * Builds the canonical HMAC-SHA256 signing string shared between Vercel (signer)
+ * and Cloudflare Worker `supabase-media-proxy` (verifier).
+ */
+export function buildSignedR2CanonicalString(params: {
+  r2Key: string;
+  contentType: string;
+  maxBytes: number;
+  exp: number;
+}): string {
+  return `PUT\n${params.r2Key}\n${params.contentType}\n${params.maxBytes}\n${params.exp}`;
+}
+
+/**
+ * Issues a short-lived HMAC-SHA256 signed upload URL targeting Cloudflare Worker
+ * `PUT /internal/r2-signed/<r2Key>` so browsers/extensions can upload WebP images
+ * directly to Cloudflare R2 with 0 Vercel image CPU and without exposing R2_WORKER_SECRET.
+ */
+export function createSignedR2UploadUrl(
+  r2Key: string,
+  options?: SignedR2UploadOptions
+): SignedR2UploadResult | null {
+  const secret = getR2WorkerSecret();
+  if (!secret) return null;
+
+  const cleanKey = r2Key.trim().replace(/^\/+/, "");
+  if (!cleanKey || cleanKey.includes("..")) return null;
+
+  const expiresInSeconds = Math.max(30, Math.min(options?.expiresInSeconds ?? 300, 900));
+  const contentType = (options?.contentType || "image/webp").trim().toLowerCase();
+  const maxBytes = Math.max(1024, Math.min(options?.maxBytes ?? 5 * 1024 * 1024, 15 * 1024 * 1024));
+  const exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
+
+  const canonical = buildSignedR2CanonicalString({
+    r2Key: cleanKey,
+    contentType,
+    maxBytes,
+    exp,
+  });
+  const sig = createHmac("sha256", secret).update(canonical).digest("hex");
+
+  const encodedKey = encodeR2Path(cleanKey);
+  const workerOrigin = getInternalWorkerOrigin();
+  const cdnOrigin = getCdnOrigin();
+
+  const qs = new URLSearchParams({
+    exp: String(exp),
+    ct: contentType,
+    max: String(maxBytes),
+    sig,
+  });
+
+  const uploadUrl = `${workerOrigin}/internal/r2-signed/${encodedKey}?${qs.toString()}`;
+  const publicUrl = cleanKey.startsWith("cache/")
+    ? `${cdnOrigin}/${encodedKey}`
+    : `${cdnOrigin}/storage/v1/object/public/${encodedKey}`;
+
+  return {
+    uploadUrl,
+    publicUrl,
+    r2Key: cleanKey,
+    expiresAt: exp,
+    contentType,
+    maxBytes,
+  };
+}
+
+/**
+ * Constant-time verification helper (mirrors the Cloudflare Worker Web Crypto check).
+ */
+export function verifySignedR2UploadSignature(params: {
+  r2Key: string;
+  contentType: string;
+  maxBytes: number;
+  exp: number;
+  sig: string;
+  nowEpochSeconds?: number;
+}): boolean {
+  const secret = getR2WorkerSecret();
+  if (!secret) return false;
+  const now = params.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(params.exp) || params.exp < now) return false;
+  if (!/^[0-9a-f]{64}$/i.test(params.sig)) return false;
+
+  const canonical = buildSignedR2CanonicalString({
+    r2Key: params.r2Key,
+    contentType: params.contentType,
+    maxBytes: params.maxBytes,
+    exp: params.exp,
+  });
+  const expected = createHmac("sha256", secret).update(canonical).digest("hex");
+  const a = Buffer.from(expected, "hex");
+  const b = Buffer.from(params.sig.toLowerCase(), "hex");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
 }

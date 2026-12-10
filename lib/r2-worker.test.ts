@@ -7,6 +7,9 @@ import {
   uploadPropertyImageR2First,
   deletePropertyImagesFromR2,
   fetchPropertyImageBuffer,
+  buildSignedR2CanonicalString,
+  createSignedR2UploadUrl,
+  verifySignedR2UploadSignature,
 } from "./r2-worker";
 
 const mockUpload = vi.fn();
@@ -178,5 +181,143 @@ describe("lib/r2-worker edge cases", () => {
   it("deleteFromR2 returns false safely when secret is missing", async () => {
     delete process.env.R2_WORKER_SECRET;
     expect(await deleteFromR2("property-images/x.webp")).toBe(false);
+  });
+
+  it("createSignedR2UploadUrl issues valid HMAC-SHA256 URL matching Web Crypto verification and rejects tampering/expiry", async () => {
+    const signed = createSignedR2UploadUrl("property-images/vcc-import-v2/batch-1/01.webp", {
+      expiresInSeconds: 300,
+      contentType: "image/webp",
+      maxBytes: 5 * 1024 * 1024,
+    });
+    expect(signed).not.toBeNull();
+    const u = new URL(signed!.uploadUrl);
+    expect(u.origin).toBe("https://supabase-media-proxy.hunter-patarapol.workers.dev");
+    expect(u.pathname).toBe("/internal/r2-signed/property-images/vcc-import-v2/batch-1/01.webp");
+    expect(signed!.publicUrl).toBe(
+      "https://cdn.vccasset.com/storage/v1/object/public/property-images/vcc-import-v2/batch-1/01.webp"
+    );
+
+    const exp = Number(u.searchParams.get("exp"));
+    const ct = u.searchParams.get("ct")!;
+    const maxBytes = Number(u.searchParams.get("max"));
+    const sig = u.searchParams.get("sig")!;
+
+    // 1. Node constant-time verifier passes
+    expect(
+      verifySignedR2UploadSignature({
+        r2Key: signed!.r2Key,
+        contentType: ct,
+        maxBytes,
+        exp,
+        sig,
+      })
+    ).toBe(true);
+
+    // 2. Web Crypto verifier (exact Cloudflare Worker runtime API) passes
+    const canonical = buildSignedR2CanonicalString({ r2Key: signed!.r2Key, contentType: ct, maxBytes, exp });
+    const sigBytes = new Uint8Array(sig.match(/.{2}/g)!.map((b) => parseInt(b, 16)));
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode("test-secret-256"),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    const webCryptoValid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      sigBytes,
+      new TextEncoder().encode(canonical)
+    );
+    expect(webCryptoValid).toBe(true);
+
+    // 3. Rejects tampered key, tampered maxBytes, and expired timestamp
+    expect(
+      verifySignedR2UploadSignature({
+        r2Key: "property-images/vcc-import-v2/batch-1/02.webp",
+        contentType: ct,
+        maxBytes,
+        exp,
+        sig,
+      })
+    ).toBe(false);
+    expect(
+      verifySignedR2UploadSignature({
+        r2Key: signed!.r2Key,
+        contentType: ct,
+        maxBytes: maxBytes + 1,
+        exp,
+        sig,
+      })
+    ).toBe(false);
+    expect(
+      verifySignedR2UploadSignature({
+        r2Key: signed!.r2Key,
+        contentType: ct,
+        maxBytes,
+        exp,
+        sig,
+        nowEpochSeconds: exp + 1,
+      })
+    ).toBe(false);
+
+    // 4. Rejects path traversal & missing secret
+    expect(createSignedR2UploadUrl("property-images/../secret.webp")).toBeNull();
+    delete process.env.R2_WORKER_SECRET;
+    expect(createSignedR2UploadUrl("property-images/vcc-import-v2/batch-1/01.webp")).toBeNull();
+  });
+
+  it("createSignedR2UploadUrl clamps extreme TTL/maxBytes, normalizes slashes, and rejects malformed signatures", () => {
+    const signedLow = createSignedR2UploadUrl("  ///property-images/vcc-import-v2/b/01.webp  ", {
+      expiresInSeconds: -50,
+      maxBytes: 10,
+      contentType: "IMAGE/WEBP",
+    });
+    expect(signedLow).not.toBeNull();
+    expect(signedLow!.r2Key).toBe("property-images/vcc-import-v2/b/01.webp");
+    expect(signedLow!.contentType).toBe("image/webp");
+    expect(signedLow!.maxBytes).toBe(1024); // clamped min
+
+    const signedHigh = createSignedR2UploadUrl("property-images/vcc-import-v2/b/02.webp", {
+      expiresInSeconds: 9999999,
+      maxBytes: 999999999,
+    });
+    expect(signedHigh).not.toBeNull();
+    expect(signedHigh!.maxBytes).toBe(15 * 1024 * 1024); // clamped max
+    const u = new URL(signedHigh!.uploadUrl);
+    const exp = Number(u.searchParams.get("exp"));
+    const sig = u.searchParams.get("sig")!;
+    // Clamped to <= 900s
+    expect(exp - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(901);
+
+    // Exact boundary exp === now is valid; uppercase hex is valid; non-hex / wrong length rejected
+    expect(
+      verifySignedR2UploadSignature({
+        r2Key: signedHigh!.r2Key,
+        contentType: "image/webp",
+        maxBytes: signedHigh!.maxBytes,
+        exp,
+        sig: sig.toUpperCase(),
+        nowEpochSeconds: exp,
+      })
+    ).toBe(true);
+    expect(
+      verifySignedR2UploadSignature({
+        r2Key: signedHigh!.r2Key,
+        contentType: "image/webp",
+        maxBytes: signedHigh!.maxBytes,
+        exp,
+        sig: "z".repeat(64),
+      })
+    ).toBe(false);
+    expect(
+      verifySignedR2UploadSignature({
+        r2Key: signedHigh!.r2Key,
+        contentType: "image/svg+xml",
+        maxBytes: signedHigh!.maxBytes,
+        exp,
+        sig,
+      })
+    ).toBe(false);
   });
 });

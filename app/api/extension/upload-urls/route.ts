@@ -5,6 +5,33 @@ import { requireAuthContext } from "@/lib/authz";
 
 export const maxDuration = 60;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_SIGNED_MAIN_BYTES = 5 * 1024 * 1024;
+const MAX_SIGNED_THUMB_BYTES = 1 * 1024 * 1024;
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
+async function isAuthorizedRequest(req: NextRequest): Promise<boolean> {
+  const expectedToken = process.env.VCC_EXTENSION_API_TOKEN?.trim();
+  const authHeader = req.headers.get("authorization") || "";
+  const provided = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (expectedToken && provided && provided === expectedToken) {
+    return true;
+  }
+  try {
+    const { user } = await requireAuthContext();
+    return Boolean(user);
+  } catch {
+    return false;
+  }
+}
 
 function isSafeExternalImageUrl(raw: string): boolean {
   try {
@@ -34,18 +61,94 @@ function isSafeExternalImageUrl(raw: string): boolean {
 
 export async function POST(req: NextRequest) {
   try {
-    const { user } = await requireAuthContext();
-    if (!user) {
-      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    const authorized = await isAuthorizedRequest(req);
+    if (!authorized) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401, headers: CORS_HEADERS });
     }
 
-    const body = (await req.json()) as { urls?: string[] };
+    const body = (await req.json()) as {
+      mode?: "signed" | "server";
+      count?: number;
+      urls?: string[];
+    };
+
+    // Fast path (0 sharp CPU on Vercel): Issue short-lived HMAC signed Worker upload URLs
+    // so the Chrome Extension can convert WebP locally and PUT directly to Cloudflare R2.
+    if (body.mode === "signed" || (typeof body.count === "number" && !Array.isArray(body.urls))) {
+      const requestedCount = Math.floor(Number(body.count || 0));
+      if (!Number.isFinite(requestedCount) || requestedCount < 1 || requestedCount > 30) {
+        return NextResponse.json(
+          { ok: false, error: "count must be between 1 and 30" },
+          { status: 400, headers: CORS_HEADERS },
+        );
+      }
+
+      const { createSignedR2UploadUrl, isR2WorkerConfigured } = await import("@/lib/r2-worker");
+      if (!isR2WorkerConfigured()) {
+        return NextResponse.json(
+          { ok: false, error: "R2 Worker is not configured on server" },
+          { status: 503, headers: CORS_HEADERS },
+        );
+      }
+
+      const batchId = randomUUID();
+      const expiresInSeconds = 300;
+      const uploads = [];
+
+      for (let i = 0; i < requestedCount; i++) {
+        const num = String(i + 1).padStart(2, "0");
+        const storagePath = `vcc-import-v2/${batchId}/${num}.webp`;
+        const thumbPath = `vcc-import-v2/${batchId}/${num}-thumb.webp`;
+        const mainSigned = createSignedR2UploadUrl(`property-images/${storagePath}`, {
+          expiresInSeconds,
+          contentType: "image/webp",
+          maxBytes: MAX_SIGNED_MAIN_BYTES,
+        });
+        const thumbSigned = createSignedR2UploadUrl(`property-images/${thumbPath}`, {
+          expiresInSeconds,
+          contentType: "image/webp",
+          maxBytes: MAX_SIGNED_THUMB_BYTES,
+        });
+
+        if (!mainSigned || !thumbSigned) {
+          return NextResponse.json(
+            { ok: false, error: "Failed to generate signed upload URLs" },
+            { status: 500, headers: CORS_HEADERS },
+          );
+        }
+
+        uploads.push({
+          index: i,
+          storagePath,
+          thumbPath,
+          mainUploadUrl: mainSigned.uploadUrl,
+          thumbUploadUrl: thumbSigned.uploadUrl,
+          publicUrl: mainSigned.publicUrl,
+          thumbPublicUrl: thumbSigned.publicUrl,
+        });
+      }
+
+      return NextResponse.json(
+        {
+          ok: true,
+          mode: "signed",
+          batchId,
+          expiresInSeconds,
+          uploads,
+        },
+        { headers: CORS_HEADERS },
+      );
+    }
+
     const uniqueUrls = Array.from(
       new Set((body.urls ?? []).filter((u) => typeof u === "string" && isSafeExternalImageUrl(u))),
     ).slice(0, 30);
 
     if (uniqueUrls.length === 0) {
-      return NextResponse.json({ ok: false, error: "ไม่พบลิงก์รูปภาพที่ถูกต้อง" }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: "ไม่พบลิงก์รูปภาพที่ถูกต้อง" },
+        { status: 400, headers: CORS_HEADERS },
+      );
     }
 
     const batchId = randomUUID();
@@ -113,16 +216,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      ok: uploadedPaths.length > 0,
-      paths: uploadedPaths,
-      count: uploadedPaths.length,
-    });
+    return NextResponse.json(
+      {
+        ok: uploadedPaths.length > 0,
+        paths: uploadedPaths,
+        count: uploadedPaths.length,
+      },
+      { headers: CORS_HEADERS },
+    );
   } catch (err) {
     console.error("[UploadUrls] Error:", err);
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "Upload failed" },
-      { status: 500 },
+      { status: 500, headers: CORS_HEADERS },
     );
   }
 }

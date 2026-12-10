@@ -57,7 +57,11 @@ interface ExtensionPolishRequest {
   phones?: string[];
   lineIds?: string[];
   images?: string[];
+  /** Pre-uploaded R2 storage paths (e.g. `vcc-import-v2/<uuid>/01.webp`) from direct client upload */
+  uploadedImagePaths?: string[];
 }
+
+const PREUPLOADED_IMPORT_PATH_RE = /^vcc-import-v2\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/\d{2}\.webp$/i;
 
 async function uploadImagesToStorage(
   imageUrls: string[],
@@ -661,7 +665,20 @@ ${rawText}
     }
 
     const draftId = randomUUID();
-    const uploadedImagePaths = await uploadImagesToStorage(body.images ?? [], draftId);
+    const preUploadedPaths = Array.from(
+      new Set(
+        (Array.isArray(body.uploadedImagePaths) ? body.uploadedImagePaths : [])
+          .map((p) => (typeof p === "string" ? p.trim().replace(/^\/+/, "") : ""))
+          .filter((p) => PREUPLOADED_IMPORT_PATH_RE.test(p)),
+      ),
+    ).slice(0, 30);
+
+    // If extension already uploaded WebP + thumb directly to Cloudflare R2 via signed Worker URLs,
+    // skip server-side fetch & sharp completely (0 Vercel image CPU). Otherwise fall back cleanly.
+    const uploadedImagePaths =
+      preUploadedPaths.length > 0
+        ? preUploadedPaths
+        : await uploadImagesToStorage(body.images ?? [], draftId);
 
     // Auto-detect all Step 2 Special Features (AI special_features + negation-safe Thai/EN regex)
     const ALLOWED_SPECIAL_FEATURES = new Set<string>([
