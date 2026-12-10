@@ -27,6 +27,7 @@ describe("Blogs Module - Bulk Actions (เทสโหดๆ แบบไม่�
 
     vi.doMock("next/cache", () => ({
       revalidatePath: vi.fn(),
+      revalidateTag: vi.fn(),
     }));
 
     const actions = await import("./bulk-actions");

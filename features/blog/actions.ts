@@ -1,7 +1,29 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { revalidatePath, unstable_cache } from "next/cache";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
+
+/**
+ * On-demand cache invalidation for 1-year ISR + unstable_cache blog routes across all 4 locales.
+ */
+function revalidateBlogCaches(slug?: string | null) {
+  revalidateTag("blog", "seconds");
+  revalidatePath("/protected/blogs");
+  revalidatePath("/blog");
+  revalidatePath("/en/blog");
+  revalidatePath("/zh/blog");
+  revalidatePath("/ru/blog");
+  revalidatePath("/sitemap.xml");
+  revalidatePath("/blog/rss.xml");
+  revalidatePath("/blog/feed.xml");
+
+  if (slug) {
+    revalidatePath(`/blog/${slug}`);
+    revalidatePath(`/en/blog/${slug}`);
+    revalidatePath(`/zh/blog/${slug}`);
+    revalidatePath(`/ru/blog/${slug}`);
+  }
+}
 import { BlogPostInput, InventoryBlogIdea, BlogOutlineSection, BlogEmbedProperty, BlogContentGap, BlogVideoScript, BlogLeadAttributionStats } from "./types";
 import { getCurrentProfile } from "@/lib/supabase/getCurrentProfile";
 import { getServerTranslations } from "@/lib/i18n";
@@ -139,10 +161,8 @@ export async function createBlogPostAction(
 
     if (error) throw error;
 
-    // Full Revalidation Strategy
-    revalidatePath("/protected/blogs");
-    revalidatePath("/blog");
-    revalidatePath("/sitemap.xml");
+    // Full Revalidation Strategy (Instant On-Demand Purge for 1-Year ISR + unstable_cache)
+    revalidateBlogCaches(finalSlug);
     
     return {
       success: true,
@@ -279,11 +299,8 @@ export async function updateBlogPostAction(
 
     if (error) throw error;
 
-    // Comprehensive Path Revalidation
-    revalidatePath("/protected/blogs");
-    revalidatePath("/blog");
-    revalidatePath(`/blog/${finalSlug}`);
-    revalidatePath("/sitemap.xml");
+    // Comprehensive Path & Tag Revalidation (All 4 locales + unstable_cache)
+    revalidateBlogCaches(finalSlug);
     
     return {
       success: true,
@@ -538,10 +555,8 @@ export async function permanentDeleteBlogPostAction(id: string): Promise<ActionR
     }
 
     // Comprehensive Path Revalidation
-    revalidatePath("/protected/blogs");
+    revalidateBlogCaches();
     revalidatePath("/protected/blogs/trash"); // 👈 มั่นใจว่าหน้าถังขยะจะอัปเดต
-    revalidatePath("/blog");
-    revalidatePath("/sitemap.xml");
     
     return {
       success: true,
@@ -585,10 +600,8 @@ export async function bulkPermanentDeleteBlogAction(ids: string[]): Promise<Acti
 
     if (error) throw error;
 
-    revalidatePath("/protected/blogs");
+    revalidateBlogCaches();
     revalidatePath("/protected/blogs/trash");
-    revalidatePath("/blog");
-    revalidatePath("/sitemap.xml");
     
     return {
       success: true,
@@ -1999,10 +2012,8 @@ ${currentContentTh.slice(0, 14000)}`;
 
     if (updateError) throw updateError;
 
-    revalidatePath("/protected/blogs");
+    revalidateBlogCaches(post.slug);
     revalidatePath(`/protected/blogs/${postId}`);
-    revalidatePath("/blog");
-    if (post.slug) revalidatePath(`/blog/${post.slug}`);
 
     return {
       success: true,

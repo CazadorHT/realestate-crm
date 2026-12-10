@@ -2,7 +2,7 @@
 
 import { requireAuthContext, assertStaff } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 
 export type BulkDeleteResult = {
   success: boolean;
@@ -47,7 +47,12 @@ export async function bulkDeleteBlogsAction(
       }
     );
 
+    revalidateTag("blog", "seconds");
     revalidatePath("/protected/blogs");
+    revalidatePath("/blog");
+    revalidatePath("/en/blog");
+    revalidatePath("/zh/blog");
+    revalidatePath("/ru/blog");
 
     return {
       success: true,
