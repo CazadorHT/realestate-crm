@@ -324,6 +324,7 @@ export function PropertyForm({
   const hasShownDraftToast = useRef(false);
 
   useEffect(() => {
+    if (searchParams?.get("vcc_import")) return;
     if (mode === "create" && !hasShownDraftToast.current) {
       const draft = checkAndRestoreDraft();
       if (draft) {
@@ -413,6 +414,12 @@ export function PropertyForm({
           });
         }
 
+        // Run Owner auto-match/create IN PARALLEL with Project Match -> Popular Area Sync
+        // so Step 4 Owner is populated immediately even while Project/Area AI sync runs.
+        const runProjectAndAreaSync = async (): Promise<{
+          projectStatusText: string;
+          areaStatusText: string;
+        }> => {
         // 1) Smart Project Match FIRST (so if project exists, its authoritative province/district is set before area check!):
         //    - If project exists in CRM (`projects`) -> auto-select project_id + location/transits/features!
         //    - If NOT found -> do NOT auto-create; pre-fill address_line1 (TH) & address_line1_en (EN) for manual creation + Google Maps pin
@@ -595,78 +602,96 @@ export function PropertyForm({
             console.warn("[VCC Import] smart popular area auto-create skipped:", areaErr);
           }
         }
+        return { projectStatusText, areaStatusText };
+        };
 
         // Auto-create or match Owner in Step 4 using official encrypted createOwnerAction
-        let ownerStatusText = "";
-        const ownerDraft = json.draft.ownerDraft as
-          | {
-              full_name?: string;
-              phone?: string;
-              line_id?: string;
-              facebook_url?: string;
-              other_contact?: string;
-            }
-          | undefined;
+        const runOwnerAutoBind = async (): Promise<string> => {
+          let ownerStatusText = "";
+          const ownerDraft = json.draft.ownerDraft as
+            | {
+                full_name?: string;
+                phone?: string;
+                line_id?: string;
+                facebook_url?: string;
+                other_contact?: string;
+              }
+            | undefined;
 
-        const hasOwnerName =
-          Boolean(ownerDraft?.full_name?.trim()) &&
-          !/^(ไม่ระบุชื่อ|เจ้าของทรัพย์|Unknown|Owner\s*Post|สมาชิกไม่ระบุตัวตน|Anonymous\s*participant)$/i.test(
-            ownerDraft!.full_name!.trim(),
-          );
-        const hasOwnerContact = Boolean(
-          ownerDraft?.phone?.trim() || ownerDraft?.line_id?.trim(),
-        );
+          // Normalize Thai phone & resolve fallback owner name via tested pure helper
+          const { resolveVccOwnerDraft } = await import("./vcc-import-owner-utils");
+          const {
+            hasOwnerContact,
+            shouldBindOwner,
+            resolvedOwnerName,
+            cleanPhone,
+            cleanLineId,
+            facebookUrl,
+            combinedOtherContact,
+          } = resolveVccOwnerDraft(ownerDraft);
 
-        if (hasOwnerContact || hasOwnerName) {
-          try {
-            const { checkOwnerDuplicateAction, createOwnerAction } = await import(
-              "@/features/owners/actions"
-            );
-
-            // 1. Check existing owner by phone / Line ID first (works even for "Owner Post" without name)
-            let matchedExistingId: string | null = null;
-            let matchedExistingName: string | null = null;
-
-            if (hasOwnerContact) {
-              const dupRes = await checkOwnerDuplicateAction(
-                ownerDraft?.phone || null,
-                ownerDraft?.line_id || null,
+          if (shouldBindOwner) {
+            try {
+              const { checkOwnerDuplicateAction, createOwnerAction } = await import(
+                "@/features/owners/actions"
               );
-              if (dupRes.success && dupRes.isDuplicate && dupRes.ownerId) {
-                matchedExistingId = dupRes.ownerId;
-                matchedExistingName = dupRes.ownerName || null;
-              }
-            }
 
-            if (matchedExistingId) {
-              form.setValue("owner_id", matchedExistingId, { shouldDirty: true });
-              await refreshOwners?.(matchedExistingId);
-              ownerStatusText = ` + ผูกเจ้าของเดิม "${matchedExistingName || ownerDraft?.full_name || ""}" ให้อัตโนมัติแล้ว`;
-            } else if (hasOwnerName && ownerDraft?.full_name) {
-              // 2. Otherwise create a new owner record
-              const ownerRes = await createOwnerAction({
-                full_name: ownerDraft.full_name,
-                phone: ownerDraft.phone || "",
-                line_id: ownerDraft.line_id || "",
-                facebook_url: ownerDraft.facebook_url || "",
-                other_contact: ownerDraft.other_contact || "",
-                owner_type: "INDIVIDUAL",
-              });
+              // 1. Check existing owner by normalized phone / Line ID first
+              let matchedExistingId: string | null = null;
+              let matchedExistingName: string | null = null;
 
-              if (ownerRes.success && ownerRes.id) {
-                form.setValue("owner_id", ownerRes.id, { shouldDirty: true });
-                await refreshOwners?.(ownerRes.id);
-                ownerStatusText = ` + สร้างเจ้าของ "${ownerDraft.full_name}" ให้อัตโนมัติแล้ว`;
-              } else if ("duplicateId" in ownerRes && ownerRes.duplicateId) {
-                form.setValue("owner_id", ownerRes.duplicateId, { shouldDirty: true });
-                await refreshOwners?.(ownerRes.duplicateId);
-                ownerStatusText = ` + ผูกเจ้าของเดิม "${ownerRes.duplicateName || ownerDraft.full_name}" ให้อัตโนมัติแล้ว`;
+              if (hasOwnerContact) {
+                const dupRes = await checkOwnerDuplicateAction(
+                  cleanPhone || null,
+                  cleanLineId || null,
+                );
+                if (dupRes.success && dupRes.isDuplicate && dupRes.ownerId) {
+                  matchedExistingId = dupRes.ownerId;
+                  matchedExistingName = dupRes.ownerName || null;
+                }
               }
+
+              if (matchedExistingId) {
+                form.setValue("owner_id", matchedExistingId, { shouldDirty: true });
+                await refreshOwners?.(matchedExistingId);
+                ownerStatusText = ` + ผูกเจ้าของเดิม "${matchedExistingName || resolvedOwnerName}" ให้อัตโนมัติแล้ว`;
+              } else {
+                // 2. Otherwise create a new owner record (including contact-only fallback name)
+                const ownerRes = await createOwnerAction({
+                  full_name: resolvedOwnerName,
+                  phone: cleanPhone,
+                  line_id: cleanLineId,
+                  facebook_url: facebookUrl,
+                  other_contact: combinedOtherContact,
+                  owner_type: "INDIVIDUAL",
+                });
+
+                if (ownerRes.success && ownerRes.id) {
+                  form.setValue("owner_id", ownerRes.id, { shouldDirty: true });
+                  await refreshOwners?.(ownerRes.id);
+                  ownerStatusText = ` + สร้างเจ้าของ "${resolvedOwnerName}" ให้อัตโนมัติแล้ว`;
+                } else if ("duplicateId" in ownerRes && ownerRes.duplicateId) {
+                  form.setValue("owner_id", ownerRes.duplicateId, { shouldDirty: true });
+                  await refreshOwners?.(ownerRes.duplicateId);
+                  ownerStatusText = ` + ผูกเจ้าของเดิม "${ownerRes.duplicateName || resolvedOwnerName}" ให้อัตโนมัติแล้ว`;
+                } else {
+                  console.warn("[VCC Import] createOwnerAction failed:", ownerRes);
+                  toast.warning(
+                    ownerRes.message || "ไม่สามารถสร้างเจ้าของทรัพย์อัตโนมัติได้ กรุณาตรวจสอบใน Step 4",
+                  );
+                }
+              }
+            } catch (ownerErr) {
+              console.warn("[VCC Import] auto-link/create owner skipped:", ownerErr);
             }
-          } catch (ownerErr) {
-            console.warn("[VCC Import] auto-link/create owner skipped:", ownerErr);
           }
-        }
+          return ownerStatusText;
+        };
+
+        const [ownerStatusText, { projectStatusText, areaStatusText }] = await Promise.all([
+          runOwnerAutoBind(),
+          runProjectAndAreaSync(),
+        ]);
 
         toast.success(
           `✨ นำเข้าจาก VCC Search + เกลาโพสต์ 7 ส่วนแล้ว${areaStatusText}${projectStatusText}${ownerStatusText}`,

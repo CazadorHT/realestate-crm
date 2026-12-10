@@ -400,9 +400,14 @@ ${rawText}
       parsed = JSON.parse(match[0]);
     }
 
-    const resolvedOwnerName =
-      (typeof parsed.owner_name_in_post === "string" && parsed.owner_name_in_post.trim()) ||
-      authorName;
+    const rawAiOwnerName =
+      typeof parsed.owner_name_in_post === "string" ? parsed.owner_name_in_post.trim() : "";
+    const isUsableAiOwnerName =
+      Boolean(rawAiOwnerName) &&
+      !/^(null|none|n\/a|-|ไม่ระบุ|ไม่ระบุชื่อ|เจ้าของ|เจ้าของทรัพย์|Unknown|Owner|Owner\s*Post|สมาชิกไม่ระบุตัวตน|Anonymous\s*participant)$/i.test(
+        rawAiOwnerName,
+      );
+    const resolvedOwnerName = isUsableAiOwnerName ? rawAiOwnerName : authorName;
     const resolvedPhone =
       (typeof parsed.owner_phone === "string" && parsed.owner_phone.trim()) ||
       phones[0] ||
