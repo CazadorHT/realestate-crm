@@ -284,6 +284,7 @@ export function FloatingQuickActions() {
                     <Link
                       key={action.id}
                       href={action.href}
+                      prefetch={false}
                       onClick={() => setIsOpen(false)}
                       className="block"
                     >

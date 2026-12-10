@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import { addRecentProperty } from "@/lib/recent-properties";
-import { incrementPropertyView } from "@/features/properties/actions";
 import { updateAIScore, trackPropertyPreference } from "@/lib/analytics-utils";
 
 const BOT_REGEX =
@@ -52,11 +51,22 @@ export function RecentPropertyTracker({
       return;
     }
 
-    // Session deduplication: Only count view once per session per property to avoid duplicate POSTs
+    // Session deduplication: Only count view once per session per property via lightweight beacon API
+    // (avoids Next.js Server Action POSTs that wake up the full `/properties/[slug]` page bundle)
     const sessionKey = `viewed_${property.id}`;
     if (typeof sessionStorage !== "undefined" && !sessionStorage.getItem(sessionKey)) {
       sessionStorage.setItem(sessionKey, "1");
-      incrementPropertyView(property.id);
+      const payload = JSON.stringify({ type: "property", id: property.id });
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+        navigator.sendBeacon("/api/public/track-view", new Blob([payload], { type: "application/json" }));
+      } else {
+        fetch("/api/public/track-view", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payload,
+          keepalive: true,
+        }).catch(() => {});
+      }
     }
 
     updateAIScore(5);

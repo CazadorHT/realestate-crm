@@ -58,7 +58,7 @@ export async function GET(
 
   const cacheControlHeader = isForceRefresh
     ? "no-cache, no-store, must-revalidate"
-    : "public, max-age=60, s-maxage=3600, stale-while-revalidate=86400";
+    : "public, max-age=300, s-maxage=43200, stale-while-revalidate=86400";
 
   const createCompressedResponse = (xml: string, cacheStatus: string) => {
     if (supportsGzip) {
@@ -96,7 +96,7 @@ export async function GET(
             "cache/feed-meta.xml",
             xml,
             "application/xml; charset=utf-8",
-            "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+            "public, max-age=300, s-maxage=43200, stale-while-revalidate=86400"
           );
         });
       }
@@ -116,7 +116,7 @@ export async function GET(
             "cache/feed-livinginsider.xml",
             xml,
             "application/xml; charset=utf-8",
-            "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+            "public, max-age=300, s-maxage=43200, stale-while-revalidate=86400"
           );
         });
       }

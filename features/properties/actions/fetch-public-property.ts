@@ -24,13 +24,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 /**
  * [S-Tier] Centered Data Fetcher for Public Property Detail
  * - Hardened with V3 Composite Query (Core + Details)
- * - Security Status Lockdown (ACTIVE ONLY)
- * - Request Memoization for Edge performance
+ * - Soft-Archive SEO Fallback (ACTIVE via anon, SOLD/RENTED/ARCHIVED via admin)
+ * - Cross-Locale Next.js Data Cache (`unstable_cache`) keyed by `slugOrId`
+ *   so TH / EN / ZH / RU renders share 1 PostgREST fetch instead of 4x.
+ *   Invalidated immediately via `revalidateTag("property-<slug>", "max")`
+ *   in `revalidatePropertyPublicCache()` and on hub purge via `"properties"`.
  */
-export async function getPublicPropertyDetail(slugOrId: string): Promise<PropertyDetail | null> {
-  // Note: intentionally not memoized via `cache()` to avoid stale server-memory
-  // when properties are created/updated and revalidated. Revalidation is handled
-  // via Next.js path/tag revalidation during write operations.
+async function fetchPublicPropertyDetailUncached(slugOrId: string): Promise<PropertyDetail | null> {
   const supabase = createPublicClient();
 
   let fallbackLineId = "@811slazm";
@@ -270,21 +270,19 @@ export async function getPublicPropertyDetail(slugOrId: string): Promise<Propert
   let agentProfile: any = null;
   if (assignedAgent) {
     const agentId = (assignedAgent as any).id || (rawData as any).assigned_to || (rawData as any).created_by;
-    if (agentId) {
-      agentProfile = await unstable_cache(
-        async () => {
-          const { createAdminClient } = await import("@/lib/supabase/admin");
-          const adminClient = await createAdminClient();
-          const { data: prof } = await adminClient
-            .from("profiles")
-            .select("full_name, display_name, phone, line_id, wechat_user_id, whatsapp_user_id")
-            .eq("id", agentId)
-            .maybeSingle();
-          return prof || null;
-        },
-        [`agent-profile-${agentId}`],
-        { revalidate: 31536000, tags: ["profiles", `agent-profile-${agentId}`] }
-      )();
+    if (agentId && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        const { createAdminClient } = await import("@/lib/supabase/admin");
+        const adminClient = createAdminClient();
+        const { data: prof } = await adminClient
+          .from("profiles")
+          .select("full_name, display_name, phone, line_id, wechat_user_id, whatsapp_user_id")
+          .eq("id", agentId)
+          .maybeSingle();
+        agentProfile = prof || null;
+      } catch (err) {
+        console.error("Error loading agent profile in fetch-public-property:", err);
+      }
     }
   }
 
@@ -557,6 +555,26 @@ export async function getPublicPropertyDetail(slugOrId: string): Promise<Propert
   data.images = finalImages;
 
   return data;
+}
+
+export async function getPublicPropertyDetail(slugOrId: string): Promise<PropertyDetail | null> {
+  const normalizedKey = (slugOrId || "").trim();
+  if (!normalizedKey) return null;
+
+  return unstable_cache(
+    async () => fetchPublicPropertyDetailUncached(normalizedKey),
+    ["public-property-detail-v1", normalizedKey],
+    {
+      revalidate: 31536000, // 1 year (tag-invalidated on property/profile/site-settings updates)
+      tags: [
+        "properties",
+        "property-detail",
+        `property-${normalizedKey}`,
+        "profiles",
+        "site-settings",
+      ],
+    }
+  )();
 }
 
 /**

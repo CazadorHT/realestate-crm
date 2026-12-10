@@ -163,6 +163,13 @@ export const backupR2RequestedEvent = eventType("backup.r2.requested", {
   }>(),
 });
 
+export const feedsXmlSyncRequestedEvent = eventType("feeds.xml.sync_requested", {
+  schema: staticSchema<{
+    requestedBy?: string;
+    reason?: string;
+  }>(),
+});
+
 // 🔥 Create Inngest Client
 export const inngest = new Inngest({ 
   id: "real-estate-crm",
@@ -183,5 +190,6 @@ export const inngest = new Inngest({
     "social.meta.post_requested": metaPostRequestedEvent,
     "social.tiktok.post_requested": tiktokPostRequestedEvent,
     "backup.r2.requested": backupR2RequestedEvent,
+    "feeds.xml.sync_requested": feedsXmlSyncRequestedEvent,
   }
 });

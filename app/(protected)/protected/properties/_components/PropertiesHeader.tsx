@@ -70,7 +70,7 @@ export function PropertiesHeader({ count }: PropertiesHeaderProps) {
             size="lg"
             className="bg-white text-blue-600 hover:bg-blue-50 shadow-lg hover:shadow-xl transition-all duration-300 font-bold h-11 md:h-12 rounded-xl cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <Link href="/protected/properties/new">
+            <Link href="/protected/properties/new" prefetch={false}>
               <PlusCircle className="h-4 w-4 md:h-5 md:w-5 mr-2" />
               {isEn ? "Add Property" : "เพิ่มทรัพย์ใหม่"}
             </Link>

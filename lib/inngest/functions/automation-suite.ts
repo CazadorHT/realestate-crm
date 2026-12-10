@@ -248,42 +248,15 @@ export const debouncedCachePurge = inngest.createFunction(
               results.popularAreas = { ok: res.ok, count: popularAreas.length };
             }
           })(),
-          (async () => {
-            const { generateMetaCatalogFeed } = await import("@/lib/services/meta-catalog");
-            const xml = await generateMetaCatalogFeed(true);
-            if (xml && xml.length > 200 && (xml.includes("<listing") || xml.includes("<item"))) {
-              const res = await uploadToR2(
-                "cache/feed-meta.xml",
-                xml,
-                "application/xml; charset=utf-8",
-                "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
-              );
-              results.feedMeta = { ok: res.ok, bytes: xml.length };
-            }
-          })(),
-          (async () => {
-            const { generateLivingInsiderXML } = await import("@/lib/services/syndication");
-            const xml = await generateLivingInsiderXML();
-            if (xml && xml.length > 200 && (xml.includes("<listing") || xml.includes("<item") || xml.includes("<property"))) {
-              const res = await uploadToR2(
-                "cache/feed-livinginsider.xml",
-                xml,
-                "application/xml; charset=utf-8",
-                "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
-              );
-              results.feedLivingInsider = { ok: res.ok, bytes: xml.length };
-            }
-          })(),
         ]);
 
-        // Purge Cloudflare Edge for the updated R2 static cache URLs so edge serves fresh snapshots immediately
+        // Purge Cloudflare Edge for the updated R2 static JSON cache URLs so edge serves fresh snapshots immediately
+        // (XML portal feeds are synced separately twice daily via `syncPortalXmlFeeds` to minimize PostgREST egress)
         const cdnOrigin = (process.env.NEXT_PUBLIC_CDN_URL?.trim() || "https://cdn.vccasset.com").replace(/\/+$/, "");
         await purgeCloudflareCache([
           `${cdnOrigin}/cache/map-pins.json`,
           `${cdnOrigin}/cache/search-suggestions.json`,
           `${cdnOrigin}/cache/popular-areas.json`,
-          `${cdnOrigin}/cache/feed-meta.xml`,
-          `${cdnOrigin}/cache/feed-livinginsider.xml`,
         ]);
 
         return results;
@@ -297,6 +270,82 @@ export const debouncedCachePurge = inngest.createFunction(
       redisKeys: uniqueRedisKeys.length,
       reason: event.data.reason || null,
     };
+  }
+);
+
+/**
+ * 2b. Twice-Daily Portal XML Feeds Sync to R2 (06:00 & 18:00 ICT / 23:00 & 11:00 UTC)
+ * Decouples heavy full-catalog XML generation (Meta Catalog & LivingInsider) from
+ * per-edit debounced cache purges so routine property edits never trigger repeated
+ * full-table PostgREST egress spikes.
+ */
+export const syncPortalXmlFeeds = inngest.createFunction(
+  {
+    id: "sync-portal-xml-feeds-cron",
+    name: "Sync Portal XML Feeds to R2 (06:00 & 18:00 ICT)",
+    retries: 2,
+    triggers: [
+      { cron: "0 23,11 * * *" },
+      { event: "feeds.xml.sync_requested" },
+    ],
+  },
+  async ({ step }) => {
+    const syncResults = await step.run("generate-and-upload-xml-feeds", async () => {
+      const { isR2WorkerConfigured, uploadToR2 } = await import("@/lib/r2-worker");
+      if (!isR2WorkerConfigured()) return { skipped: true };
+
+      const results: Record<string, unknown> = {};
+
+      await Promise.allSettled([
+        (async () => {
+          const { generateMetaCatalogFeed } = await import("@/lib/services/meta-catalog");
+          const xml = await generateMetaCatalogFeed(true);
+          if (xml && xml.length > 200 && (xml.includes("<listing") || xml.includes("<item"))) {
+            const res = await uploadToR2(
+              "cache/feed-meta.xml",
+              xml,
+              "application/xml; charset=utf-8",
+              "public, max-age=300, s-maxage=43200, stale-while-revalidate=86400"
+            );
+            results.feedMeta = { ok: res.ok, bytes: xml.length };
+          } else {
+            results.feedMeta = { ok: false, reason: "empty_or_invalid_xml" };
+          }
+        })(),
+        (async () => {
+          const { generateLivingInsiderXML } = await import("@/lib/services/syndication");
+          const xml = await generateLivingInsiderXML();
+          if (
+            xml &&
+            xml.length > 200 &&
+            (xml.includes("<listing") || xml.includes("<item") || xml.includes("<property"))
+          ) {
+            const res = await uploadToR2(
+              "cache/feed-livinginsider.xml",
+              xml,
+              "application/xml; charset=utf-8",
+              "public, max-age=300, s-maxage=43200, stale-while-revalidate=86400"
+            );
+            results.feedLivingInsider = { ok: res.ok, bytes: xml.length };
+          } else {
+            results.feedLivingInsider = { ok: false, reason: "empty_or_invalid_xml" };
+          }
+        })(),
+      ]);
+
+      return results;
+    });
+
+    await step.run("purge-xml-feeds-cloudflare", async () => {
+      const cdnOrigin = (process.env.NEXT_PUBLIC_CDN_URL?.trim() || "https://cdn.vccasset.com").replace(/\/+$/, "");
+      await purgeCloudflareCache([
+        `${cdnOrigin}/cache/feed-meta.xml`,
+        `${cdnOrigin}/cache/feed-livinginsider.xml`,
+      ]);
+      return { purged: 2 };
+    });
+
+    return { status: "completed", syncResults };
   }
 );
 

@@ -15,6 +15,7 @@ import {
 import {
   delayedTempMediaCleanup,
   debouncedCachePurge,
+  syncPortalXmlFeeds,
   bulkStationSeoGenerator,
   leadFollowupWatchdog,
   viewingReminderWorkflow,
@@ -51,6 +52,7 @@ export const { GET, POST, PUT } = serve({
     weeklyBlogRefreshCron,
     delayedTempMediaCleanup,
     debouncedCachePurge,
+    syncPortalXmlFeeds,
     bulkStationSeoGenerator,
     leadFollowupWatchdog,
     viewingReminderWorkflow,

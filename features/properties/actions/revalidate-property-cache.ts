@@ -151,6 +151,8 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
 
   const slug = cleanPathSegment(options?.slug);
   const oldSlug = cleanPathSegment(options?.oldSlug);
+  const rawSlug = options?.slug?.trim().replace(/^\/+|\/+$/g, "") || null;
+  const rawOldSlug = options?.oldSlug?.trim().replace(/^\/+|\/+$/g, "") || null;
   const projectSlug = cleanPathSegment(options?.projectSlug);
   const oldProjectSlug = cleanPathSegment(options?.oldProjectSlug);
 
@@ -194,6 +196,23 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
 
   // Tier 1 (Immediate): Revalidate dashboard tags + mutated entity pages/tags
   for (const tag of PROPERTY_DASHBOARD_CACHE_TAGS) {
+    try {
+      revalidateTag(tag, "max");
+    } catch {
+      // Silent catch outside Next.js request context
+    }
+  }
+
+  // Immediately invalidate per-property `getPublicPropertyDetail` Data Cache tags
+  // (both raw/decoded and URI-encoded variants for Thai/Unicode slugs)
+  const propertyDetailTags = Array.from(
+    new Set(
+      [rawSlug, slug, rawOldSlug, oldSlug]
+        .filter((s): s is string => Boolean(s))
+        .map((s) => `property-${s}`)
+    )
+  );
+  for (const tag of propertyDetailTags) {
     try {
       revalidateTag(tag, "max");
     } catch {

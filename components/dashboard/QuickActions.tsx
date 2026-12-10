@@ -16,7 +16,7 @@ export function QuickActions() {
         variant="outline"
         className="h-20 flex flex-col gap-2 hover:border-primary hover:text-white transition-colors"
       >
-        <Link href="/protected/properties/new">
+        <Link href="/protected/properties/new" prefetch={false}>
           <PlusCircle className="h-6 w-6" />
           <span className="text-xs font-semibold">{isEn ? "Add Property" : "เพิ่มทรัพย์"}</span>
         </Link>
@@ -27,7 +27,7 @@ export function QuickActions() {
         variant="outline"
         className="h-20 flex flex-col gap-2 hover:border-primary hover:text-white transition-colors"
       >
-        <Link href="/protected/leads/new">
+        <Link href="/protected/leads/new" prefetch={false}>
           <UserPlus className="h-6 w-6" />
           <span className="text-xs font-semibold">{isEn ? "Add Lead" : "เพิ่มลูกค้า"}</span>
         </Link>
@@ -38,7 +38,7 @@ export function QuickActions() {
         variant="outline"
         className="h-20 flex flex-col gap-2 hover:border-primary hover:text-white transition-colors"
       >
-        <Link href="/protected/calendar">
+        <Link href="/protected/calendar" prefetch={false}>
           <CalendarDays className="h-6 w-6" />
           <span className="text-xs font-semibold">{isEn ? "Schedule" : "นัดหมาย"}</span>
         </Link>
