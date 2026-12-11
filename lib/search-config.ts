@@ -167,3 +167,102 @@ export function detectSearchIntent(tokens: string[]) {
     remainingTokens: tokens.filter((_, i) => !consumedIndices.has(i))
   };
 }
+
+const THAI_DIGITS_TO_ARABIC: Record<string, string> = {
+  "๐": "0",
+  "๑": "1",
+  "๒": "2",
+  "๓": "3",
+  "๔": "4",
+  "๕": "5",
+  "๖": "6",
+  "๗": "7",
+  "๘": "8",
+  "๙": "9",
+};
+
+/**
+ * Strips leading proximity words ("ใกล้", "ติด", "แถว", "ย่าน", "บริเวณ", "near", "close to")
+ * even when typed without a space (e.g. "ใกล้เซ็นทรัลลาดพร้าว" -> "เซ็นทรัลลาดพร้าว").
+ */
+export function stripProximityPrefix(raw: string): string {
+  const cleaned = raw.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+  if (!cleaned) return "";
+  const stripped = cleaned
+    .replace(/^(ใกล้ๆ|ใกล้|ติดกับ|ติด|แถวๆ|แถว|ย่าน|บริเวณ|รอบๆ|รอบ)\s*/i, "")
+    .replace(/^(near\s+to|close\s+to|next\s+to|near|around|by)\s+/i, "")
+    .trim();
+  return stripped || cleaned;
+}
+
+/**
+ * Compact search normalizer: strips zero-width chars, spaces, hyphens, and punctuation,
+ * and converts Thai digits to Arabic numerals so "เซ็นทรัลลาดพร้าว" matches "เซ็นทรัล ลาดพร้าว".
+ */
+export function compactSearchText(raw: string): string {
+  return raw
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .toLowerCase()
+    .replace(/[๐-๙]/g, (d) => THAI_DIGITS_TO_ARABIC[d] ?? d)
+    .replace(/[\s\-–—._/()'",:&+]+/g, "");
+}
+
+/**
+ * Tone-insensitive compact normalizer for Thai fallback matching.
+ */
+export function compactSearchTextNoTones(raw: string): string {
+  return compactSearchText(raw).replace(/[\u0E48-\u0E4C]/g, "");
+}
+
+/**
+ * Extracts clean searchable landmark names (TH + EN) from a property's `nearby_places` JSONB array.
+ */
+export function extractNearbyPlaceNames(raw: unknown): string[] {
+  let list: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return raw.trim() ? [raw.trim()] : [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+
+  const seen = new Set<string>();
+  const results: string[] = [];
+
+  const pushName = (val: unknown) => {
+    if (typeof val !== "string") return;
+    const trimmed = val.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+    if (!trimmed || trimmed.length > 100) return;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push(trimmed);
+  };
+
+  for (const item of list) {
+    if (typeof item === "string") {
+      pushName(item);
+    } else if (item && typeof item === "object") {
+      const obj = item as Record<string, unknown>;
+      pushName(obj.name);
+      pushName(obj.name_th);
+      pushName(obj.name_en);
+      pushName(obj.title);
+      pushName(obj.label);
+      if (obj.name && typeof obj.name === "object") {
+        const nObj = obj.name as Record<string, unknown>;
+        pushName(nObj.th);
+        pushName(nObj.en);
+      }
+      if (obj.label && typeof obj.label === "object") {
+        const lObj = obj.label as Record<string, unknown>;
+        pushName(lObj.th);
+        pushName(lObj.en);
+      }
+    }
+  }
+
+  return results;
+}

@@ -372,6 +372,11 @@ export type DynamicSuggestionItem = {
   text: string;
   type: "landmark" | "transit" | "area" | "feature";
   label: string;
+  slug?: string;
+  transitType?: string;
+  count?: number;
+  saleCount?: number;
+  rentCount?: number;
   translations?: {
     th?: string;
     en?: string;
@@ -391,7 +396,7 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
     // 1. Direct projection on properties_core + properties_details (~6x faster than public.properties view)
     const { data: activeCoreRows, error: propErr } = await client
       .from("properties_core")
-      .select("project_id, property_type, details:properties_details(address_info, transit_info)")
+      .select("project_id, property_type, sale_price, rent_price, details:properties_details(address_info, transit_info)")
       .eq("status", 1)
       .is("deleted_at", null);
 
@@ -400,10 +405,33 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
       throw new Error(`getDynamicSearchSuggestionsAction failed: ${propErr?.message || "no data"}`);
     }
 
+    type CountBucket = { total: number; sale: number; rent: number };
+    const bumpBucket = (
+      map: Map<string, CountBucket>,
+      key: string,
+      hasSale: boolean,
+      hasRent: boolean,
+    ) => {
+      const k = key.trim().toLowerCase();
+      if (!k) return;
+      const cur = map.get(k) || { total: 0, sale: 0, rent: 0 };
+      cur.total += 1;
+      if (hasSale) cur.sale += 1;
+      if (hasRent) cur.rent += 1;
+      map.set(k, cur);
+    };
+
+    const projectCounts = new Map<string, CountBucket>();
+    const areaCounts = new Map<string, CountBucket>();
+    const transitCounts = new Map<string, CountBucket>();
+    const landmarkCounts = new Map<string, CountBucket>();
+    const landmarkMeta = new Map<string, { th: string; en: string }>();
+
     const activeProps = (activeCoreRows as any[]).map((row) => {
       const details = Array.isArray(row.details) ? row.details[0] : row.details;
       const addr = details?.address_info;
       const transit = details?.transit_info;
+      const rawPlaces = transit?.places || transit?.nearby_places;
       const rawTransits: any[] = Array.isArray(transit?.transits)
         ? transit.transits
         : Array.isArray(transit?.nearby_transits)
@@ -416,11 +444,49 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
             ? [transit.transit_station_name]
             : [];
 
+      const projectId = (row.project_id as string | null) || null;
+      const popularArea = (addr?.popular_area as string | null) || null;
+      const hasSale = Number(row.sale_price) > 0;
+      const hasRent = Number(row.rent_price) > 0;
+
+      if (projectId) bumpBucket(projectCounts, projectId, hasSale, hasRent);
+      if (popularArea) bumpBucket(areaCounts, popularArea, hasSale, hasRent);
+
+      // Count nearby landmarks (สถานที่ใกล้เคียง) from property details
+      if (Array.isArray(rawPlaces)) {
+        const seenPlacesForProp = new Set<string>();
+        for (const place of rawPlaces) {
+          const rawTh =
+            typeof place === "string"
+              ? place
+              : place?.name_th || (typeof place?.name === "string" ? place.name : place?.name?.th) || place?.title || "";
+          const rawEn =
+            typeof place === "object"
+              ? place?.name_en || (typeof place?.name === "object" ? place.name?.en : "") || rawTh
+              : rawTh;
+          const cleanTh = String(rawTh || "").replace(/^(ใกล้|near)\s*/i, "").trim();
+          const cleanEn = String(rawEn || cleanTh).replace(/^(ใกล้|near)\s*/i, "").trim();
+          if (!cleanTh || cleanTh.length < 3 || cleanTh.length > 60) continue;
+          // Skip transit stations already handled by nearby_transits
+          if (/^(BTS|MRT|ARL|SRT|BRT)\b/i.test(cleanTh)) continue;
+          const pKey = cleanTh.toLowerCase().replace(/\s+/g, "");
+          if (!seenPlacesForProp.has(pKey)) {
+            seenPlacesForProp.add(pKey);
+            bumpBucket(landmarkCounts, pKey, hasSale, hasRent);
+            if (!landmarkMeta.has(pKey)) {
+              landmarkMeta.set(pKey, { th: cleanTh, en: cleanEn || cleanTh });
+            }
+          }
+        }
+      }
+
       return {
-        project_id: row.project_id as string | null,
-        popular_area: (addr?.popular_area as string | null) || null,
+        project_id: projectId,
+        popular_area: popularArea,
         nearby_transits: nearbyTransits,
         property_type: row.property_type,
+        hasSale,
+        hasRent,
       };
     });
 
@@ -441,34 +507,52 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
         if (pData) projectsData = pData;
       }
 
-      // 3. Fetch Master Stations for full multilingual translations
+      // 3. Fetch Master Stations for full multilingual translations, transit_type & slug
       const { data: masterStations } = await client
         .from("ref_master_data")
-        .select("code, label, type")
+        .select("code, label, type, metadata")
         .eq("type", "TRANSIT_STATION")
         .eq("is_active", true);
 
-      const stationMap = new Map<string, { th?: string; en?: string; cn?: string; ru?: string }>();
+      type MasterStationInfo = {
+        label: { th?: string; en?: string; cn?: string; ru?: string };
+        transitType: string;
+        slug: string;
+      };
+      const stationMap = new Map<string, MasterStationInfo>();
       masterStations?.forEach((s) => {
-        const l = s.label as any;
+        const l = (s.label as any) || {};
+        const meta = (s.metadata as Record<string, any> | null) || null;
+        const transitType = String(meta?.transit_type || "").toUpperCase();
+        const rawSlug =
+          (typeof meta?.slug === "string" && meta.slug.trim()) ||
+          String(s.code || "")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "");
+        const info: MasterStationInfo = { label: l, transitType, slug: rawSlug };
+
+        const registerKey = (k: string) => {
+          const clean = k.trim().toLowerCase();
+          if (clean && !stationMap.has(clean)) stationMap.set(clean, info);
+        };
+
         if (l?.th && typeof l.th === "string") {
           const fullTh = l.th.trim();
-          stationMap.set(fullTh.toLowerCase(), l);
-          stationMap.set(fullTh, l);
-
-          // Strip brackets e.g. "มักกะสัน (ARL)" -> "มักกะสัน"
+          registerKey(fullTh);
           const baseTh = fullTh.replace(/\s*\([^)]*\)/g, "").trim();
           if (baseTh) {
-            stationMap.set(baseTh.toLowerCase(), l);
-            stationMap.set(baseTh, l);
+            registerKey(baseTh);
+            if (transitType) registerKey(`${transitType} ${baseTh}`);
           }
         }
         if (l?.en && typeof l.en === "string") {
           const fullEn = l.en.trim();
-          stationMap.set(fullEn.toLowerCase(), l);
+          registerKey(fullEn);
           const baseEn = fullEn.replace(/\s*\([^)]*\)/g, "").trim();
           if (baseEn) {
-            stationMap.set(baseEn.toLowerCase(), l);
+            registerKey(baseEn);
+            if (transitType) registerKey(`${transitType} ${baseEn}`);
           }
         }
       });
@@ -494,10 +578,13 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
             const primaryText = th || en;
             if (primaryText) {
               const projectKey = (proj.id || primaryText).toLowerCase();
+              const counts = proj.id ? projectCounts.get(String(proj.id).toLowerCase()) : undefined;
               itemsSet.set(`project-${projectKey}`, {
                 text: primaryText,
                 type: "area",
                 label: "โครงการ",
+                ...(proj.slug ? { slug: String(proj.slug) } : {}),
+                ...(counts ? { count: counts.total, saleCount: counts.sale, rentCount: counts.rent } : {}),
                 translations: { th: th || primaryText, en: en || primaryText, cn, ru },
               });
             }
@@ -505,49 +592,135 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
         }
       }
 
-      // Add Transit Stations that exist in active properties
+      // Add Transit Stations that exist in active properties (with official transitType, slug & unit counts)
+      const TRANSIT_PREFIX_MAP: Record<string, string> = {
+        BTS: "BTS",
+        GOLD: "BTS",
+        MRT: "MRT",
+        MRT_PURPLE: "MRT",
+        MRT_YELLOW: "MRT",
+        MRT_PINK: "MRT",
+        MRT_ORANGE: "MRT",
+        ARL: "ARL",
+        SRT_RED: "SRT",
+        BRT: "BRT",
+      };
+      const TRANSIT_LINE_LABEL_MAP: Record<string, string> = {
+        BTS: "รถไฟฟ้า BTS",
+        GOLD: "รถไฟฟ้าสายสีทอง",
+        MRT: "รถไฟฟ้า MRT",
+        MRT_PURPLE: "MRT สายสีม่วง",
+        MRT_YELLOW: "MRT สายสีเหลือง",
+        MRT_PINK: "MRT สายสีชมพู",
+        MRT_ORANGE: "MRT สายสีส้ม",
+        ARL: "แอร์พอร์ต เรลลิงก์",
+        SRT_RED: "รถไฟฟ้าสายสีแดง",
+        BRT: "BRT",
+      };
+      const withPrefix = (name: string, prefix: string) => {
+        const cleaned = name
+          .replace(/\s*\((BTS|MRT|ARL|SRT|BRT|สายสีแดง|Red Line)\)\s*$/i, "")
+          .trim();
+        if (!prefix || !cleaned) return cleaned;
+        if (/^(BTS|MRT|ARL|SRT|BRT)\b/i.test(cleaned)) return cleaned;
+        return `${prefix} ${cleaned}`;
+      };
+
       activeProps.forEach((p) => {
         if (Array.isArray(p.nearby_transits)) {
+          const seenStationsForProp = new Set<string>();
           p.nearby_transits.forEach((t: any) => {
-            const rawStation = typeof t === "string" ? t : (t?.station_name || t?.name || t?.label?.th || t?.label);
+            const rawStation =
+              typeof t === "string"
+                ? t
+                : t?.station_name || t?.name || t?.label?.th || t?.label;
+            const rawTransitType =
+              typeof t === "object" && t?.type ? String(t.type).toUpperCase().trim() : "";
+
             if (rawStation && typeof rawStation === "string") {
               const cleanStation = rawStation.replace(/^(ใกล้|near)\s*/i, "").trim();
               if (cleanStation && cleanStation.length < 50) {
-                const baseStation = cleanStation.replace(/\s*\([^)]*\)/g, "").trim();
-                const m =
+                const baseStation = cleanStation
+                  .replace(/\s*\([^)]*\)/g, "")
+                  .replace(/^(BTS|MRT|ARL|SRT|BRT)\s+/i, "")
+                  .trim();
+
+                const master =
+                  (rawTransitType
+                    ? stationMap.get(`${rawTransitType} ${baseStation}`.toLowerCase())
+                    : undefined) ||
                   stationMap.get(cleanStation.toLowerCase()) ||
-                  stationMap.get(cleanStation) ||
-                  stationMap.get(baseStation.toLowerCase()) ||
-                  stationMap.get(baseStation);
+                  stationMap.get(baseStation.toLowerCase());
 
-                const isExpressway = /ทางด่วน|ทางพิเศษ|มอเตอร์เวย์|วงแหวน/i.test(cleanStation);
+                const isExpressway = /ทางด่วน|ทางพิเศษ|มอเตอร์เวย์|วงแหวน|EXPRESSWAY/i.test(
+                  `${cleanStation} ${rawTransitType}`,
+                );
 
-                const th = m?.th || cleanStation;
-                const en = m?.en || cleanStation;
-                const cn = m?.cn || en;
-                const ru = m?.ru || en;
+                const resolvedTransitType =
+                  master?.transitType ||
+                  rawTransitType ||
+                  (/\bARL\b|แอร์พอร์ต/i.test(cleanStation)
+                    ? "ARL"
+                    : /\bMRT\b/i.test(cleanStation)
+                      ? "MRT"
+                      : /\bBTS\b/i.test(cleanStation)
+                        ? "BTS"
+                        : /\bSRT\b|สายสีแดง/i.test(cleanStation)
+                          ? "SRT_RED"
+                          : /\bBRT\b/i.test(cleanStation)
+                            ? "BRT"
+                            : "");
 
-                const itemType: DynamicSuggestionItem["type"] = isExpressway ? "landmark" : "transit";
-                const itemLabel = isExpressway ? "สถานที่ใกล้เคียง" : "สถานีรถไฟฟ้า";
+                const canonicalKey = (
+                  master?.slug ||
+                  `${resolvedTransitType || "transit"}:${baseStation || cleanStation}`
+                ).toLowerCase();
 
-                itemsSet.set(cleanStation.toLowerCase(), {
+                if (!seenStationsForProp.has(canonicalKey)) {
+                  seenStationsForProp.add(canonicalKey);
+                  bumpBucket(transitCounts, canonicalKey, p.hasSale, p.hasRent);
+                }
+
+                const prefix = isExpressway ? "" : TRANSIT_PREFIX_MAP[resolvedTransitType] || "";
+                const rawTh = master?.label?.th || cleanStation;
+                const rawEn =
+                  master?.label?.en ||
+                  (typeof t === "object" && t?.station_name_en) ||
+                  cleanStation;
+                const rawCn = master?.label?.cn || rawEn;
+                const rawRu = master?.label?.ru || rawEn;
+
+                const th = isExpressway ? rawTh : withPrefix(rawTh, prefix);
+                const en = isExpressway ? rawEn : withPrefix(rawEn, prefix);
+                const cn = isExpressway ? rawCn : withPrefix(rawCn, prefix);
+                const ru = isExpressway ? rawRu : withPrefix(rawRu, prefix);
+
+                const itemType: DynamicSuggestionItem["type"] = isExpressway
+                  ? "landmark"
+                  : "transit";
+                const itemLabel = isExpressway
+                  ? "สถานที่ใกล้เคียง"
+                  : TRANSIT_LINE_LABEL_MAP[resolvedTransitType] || "สถานีรถไฟฟ้า";
+
+                const counts = transitCounts.get(canonicalKey);
+                const stationSlug = !isExpressway
+                  ? master?.slug ||
+                    (typeof t === "object" && typeof t?.slug === "string" && t.slug.trim()) ||
+                    undefined
+                  : undefined;
+
+                itemsSet.set(`transit-${canonicalKey}`, {
                   text: th,
                   type: itemType,
                   label: itemLabel,
+                  ...(stationSlug ? { slug: stationSlug } : {}),
+                  ...(resolvedTransitType && !isExpressway
+                    ? { transitType: resolvedTransitType }
+                    : {}),
+                  ...(counts
+                    ? { count: counts.total, saleCount: counts.sale, rentCount: counts.rent }
+                    : {}),
                   translations: { th, en, cn, ru },
-                });
-
-                const nearKey = `ใกล้ ${cleanStation}`.toLowerCase();
-                itemsSet.set(nearKey, {
-                  text: `ใกล้ ${th}`,
-                  type: itemType,
-                  label: isExpressway ? "ทำเลใกล้เคียง" : "รถไฟฟ้า",
-                  translations: {
-                    th: `ใกล้ ${th}`,
-                    en: `Near ${en}`,
-                    cn: `近 ${cn}`,
-                    ru: `Рядом с ${ru}`,
-                  },
                 });
               }
             }
@@ -571,26 +744,55 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
 
           if (hasProperties && th) {
             const isChild = Boolean(AREA_PARENT_MAP[th] || (rawName && AREA_PARENT_MAP[rawName]));
+            const areaKeys = Array.from(
+              new Set([th, rawName, en].filter((v): v is string => Boolean(v && v.trim())).map((v) => v.trim().toLowerCase()))
+            );
+            const areaBucket = areaKeys.reduce(
+              (acc, k) => {
+                const b = areaCounts.get(k);
+                if (b) {
+                  acc.total += b.total;
+                  acc.sale += b.sale;
+                  acc.rent += b.rent;
+                }
+                return acc;
+              },
+              { total: 0, sale: 0, rent: 0 }
+            );
+            const countFields =
+              areaBucket.total > 0
+                ? { count: areaBucket.total, saleCount: areaBucket.sale, rentCount: areaBucket.rent }
+                : {};
+
             itemsSet.set(th.toLowerCase(), {
               text: th,
               type: "area",
               label: isChild ? "ทำเลย่อย" : "ย่านยอดนิยม",
+              ...countFields,
               translations: { th, en, cn, ru },
-            });
-            const nearAreaKey = `ใกล้ ${th}`.toLowerCase();
-            itemsSet.set(nearAreaKey, {
-              text: `ใกล้ ${th}`,
-              type: "landmark",
-              label: "ทำเลใกล้เคียง",
-              translations: {
-                th: `ใกล้ ${th}`,
-                en: `Near ${en}`,
-                cn: `近 ${cn}`,
-                ru: `Рядом с ${ru}`,
-              },
             });
           }
         }
+      }
+
+      // Add Nearby Landmarks (สถานที่ใกล้เคียงจากรายละเอียดทรัพย์) that have active properties
+      for (const [pKey, counts] of landmarkCounts.entries()) {
+        const meta = landmarkMeta.get(pKey);
+        if (!meta || counts.total <= 0) continue;
+        itemsSet.set(`landmark-${pKey}`, {
+          text: meta.th,
+          type: "landmark",
+          label: "สถานที่ใกล้เคียง",
+          count: counts.total,
+          saleCount: counts.sale,
+          rentCount: counts.rent,
+          translations: {
+            th: meta.th,
+            en: meta.en,
+            cn: meta.en,
+            ru: meta.en,
+          },
+        });
       }
 
       // Add Special Features with full multilingual labels
@@ -619,7 +821,7 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
 
       return Array.from(itemsSet.values());
   },
-  ["dynamic-search-suggestions-v10"],
+  ["dynamic-search-suggestions-v16"],
   { revalidate: 31536000, tags: ["suggestions", "master-data", "projects", "public-data"] }
 );
 

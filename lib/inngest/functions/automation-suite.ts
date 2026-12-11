@@ -87,8 +87,8 @@ export const debouncedCachePurge = inngest.createFunction(
     id: "debounced-cache-purge",
     name: "Debounced Hub Cache Purge (ISR + Redis + Cloudflare)",
     debounce: {
-      period: "3m",
-      timeout: "10m",
+      period: "5m",
+      timeout: "15m",
     },
     retries: 2,
     triggers: [{ event: "cache.purge.requested" }],
@@ -111,8 +111,45 @@ export const debouncedCachePurge = inngest.createFunction(
       return { status: "skipped", purged: 0 };
     }
 
-    if (uniquePaths.length > 0 || uniqueTags.length > 0) {
-      await step.run("revalidate-nextjs-isr-and-tags", async () => {
+    const ACTIVE_PROPS_KEY = "vcc_ext_active_props_v6:all";
+    const shouldPrewarmExtension = uniqueRedisKeys.includes(ACTIVE_PROPS_KEY);
+    const redisKeysToDeleteOnly = uniqueRedisKeys.filter((k) => k !== ACTIVE_PROPS_KEY);
+    const shouldSyncR2Snapshots =
+      uniquePaths.includes("/api/public/map-pins") ||
+      uniquePaths.includes("/api/public/search-suggestions") ||
+      uniquePaths.includes("/api/public/popular-areas");
+    const shouldRefreshStationMv =
+      shouldSyncR2Snapshots ||
+      uniqueTags.includes("stations") ||
+      uniqueTags.includes("transit-lines") ||
+      uniqueTags.includes("properties");
+
+    // Step 1 (Merged): Refresh Station MV (0 Egress) + Revalidate Next.js ISR/Tags + Redis/Extension Prewarm
+    // Consolidating these into 1 step cuts Inngest step count & Vercel /api/inngest invocations by ~60%.
+    await step.run("refresh-mv-and-revalidate-caches", async () => {
+      let stationMvRefreshed = false;
+      if (shouldRefreshStationMv) {
+        try {
+          const supabase = createAdminClient();
+          const { error: mvErr } = await (supabase as any).rpc("refresh_station_property_stats");
+          if (mvErr) {
+            console.warn("[Inngest] refresh_station_property_stats skipped/failed:", mvErr.message);
+          } else {
+            stationMvRefreshed = true;
+          }
+        } catch (err) {
+          console.warn("[Inngest] refresh_station_property_stats error:", err);
+        }
+      }
+
+      const tagsToRevalidate = Array.from(
+        new Set([
+          ...uniqueTags,
+          ...(shouldRefreshStationMv ? ["stations", "transit-lines", "station-slugs"] : []),
+        ])
+      );
+
+      if (uniquePaths.length > 0 || tagsToRevalidate.length > 0) {
         const { revalidatePath, revalidateTag } = await import("next/cache");
         const { invalidateMapPinsMemoryCache } = await import("@/lib/services/map-pins-memory");
         invalidateMapPinsMemoryCache();
@@ -125,33 +162,28 @@ export const debouncedCachePurge = inngest.createFunction(
             // Silent catch outside request context
           }
         }
-        for (const tag of uniqueTags) {
+        for (const tag of tagsToRevalidate) {
           try {
             revalidateTag(tag, "max");
           } catch {
             // Silent catch
           }
         }
-        return { routes: uniqueRoutePaths.length, tags: uniqueTags.length };
-      });
-    }
+      }
 
-    const ACTIVE_PROPS_KEY = "vcc_ext_active_props_v6:all";
-    const shouldPrewarmExtension = uniqueRedisKeys.includes(ACTIVE_PROPS_KEY);
-    const redisKeysToDeleteOnly = uniqueRedisKeys.filter((k) => k !== ACTIVE_PROPS_KEY);
+      if (redisKeysToDeleteOnly.length > 0) {
+        try {
+          const { redis } = await import("@/lib/redis");
+          if (redis) {
+            await redis.del(...redisKeysToDeleteOnly);
+          }
+        } catch (err) {
+          console.warn("[Inngest] Redis key invalidation error:", err);
+        }
+      }
 
-    if (redisKeysToDeleteOnly.length > 0) {
-      await step.run("invalidate-redis-keys", async () => {
-        const { redis } = await import("@/lib/redis");
-        if (!redis) return { deleted: 0 };
-        await redis.del(...redisKeysToDeleteOnly);
-        return { deleted: redisKeysToDeleteOnly.length };
-      });
-    }
-
-    // Pre-warm Extension Redis cache atomically (overwrites key in-place so concurrent team opens cause 0 stampede)
-    if (shouldPrewarmExtension) {
-      await step.run("prewarm-extension-active-properties", async () => {
+      let extensionPrewarmed = false;
+      if (shouldPrewarmExtension) {
         try {
           const { NextRequest } = await import("next/server");
           const { GET: getActiveProperties } = await import(
@@ -166,98 +198,96 @@ export const debouncedCachePurge = inngest.createFunction(
           );
           const res = await getActiveProperties(req);
           if (res.ok) {
-            return { prewarmed: true, status: res.status };
+            extensionPrewarmed = true;
+          } else {
+            throw new Error(`active-properties returned ${res.status}`);
           }
-          throw new Error(`active-properties returned ${res.status}`);
         } catch (err) {
           // Fallback: delete stale key if pre-warm fails so next request refreshes cleanly
-          const { redis } = await import("@/lib/redis");
-          if (redis) {
-            await redis.del(ACTIVE_PROPS_KEY).catch(() => {});
-          }
-          return {
-            prewarmed: false,
-            fallbackDeleted: true,
-            error: err instanceof Error ? err.message : "unknown",
-          };
+          try {
+            const { redis } = await import("@/lib/redis");
+            if (redis) await redis.del(ACTIVE_PROPS_KEY);
+          } catch {}
+          console.warn("[Inngest] Extension prewarm fallback deleted key:", err);
         }
-      });
-    }
+      }
 
-    if (uniquePaths.length > 0) {
-      await step.run("purge-cloudflare-urls", async () => {
-        await purgeCloudflareCache(uniquePaths);
-        return { purged: uniquePaths.length };
-      });
-    }
+      return {
+        stationMvRefreshed,
+        routes: uniquePaths.length,
+        tags: tagsToRevalidate.length,
+        redisDeleted: redisKeysToDeleteOnly.length,
+        extensionPrewarmed,
+      };
+    });
 
-    // Refresh static R2 JSON snapshots (map-pins, search-suggestions, popular-areas)
-    // so public visitors hit Cloudflare R2 directly (0 PostgREST + 0 Vercel Function)
-    const shouldSyncR2Snapshots =
-      uniquePaths.includes("/api/public/map-pins") ||
-      uniquePaths.includes("/api/public/search-suggestions") ||
-      uniquePaths.includes("/api/public/popular-areas");
-
-    if (shouldSyncR2Snapshots) {
-      await step.run("sync-r2-public-snapshots", async () => {
-        const { isR2WorkerConfigured, uploadToR2 } = await import("@/lib/r2-worker");
-        if (!isR2WorkerConfigured()) return { skipped: true };
-
+    // Step 2 (Merged): Sync Static R2 Public Snapshots + Single Combined Cloudflare Edge Purge
+    if (shouldSyncR2Snapshots || uniquePaths.length > 0) {
+      await step.run("sync-r2-and-purge-cloudflare", async () => {
         const results: Record<string, unknown> = {};
+        const cfUrlsToPurge = [...uniquePaths];
 
-        await Promise.allSettled([
-          (async () => {
-            const { getPublicMapPins, invalidateMapPinsMemoryCache } = await import("@/lib/services/map-pins");
-            invalidateMapPinsMemoryCache();
-            const payload = await getPublicMapPins();
-            if (payload.pins && payload.pins.length > 0) {
-              const res = await uploadToR2(
-                "cache/map-pins.json",
-                JSON.stringify(payload),
-                "application/json; charset=utf-8",
-                "public, max-age=60, s-maxage=31536000, stale-while-revalidate=86400"
-              );
-              results.mapPins = { ok: res.ok, count: payload.pins.length };
-            }
-          })(),
-          (async () => {
-            const { getDynamicSearchSuggestionsAction } = await import(
-              "@/features/public/popular-areas"
+        if (shouldSyncR2Snapshots) {
+          const { isR2WorkerConfigured, uploadToR2 } = await import("@/lib/r2-worker");
+          if (isR2WorkerConfigured()) {
+            await Promise.allSettled([
+              (async () => {
+                const { getPublicMapPins, invalidateMapPinsMemoryCache } = await import("@/lib/services/map-pins");
+                invalidateMapPinsMemoryCache();
+                const payload = await getPublicMapPins();
+                if (payload.pins && payload.pins.length > 0) {
+                  const res = await uploadToR2(
+                    "cache/map-pins.json",
+                    JSON.stringify(payload),
+                    "application/json; charset=utf-8",
+                    "public, max-age=60, s-maxage=31536000, stale-while-revalidate=86400"
+                  );
+                  results.mapPins = { ok: res.ok, count: payload.pins.length };
+                }
+              })(),
+              (async () => {
+                const { getDynamicSearchSuggestionsAction } = await import(
+                  "@/features/public/popular-areas"
+                );
+                const suggestions = await getDynamicSearchSuggestionsAction();
+                if (Array.isArray(suggestions) && suggestions.length > 0) {
+                  const res = await uploadToR2(
+                    "cache/search-suggestions.json",
+                    JSON.stringify(suggestions),
+                    "application/json; charset=utf-8",
+                    "public, max-age=3600, s-maxage=31536000, stale-while-revalidate=86400"
+                  );
+                  results.searchSuggestions = { ok: res.ok, count: suggestions.length };
+                }
+              })(),
+              (async () => {
+                const { getPopularAreasAction } = await import("@/features/public/popular-areas");
+                const popularAreas = await getPopularAreasAction();
+                if (Array.isArray(popularAreas) && popularAreas.length > 0) {
+                  const res = await uploadToR2(
+                    "cache/popular-areas.json",
+                    JSON.stringify(popularAreas),
+                    "application/json; charset=utf-8",
+                    "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
+                  );
+                  results.popularAreas = { ok: res.ok, count: popularAreas.length };
+                }
+              })(),
+            ]);
+
+            const cdnOrigin = (process.env.NEXT_PUBLIC_CDN_URL?.trim() || "https://cdn.vccasset.com").replace(/\/+$/, "");
+            cfUrlsToPurge.push(
+              `${cdnOrigin}/cache/map-pins.json`,
+              `${cdnOrigin}/cache/search-suggestions.json`,
+              `${cdnOrigin}/cache/popular-areas.json`
             );
-            const suggestions = await getDynamicSearchSuggestionsAction();
-            if (Array.isArray(suggestions) && suggestions.length > 0) {
-              const res = await uploadToR2(
-                "cache/search-suggestions.json",
-                JSON.stringify(suggestions),
-                "application/json; charset=utf-8",
-                "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
-              );
-              results.searchSuggestions = { ok: res.ok, count: suggestions.length };
-            }
-          })(),
-          (async () => {
-            const { getPopularAreasAction } = await import("@/features/public/popular-areas");
-            const popularAreas = await getPopularAreasAction();
-            if (Array.isArray(popularAreas) && popularAreas.length > 0) {
-              const res = await uploadToR2(
-                "cache/popular-areas.json",
-                JSON.stringify(popularAreas),
-                "application/json; charset=utf-8",
-                "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
-              );
-              results.popularAreas = { ok: res.ok, count: popularAreas.length };
-            }
-          })(),
-        ]);
+          }
+        }
 
-        // Purge Cloudflare Edge for the updated R2 static JSON cache URLs so edge serves fresh snapshots immediately
-        // (XML portal feeds are synced separately twice daily via `syncPortalXmlFeeds` to minimize PostgREST egress)
-        const cdnOrigin = (process.env.NEXT_PUBLIC_CDN_URL?.trim() || "https://cdn.vccasset.com").replace(/\/+$/, "");
-        await purgeCloudflareCache([
-          `${cdnOrigin}/cache/map-pins.json`,
-          `${cdnOrigin}/cache/search-suggestions.json`,
-          `${cdnOrigin}/cache/popular-areas.json`,
-        ]);
+        if (cfUrlsToPurge.length > 0) {
+          await purgeCloudflareCache(Array.from(new Set(cfUrlsToPurge)));
+          results.cloudflarePurged = cfUrlsToPurge.length;
+        }
 
         return results;
       });

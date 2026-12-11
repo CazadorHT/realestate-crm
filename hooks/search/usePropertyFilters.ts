@@ -34,12 +34,14 @@ export function usePropertyFilters(
   };
 
   // Filters - Init from URL
-  const [keyword, setKeyword] = useState(() => searchParams.get("keyword") || "");
+  const [keyword, setKeyword] = useState(
+    () => searchParams.get("keyword") || searchParams.get("q") || ""
+  );
   const [type, setType] = useState(
     () => normalizePropertyType(searchParams.get("property_type") || defaultFilters?.propertyType)
   );
   const [listingType, setListingType] = useState(
-    () => searchParams.get("listing_type") || defaultFilters?.listingType || "ALL"
+    () => searchParams.get("listing_type") || searchParams.get("listingType") || defaultFilters?.listingType || "ALL"
   );
   const [minPrice, setMinPrice] = useState(() => searchParams.get("min_price") || defaultFilters?.minPrice || "");
   const [maxPrice, setMaxPrice] = useState(() => searchParams.get("max_price") || defaultFilters?.maxPrice || "");
@@ -150,9 +152,9 @@ export function usePropertyFilters(
 
   // Update state when params change (for back/forward navigation)
   useEffect(() => {
-    setKeyword(searchParams.get("keyword") || "");
+    setKeyword(searchParams.get("keyword") || searchParams.get("q") || "");
     setType(normalizePropertyType(searchParams.get("property_type") || defaultFilters?.propertyType));
-    setListingType(searchParams.get("listing_type") || defaultFilters?.listingType || "ALL");
+    setListingType(searchParams.get("listing_type") || searchParams.get("listingType") || defaultFilters?.listingType || "ALL");
     setMinPrice(searchParams.get("min_price") || defaultFilters?.minPrice || "");
     setMaxPrice(searchParams.get("max_price") || defaultFilters?.maxPrice || "");
     setPriceType(searchParams.get("price_type") || "");

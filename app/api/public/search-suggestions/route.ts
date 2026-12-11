@@ -14,14 +14,14 @@ export async function GET() {
           "cache/search-suggestions.json",
           serialized,
           "application/json; charset=utf-8",
-          "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400"
+          "public, max-age=3600, s-maxage=31536000, stale-while-revalidate=86400"
         );
       });
     }
     return NextResponse.json(suggestions, {
       status: 200,
       headers: {
-        "Cache-Control": "public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=31536000",
+        "Cache-Control": "public, max-age=3600, s-maxage=31536000, stale-while-revalidate=86400",
       },
     });
   } catch (err) {

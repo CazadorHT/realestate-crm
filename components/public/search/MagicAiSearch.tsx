@@ -1,11 +1,21 @@
 "use client";
 
 import { useState, useEffect, useId, useRef, useMemo, useCallback } from "react";
+import Image from "next/image";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Search, MapPin, Building2, Sparkles, TrainTrack, Compass, X } from "lucide-react";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { cn } from "@/lib/utils";
+import {
+  type SuggestionItem,
+  isProjectSuggestion,
+  getTransitLogoPath,
+  scoreSuggestionMatch,
+  getSmartSuggestionDisplay,
+  getSuggestionCountForDeal,
+  formatUnitCount,
+} from "@/components/public/search/suggestion-helpers";
 
 let cachedSuggestions: SuggestionItem[] | null = null;
 let fetchSuggestionsPromise: Promise<SuggestionItem[]> | null = null;
@@ -29,9 +39,15 @@ async function fetchSuggestions(): Promise<SuggestionItem[]> {
       : "https://cdn.vccasset.com"
   ).replace(/\/+$/, "");
 
-  fetchSuggestionsPromise = fetch(`${cdnOrigin}/cache/search-suggestions.json`)
-    .then((res) => (res.ok ? res : fetch("/api/public/search-suggestions")))
-    .catch(() => fetch("/api/public/search-suggestions"))
+  const isDev = process.env.NODE_ENV === "development";
+
+  fetchSuggestionsPromise = (
+    isDev
+      ? fetch("/api/public/search-suggestions", { cache: "no-store" })
+      : fetch(`${cdnOrigin}/cache/search-suggestions.json`)
+          .then((res) => (res.ok ? res : fetch("/api/public/search-suggestions")))
+          .catch(() => fetch("/api/public/search-suggestions"))
+  )
     .then((res) => {
       if (!res.ok) throw new Error("Failed to load search suggestions");
       return res.json();
@@ -46,7 +62,8 @@ async function fetchSuggestions(): Promise<SuggestionItem[]> {
             ? rawText
             : (rawText as any)?.th || (rawText as any)?.en || (rawText ? String(rawText) : "");
         if (txt && txt !== "[object Object]" && txt.trim()) {
-          map.set(txt.toLowerCase().trim(), { ...item, text: txt.trim() });
+          const dedupKey = `${item.type || "area"}::${item.label || ""}::${txt.toLowerCase().trim()}`;
+          map.set(dedupKey, { ...item, text: txt.trim() });
         }
       }
       cachedSuggestions = Array.from(map.values());
@@ -66,18 +83,6 @@ interface MagicAiSearchProps {
   setKeyword: (v: string) => void;
   isLoading?: boolean;
   className?: string;
-}
-
-interface SuggestionItem {
-  text: string;
-  type: "landmark" | "transit" | "area" | "feature";
-  label: string;
-  translations?: {
-    th?: string;
-    en?: string;
-    cn?: string;
-    ru?: string;
-  };
 }
 
 const DEFAULT_SUGGESTIONS: SuggestionItem[] = [
@@ -244,64 +249,11 @@ export function MagicAiSearch({
   }, []);
 
   const getSuggestionDisplayInfo = useCallback((item: SuggestionItem, lang: string, currentInput: string) => {
-    const q = currentInput.trim().toLowerCase();
-    const th = item.translations?.th || item.text;
-    const en = item.translations?.en || "";
-    const isProject = item.label === "โครงการ";
-    const hasDifferentEn = Boolean(en && en.toLowerCase() !== th.toLowerCase());
-
-    const isInputEnglish = Boolean(q && /^[a-z0-9\s\-_,&().'/]+$/i.test(q));
-    const matchesEn = Boolean(q && en && en.toLowerCase().includes(q));
-    const preferEn =
-      (isProject && Boolean(en)) ||
-      matchesEn ||
-      (isInputEnglish && hasDifferentEn);
-
-    if (lang === "th") {
-      if (preferEn) {
-        return {
-          primary: en || th,
-          secondary: hasDifferentEn ? th : null,
-          valueToSelect: en || th,
-        };
-      }
-      return {
-        primary: th,
-        secondary: hasDifferentEn ? en : null,
-        valueToSelect: th,
-      };
-    }
-
-    if (lang === "en") {
-      return {
-        primary: en || th,
-        secondary: null,
-        valueToSelect: en || th,
-      };
-    }
-
-    if (lang === "cn") {
-      const cn = item.translations?.cn || en || th;
-      return {
-        primary: cn,
-        secondary: null,
-        valueToSelect: cn,
-      };
-    }
-
-    if (lang === "ru") {
-      const ru = item.translations?.ru || en || th;
-      return {
-        primary: ru,
-        secondary: null,
-        valueToSelect: ru,
-      };
-    }
-
+    const smart = getSmartSuggestionDisplay(item, lang, currentInput);
     return {
-      primary: item.text,
-      secondary: null,
-      valueToSelect: item.text,
+      primary: smart.primary,
+      secondary: smart.secondaryName,
+      valueToSelect: smart.searchValue,
     };
   }, []);
 
@@ -355,47 +307,15 @@ export function MagicAiSearch({
       
       rawList = combined.length === 0 ? allSuggestions.slice(0, 15) : combined;
     } else {
-      // Filter & rank matching suggestions across all localized names
+      // Filter & rank matching suggestions across all localized names (typo, spacing, tone-mark, & alias resilient)
       const scoredMatches = allSuggestions
         .map((item: SuggestionItem) => {
-          const textCandidates = [
-            item.text,
-            item.translations?.th,
-            item.translations?.en,
-            item.translations?.cn,
-            item.translations?.ru,
-          ]
-            .filter((t): t is string => Boolean(t))
-            .map((t) => t.toLowerCase());
+          const baseScore = scoreSuggestionMatch(item, inputValue);
+          if (baseScore <= 0) return null;
 
-          const isMatch = textCandidates.some((t) => t.includes(q));
-          if (!isMatch) return null;
-
-          let score = 0;
-          // 1. Starts with query (Top Priority, e.g. "Chaiyapruek" for "cha") -> 100 pts
-          if (textCandidates.some((t) => t.startsWith(q))) {
-            score += 100;
-          } 
-          // 2. Word boundary starts with query (e.g. "The Palm Chaengwattana" or "ใกล้ Chai...") -> 80 pts
-          else if (textCandidates.some((t) => t.includes(` ${q}`) || t.includes(`-${q}`) || t.includes(`(${q}`))) {
-            score += 80;
-          } 
-          // 3. Middle match (e.g. "Phetchaburi" or "Ratchada") -> 20 pts
-          else {
-            score += 20;
-          }
-
-          // 4. Boost โครงการ (Projects) -> +35 pts
-          if (item.label === "โครงการ") {
-            score += 35;
-          }
-          // 5. Boost สถานีรถไฟฟ้า / ย่าน when exact prefix -> +10 pts
-          if (item.type === "transit") {
-            score += 15;
-          }
-
-          // Shorter texts get a slight boost over very long sentences
-          score -= Math.min(item.text.length * 0.2, 10);
+          let score = baseScore;
+          if (isProjectSuggestion(item)) score += 20;
+          if (item.type === "transit") score += 10;
 
           return { item, score };
         })
@@ -444,11 +364,23 @@ export function MagicAiSearch({
     handleExecuteSearch(textToUse);
   };
 
-  const getIcon = (type: SuggestionItem["type"], label: string) => {
-    if (label === "โครงการ") {
+  const getIcon = (item: SuggestionItem) => {
+    const transitLogo = getTransitLogoPath(item);
+    if (transitLogo) {
+      return (
+        <Image
+          src={transitLogo}
+          alt={item.text}
+          width={18}
+          height={18}
+          className="h-4 w-4 object-contain shrink-0"
+        />
+      );
+    }
+    if (isProjectSuggestion(item)) {
       return <Building2 className="h-3.5 w-3.5 text-indigo-500 shrink-0" />;
     }
-    switch (type) {
+    switch (item.type) {
       case "landmark":
         return <MapPin className="h-3.5 w-3.5 text-rose-500 shrink-0" />;
       case "transit":
@@ -657,6 +589,7 @@ export function MagicAiSearch({
           <div className="max-h-[340px] overflow-y-auto overscroll-contain pr-0.5 space-y-0.5">
             {filteredSuggestions.map((item: SuggestionItem, idx: number) => {
               const info = getSuggestionDisplayInfo(item, language, inputValue);
+              const unitCount = getSuggestionCountForDeal(item, "ALL");
               return (
                 <button
                   key={`${item.text}-${item.type}-${idx}`}
@@ -665,8 +598,8 @@ export function MagicAiSearch({
                   onClick={() => handleSelectSuggestion(item, info.valueToSelect)}
                 >
                   <div className="flex items-center gap-2.5 min-w-0 mr-2 flex-1">
-                    {getIcon(item.type, item.label)}
-                    {language === "th" && info.secondary ? (
+                    {getIcon(item)}
+                    {info.secondary ? (
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs truncate font-medium text-slate-800 group-hover/item:font-semibold group-hover/item:text-indigo-950 leading-tight">
                           {info.primary}
@@ -681,9 +614,16 @@ export function MagicAiSearch({
                       </span>
                     )}
                   </div>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-md font-semibold transition-colors shrink-0 ${getBadgeStyle(item.type, item.label)}`}>
-                    {getLocalizedBadge(item.label, language)}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {unitCount !== null && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-md font-semibold bg-slate-100 text-slate-500">
+                        {formatUnitCount(unitCount, language)}
+                      </span>
+                    )}
+                    <span className={`text-[10px] px-2 py-0.5 rounded-md font-semibold transition-colors shrink-0 ${getBadgeStyle(item.type, item.label)}`}>
+                      {getLocalizedBadge(item.label, language)}
+                    </span>
+                  </div>
                 </button>
               );
             })}

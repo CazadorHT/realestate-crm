@@ -1,3 +1,5 @@
+import { extractNearbyPlaceNames } from "@/lib/search-config";
+
 type RawImageObject = {
   url?: string | null;
   image_url?: string | null;
@@ -79,12 +81,14 @@ export function slimPropertyForCard<T>(p: T): SlimmedProperty<T> {
     undefined;
 
   const rawTransits = record.nearby_transits;
+  const nearbyPlaceNames = extractNearbyPlaceNames(record.nearby_places).slice(0, 12);
 
   return {
     ...rest,
     ...(extractedUnitLayout ? { unit_layout: extractedUnitLayout } : {}),
     images: slimImages,
     ...(totalImages !== undefined ? { total_images: totalImages } : {}),
+    ...(nearbyPlaceNames.length > 0 ? { nearby_place_names: nearbyPlaceNames } : {}),
     nearby_transits: Array.isArray(rawTransits)
       ? rawTransits.slice(0, 1)
       : rawTransits,

@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { siteConfig } from "@/lib/site-config";
 import { useSiteConfig } from "@/components/providers/SiteConfigProvider";
+import { NavSpotlightSearch } from "./search/NavSpotlightSearch";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,6 +38,8 @@ import {
 import {
   Sheet,
   SheetContent,
+  SheetTitle,
+  SheetDescription,
   SheetTrigger,
   SheetClose,
 } from "@/components/ui/sheet";
@@ -782,7 +785,10 @@ export function PublicNav() {
                 </div>
 
                 {/* Actions & Utilities Container */}
-                <div className="flex items-center gap-1 pl-4 ml-1 border-l border-slate-200">
+                <div className="flex items-center gap-1.5 pl-4 ml-1 border-l border-slate-200">
+                  {/* Compact Zero-Egress Spotlight Search Trigger (⌘K) */}
+                  <NavSpotlightSearch variant="desktop" />
+
                   {/* Language Switcher */}
                   {mounted ? (
                     <DropdownMenu>
@@ -918,15 +924,18 @@ export function PublicNav() {
                 </div>
               </div>
 
-              {/* Mobile Right Controls: Lang + Fav + Hamburger */}
-              <div className="lg:hidden flex items-center gap-1 xs:gap-2 h-full">
+              {/* Mobile Right Controls: Search + Lang + Fav + Hamburger */}
+              <div className="lg:hidden flex items-center gap-1.5 h-full">
+                {/* Mobile Spotlight Search Trigger */}
+                <NavSpotlightSearch variant="mobile" />
+
                 {/* Mobile Language Switcher */}
                 {mounted ? (
                   <Sheet>
                     <SheetTrigger asChild>
                       <Button
                         variant="ghost"
-                        className="text-slate-600 hover:bg-slate-100 h-10 w-12 flex items-center justify-center p-0"
+                        className="text-slate-600 hover:bg-slate-100 h-9 w-9 rounded-full flex items-center justify-center p-0"
                         aria-label={t("nav.change_language") || "Change language"}
                       >
                         {currentLangFlag[language]}
@@ -936,6 +945,12 @@ export function PublicNav() {
                       side="bottom"
                       className="h-auto rounded-t-2xl flex flex-col p-4 pb-8 bg-white"
                     >
+                      <SheetTitle className="sr-only">
+                        {t("nav.change_language") || "Change language"}
+                      </SheetTitle>
+                      <SheetDescription className="sr-only">
+                        {t("nav.change_language") || "Select your preferred display language"}
+                      </SheetDescription>
                       <div className="space-y-3">
                         <SheetClose asChild>
                           <button
@@ -1017,8 +1032,8 @@ export function PublicNav() {
                     </SheetContent>
                   </Sheet>
                 ) : (
-                  <Button variant="ghost" size="icon" className="text-slate-600">
-                    <span className="fi fi-th h-3 w-4 inline-block rounded-xs shadow-xs">&nbsp;</span>
+                  <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full text-slate-600">
+                    <span className="fi fi-th h-3.5 w-5 inline-block rounded-xs shadow-xs">&nbsp;</span>
                   </Button>
                 )}
 
@@ -1026,18 +1041,18 @@ export function PublicNav() {
                 <Link
                   prefetch={false}
                   href={`${langPrefix}/favorites`}
-                  className="relative group p-2"
+                  className="relative group inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 transition-colors"
                   aria-label="favorites"
                 >
                   <Heart
-                    className={`h-6 w-6 transition-colors ${
+                    className={`h-5 w-5 transition-colors ${
                       favoriteCount > 0
                         ? "text-red-500 fill-red-500"
                         : "text-slate-600 group-hover:text-red-500"
                     }`}
                   />
                   {favoriteCount > 0 && (
-                    <span className="absolute -top-1 -right-1 h-4 w-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center border border-white">
+                    <span className="absolute top-0.5 right-0.5 h-4 min-w-4 px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center border border-white">
                       {favoriteCount > 9 ? "9+" : favoriteCount}
                     </span>
                   )}
@@ -1046,13 +1061,13 @@ export function PublicNav() {
                 {/* Hamburger Button */}
                 <button
                   onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                  className="p-2 text-slate-600 hover:text-blue-600 transition-colors"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 hover:text-blue-600 transition-colors cursor-pointer"
                   aria-label="Toggle menu"
                 >
                   {mobileMenuOpen ? (
-                    <X className="h-7 w-7" />
+                    <X className="h-5 w-5" />
                   ) : (
-                    <Menu className="h-7 w-7" />
+                    <Menu className="h-5 w-5" />
                   )}
                 </button>
               </div>

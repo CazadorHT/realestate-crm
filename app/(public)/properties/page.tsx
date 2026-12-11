@@ -357,7 +357,7 @@ export default async function PublicPropertiesPage(props: { searchParams: Promis
           <ShortTermRentBanner language={language} className="max-w-none mx-0 px-0! mb-0! h-full flex" />
         </div>
 
-        <div id="properties-list-section" >
+        <div id="properties-list-section" className="scroll-mt-20">
           <PropertySearchPage
             initialProperties={initialData.properties.map(slimPropertyForCard)}
             initialFacets={initialData.facets}

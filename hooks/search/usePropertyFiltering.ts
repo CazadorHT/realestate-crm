@@ -1,7 +1,12 @@
 import { useMemo, useCallback } from "react";
 import { PropertyCardProps } from "@/components/public/PropertyCard";
 import { PropertyFacets } from "@/features/properties/types/search";
-import { detectSearchIntent } from "@/lib/search-config";
+import {
+  detectSearchIntent,
+  stripProximityPrefix,
+  compactSearchText,
+  compactSearchTextNoTones,
+} from "@/lib/search-config";
 import { isCbdProperty, isNewListing } from "@/lib/property-utils";
 import { getParentAreaName, AREA_PARENT_MAP } from "@/lib/utils/area-hierarchy";
 import { normalizeProvinceInput } from "@/lib/utils/provinces";
@@ -141,7 +146,7 @@ export function usePropertyFiltering(
 
   // --- ⚡ Centralized Search Intent (Diamond Optimization) ---
   const searchIntent = useMemo(() => {
-    const k = keyword.trim().toLowerCase();
+    const k = stripProximityPrefix(keyword).toLowerCase();
     if (!k) return null;
     const tokens = k.split(/\s+/).filter(t => t.length > 0);
     return {
@@ -196,23 +201,54 @@ export function usePropertyFiltering(
         }
       }
 
-      // 4. Remaining Text Token Match (AND logic)
+      // 4. Remaining Text Token Match (AND logic — includes nearby_place_names, nearby_transits, & no-space/tone resilience)
       if (remainingTokens.length > 0) {
-        const allMatch = remainingTokens.every(token => {
-          const projNameTh = (p as any).projects?.name_th || (p as any).project_name || "";
-          const projNameEn = (p as any).projects?.name_en || "";
-          return p.title.toLowerCase().includes(token) || 
-                 (p.title_en || "").toLowerCase().includes(token) ||
-                 (p.title_cn || "").toLowerCase().includes(token) ||
-                 (p.title_ru || "").toLowerCase().includes(token) ||
-                 (p.description || "").toLowerCase().includes(token) || 
-                 (p.description_en || "").toLowerCase().includes(token) ||
-                 projNameTh.toLowerCase().includes(token) ||
-                 projNameEn.toLowerCase().includes(token) ||
-                 (p.popular_area || "").toLowerCase().includes(token) || 
-                 (p.province || "").toLowerCase().includes(token) ||
-                 (p.meta_keywords || []).some(mk => mk.toLowerCase().includes(token)) ||
-                 (p.ai_summary_content || "").toLowerCase().includes(token);
+        const projNameTh = (p as any).projects?.name_th || (p as any).project_name || "";
+        const projNameEn = (p as any).projects?.name_en || "";
+        const nearbyPlaceNames: string[] = Array.isArray((p as any).nearby_place_names)
+          ? (p as any).nearby_place_names
+          : [];
+        const nearbyTransitNames: string[] = Array.isArray(p.nearby_transits)
+          ? (p.nearby_transits as any[]).flatMap((t) =>
+              typeof t === "string"
+                ? [t]
+                : [t?.station_name, t?.station_name_en, t?.name].filter(
+                    (v): v is string => typeof v === "string" && v.length > 0,
+                  ),
+            )
+          : [];
+
+        const searchableFields = [
+          p.title,
+          p.title_en || "",
+          p.title_cn || "",
+          p.title_ru || "",
+          p.description || "",
+          p.description_en || "",
+          projNameTh,
+          projNameEn,
+          p.popular_area || "",
+          p.popular_area_en || "",
+          p.province || "",
+          p.transit_station_name || "",
+          p.transit_station_name_en || "",
+          ...(p.meta_keywords || []),
+          p.ai_summary_content || "",
+          ...nearbyPlaceNames,
+          ...nearbyTransitNames,
+        ];
+        const joinedCompact = compactSearchText(searchableFields.join(" "));
+        const joinedNoTones = compactSearchTextNoTones(searchableFields.join(" "));
+
+        const allMatch = remainingTokens.every((token) => {
+          const cleanTok = stripProximityPrefix(token).toLowerCase();
+          if (!cleanTok) return true;
+          if (searchableFields.some((f) => f.toLowerCase().includes(cleanTok))) return true;
+          const tokCompact = compactSearchText(cleanTok);
+          if (tokCompact && joinedCompact.includes(tokCompact)) return true;
+          const tokNoTones = compactSearchTextNoTones(cleanTok);
+          if (tokNoTones.length >= 3 && joinedNoTones.includes(tokNoTones)) return true;
+          return false;
         });
         if (!allMatch) return false;
       }

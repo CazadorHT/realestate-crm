@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { ChevronDown } from "lucide-react";
 import { m } from "framer-motion";
 import { useLanguage } from "@/components/providers/LanguageProvider";
@@ -12,6 +13,19 @@ interface ScrollToPropertiesProps {
 
 export function ScrollToProperties({ targetId, label, theme = "light" }: ScrollToPropertiesProps) {
   const { language } = useLanguage();
+
+  // Auto-scroll smoothly when navigated with matching hash (e.g. from NavSpotlightSearch #properties-list-section)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.hash !== `#${targetId}`) return;
+    const timer = setTimeout(() => {
+      const target = document.getElementById(targetId);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [targetId]);
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();

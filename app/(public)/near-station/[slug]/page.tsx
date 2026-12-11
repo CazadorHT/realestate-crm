@@ -288,12 +288,29 @@ export default async function StationDetailPage(
       />
 
       {/* Quick Station Navigation */}
-      <div className="max-w-screen-2xl mx-auto px-5 md:px-8 relative -mt-8 md:-mt-12 z-20 pb-4">
+      <div className="max-w-screen-2xl mx-auto px-5 md:px-8 relative -mt-8 md:-mt-12 z-20 pb-3">
         <StationQuickSelector
           lines={lines}
           currentStationSlug={station.slug}
           currentTransitType={station.transitType}
         />
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+          <Link
+            href={`${langPrefix}/properties#properties-list-section`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700"
+          >
+            <span>
+              {language === "en"
+                ? "Browse All Properties"
+                : language === "cn"
+                  ? "浏览全部房源"
+                  : language === "ru"
+                    ? "Все объекты"
+                    : "ค้นหาทรัพย์ทั้งหมดทุกทำเล"}
+            </span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
       </div>
 
       {/* Properties Section */}
