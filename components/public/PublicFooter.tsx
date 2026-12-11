@@ -19,13 +19,35 @@ import { useLanguage } from "@/components/providers/LanguageProvider";
 import { siteConfig } from "@/lib/site-config";
 import { useSiteConfig } from "@/components/providers/SiteConfigProvider";
 import { buildLineUrl, buildWhatsAppUrl } from "@/lib/social-links";
-import { getTransitLinesWithStations } from "@/features/public/stations";
+import type { TransitLine } from "@/features/public/stations";
 import { cn } from "@/lib/utils";
 
 interface DisplayStation {
   slug: string;
   label: { th: string; en: string; cn?: string; ru?: string };
   prefix?: string;
+}
+
+// Module-level client cache so SPA route transitions never re-fetch transit lines
+let cachedFooterTransitLines: TransitLine[] | null = null;
+let pendingFooterTransitPromise: Promise<TransitLine[]> | null = null;
+
+async function fetchCachedFooterTransitLines(): Promise<TransitLine[]> {
+  if (cachedFooterTransitLines) return cachedFooterTransitLines;
+  if (!pendingFooterTransitPromise) {
+    pendingFooterTransitPromise = fetch("/api/public/transit-lines")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data: unknown) => {
+        const lines = Array.isArray(data) ? (data as TransitLine[]) : [];
+        if (lines.length > 0) cachedFooterTransitLines = lines;
+        return lines;
+      })
+      .catch(() => [])
+      .finally(() => {
+        pendingFooterTransitPromise = null;
+      });
+  }
+  return pendingFooterTransitPromise;
 }
 
 export function PublicFooter() {
@@ -53,7 +75,7 @@ export function PublicFooter() {
 
     async function loadActiveStations() {
       try {
-        const lines = await getTransitLinesWithStations();
+        const lines = await fetchCachedFooterTransitLines();
         
         // Group stations by main categories: BTS, MRT, ARL
         const btsStations: DisplayStation[] = [];

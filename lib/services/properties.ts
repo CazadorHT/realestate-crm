@@ -28,6 +28,7 @@ import { parseCoordinatesFromUrlSync } from "@/lib/utils/google-maps-coords";
 import {
   queryPublicPropertiesView,
   fetchPropertyImagesBatched,
+  fetchPropertyImageCounts,
 } from "@/lib/supabase/public-list-view";
 
 // 🚀 Fast Memory Cache for Public Search Facets (1-hour TTL) for zero database egress across search queries
@@ -988,13 +989,16 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
 
         const projectMap = new Map<string, { name_th: string | null; name_en: string | null; slug: string | null; latitude: number | null; longitude: number | null }>();
 
-        const [projectsRes, imagesByPropertyId] = await Promise.all([
+        const [projectsRes, imagesByPropertyId, imageCountsMap] = await Promise.all([
           projectIds.length > 0
             ? supabase.from("projects").select("id, name, slug, latitude, longitude").in("id", projectIds)
             : Promise.resolve({ data: null }),
           needsSeparateImages
             ? fetchPropertyImagesBatched(supabase, propertyIds, { maxSortOrder: 4 })
             : Promise.resolve(new Map()),
+          needsSeparateImages
+            ? fetchPropertyImageCounts(supabase, propertyIds)
+            : Promise.resolve(new Map<string, number>()),
         ]);
 
         ((projectsRes as any)?.data || []).forEach((p: any) => {
@@ -1129,6 +1133,7 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
             created_at_time: effectiveTime,
             image_url: getCoverImage(finalImages),
             images: finalImages,
+            total_images: Math.max(imageCountsMap.get(row.id) ?? 0, finalImages.length),
             location: buildLocation(row),
             features: (row.property_features || []).map((pf: NonNullable<PropertyRow['property_features']>[number]) => pf.features).filter((f): f is NonNullable<typeof f> => !!f),
             verified: row.verified === true ? true : row.verified === false ? false : undefined,

@@ -149,3 +149,42 @@ export async function fetchPropertyImagesBatched(
 
   return result;
 }
+
+/**
+ * Lightweight SQL RPC loader for exact total image counts per property
+ * (`get_property_image_counts`), returning 1 compact row per property (~60 bytes)
+ * so listing cards keep the exact "+N more photos" slide while fetching only 5 image URLs.
+ * Gracefully returns an empty Map if the migration has not been applied yet.
+ */
+export async function fetchPropertyImageCounts(
+  supabase: SupabaseClient<any, any, any>,
+  propertyIds: readonly (string | null | undefined)[],
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const uniqueIds = Array.from(
+    new Set(propertyIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)),
+  );
+  if (uniqueIds.length === 0 || typeof (supabase as any)?.rpc !== "function") {
+    return counts;
+  }
+
+  try {
+    const { data, error } = await (supabase as any).rpc("get_property_image_counts", {
+      p_ids: uniqueIds,
+    });
+    if (error || !Array.isArray(data)) {
+      return counts;
+    }
+    for (const row of data) {
+      const pid = row?.property_id;
+      const total = Number(row?.total_images);
+      if (typeof pid === "string" && Number.isFinite(total) && total > 0) {
+        counts.set(pid, Math.floor(total));
+      }
+    }
+  } catch {
+    // Graceful no-op before SQL migration is pushed
+  }
+
+  return counts;
+}

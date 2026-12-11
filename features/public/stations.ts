@@ -6,6 +6,7 @@ import { getPopularAreasLookupMap } from "./popular-areas";
 import {
   queryPublicPropertiesView,
   fetchPropertyImagesBatched,
+  fetchPropertyImageCounts,
 } from "@/lib/supabase/public-list-view";
 
 // ============================================================
@@ -505,11 +506,12 @@ export async function getPropertiesNearStation(
       const propertyIds = (data || []).map((row: any) => row.id).filter(Boolean);
       const projectMap = new Map<string, { name_th: string | null; name_en: string | null; slug: string | null }>();
 
-      const [projectsRes, imagesByPropertyId] = await Promise.all([
+      const [projectsRes, imagesByPropertyId, imageCountsMap] = await Promise.all([
         projectIds.length > 0
           ? supabase.from("projects").select("id, name, slug").in("id", projectIds)
           : Promise.resolve({ data: null }),
         fetchPropertyImagesBatched(supabase, propertyIds, { maxSortOrder: 4 }),
+        fetchPropertyImageCounts(supabase, propertyIds),
       ]);
 
       ((projectsRes as any)?.data || []).forEach((p: any) => {
@@ -547,6 +549,7 @@ export async function getPropertiesNearStation(
         return {
           ...rest,
           images: resolvedUrls.length > 0 ? resolvedUrls : row.images || [],
+          total_images: Math.max(imageCountsMap.get(row.id) ?? 0, resolvedUrls.length),
           project_name: finalProjectName,
           project_slug: finalProjectSlug,
           projects: projectsObj,
