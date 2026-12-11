@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import {
   getSafeImages,
@@ -13,7 +14,13 @@ import {
 } from "@/features/properties/types/search";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
 import { getPopularAreasLookupMap } from "@/features/public/popular-areas";
-import { detectSearchIntent } from "../search-config";
+import {
+  detectSearchIntent,
+  stripProximityPrefix,
+  compactSearchText,
+  compactSearchTextNoTones,
+  extractNearbyPlaceNames,
+} from "../search-config";
 import { AREA_PARENT_MAP } from "@/lib/utils/area-hierarchy";
 import { isCbdProperty } from "@/lib/property-utils";
 import { normalizeProvinceInput } from "@/lib/utils/provinces";
@@ -26,6 +33,48 @@ import {
 // 🚀 Fast Memory Cache for Public Search Facets (1-hour TTL) for zero database egress across search queries
 const facetsMemoryCache = new Map<string, { data: any; timestamp: number }>();
 const FACETS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+// 🧭 1-Year Cached Nearby Places Search Index (Zero Supabase Egress per user search)
+type NearbyPlaceIndexEntry = {
+  id: string;
+  compact: string;
+  noTones: string;
+};
+
+const getNearbyPlacesSearchIndex = unstable_cache(
+  async (): Promise<NearbyPlaceIndexEntry[]> => {
+    try {
+      const client = createPublicClient();
+      const { data, error } = await client
+        .from("properties_core")
+        .select("id, details:properties_details(transit_info)")
+        .eq("status", 1)
+        .is("deleted_at", null);
+
+      if (error || !data) return [];
+
+      const entries: NearbyPlaceIndexEntry[] = [];
+      for (const row of data as any[]) {
+        const details = Array.isArray(row.details) ? row.details[0] : row.details;
+        const transit = details?.transit_info;
+        const names = extractNearbyPlaceNames(transit?.places || transit?.nearby_places);
+        if (names.length === 0) continue;
+        const joined = names.join(" ");
+        entries.push({
+          id: String(row.id),
+          compact: compactSearchText(joined),
+          noTones: compactSearchTextNoTones(joined),
+        });
+      }
+      return entries;
+    } catch (e) {
+      console.warn("getNearbyPlacesSearchIndex error:", e);
+      return [];
+    }
+  },
+  ["nearby-places-search-index-v2"],
+  { revalidate: 31536000, tags: ["properties", "public-data"] }
+);
 
 export function invalidateFacetsMemoryCache() {
   facetsMemoryCache.clear();
@@ -207,7 +256,6 @@ export interface GetPropertiesOptions {
   sort?: "NEWEST" | "BEST_VALUE" | "PRICE_ASC" | "PRICE_DESC" | "AREA_ASC" | "AREA_DESC";
 }
 
-import { unstable_cache } from "next/cache";
 
 function serializeCacheOptions(options: GetPropertiesOptions): string {
   const normalized: Record<string, unknown> = {};
@@ -396,53 +444,15 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
         }
 
         if (options.q) {
-          const searchTerm = options.q.trim();
-          const tokens = searchTerm.split(/\s+/).filter(t => t.length > 0);
-          
-          const fuzzyQuery = searchTerm
-            .replace(/([ก-ฮ\u0E30-\u0E4Ea-zA-Z\u0400-\u04FF\u4e00-\u9fa5])(\d)/g, '$1%$2')
-            .replace(/(\d)([ก-ฮ\u0E30-\u0E4Ea-zA-Z\u0400-\u04FF\u4e00-\u9fa5])/g, '$1%$2')
-            .replace(/\s+/g, "%");
-            
-          const pctTerm = `%${fuzzyQuery}%`;
+          const rawSearchTerm = stripProximityPrefix(options.q.trim());
+          const rawTokens = rawSearchTerm.split(/\s+/).filter(t => t.length > 0);
 
-          const textConditions = [
-            `title.ilike.${pctTerm}`,
-            `title_en.ilike.${pctTerm}`,
-            `title_cn.ilike.${pctTerm}`,
-            `title_ru.ilike.${pctTerm}`,
-            `description.ilike.${pctTerm}`,
-            `description_en.ilike.${pctTerm}`,
-            `description_cn.ilike.${pctTerm}`,
-            `description_ru.ilike.${pctTerm}`,
-            `ai_summary_content.ilike.${pctTerm}`,
-            `popular_area.ilike.${pctTerm}`,
-            `province.ilike.${pctTerm}`,
-            `district.ilike.${pctTerm}`,
-            `address_line1.ilike.${pctTerm}`,
-            `address_line1_en.ilike.${pctTerm}`
-          ];
-
-          // Search matching project IDs from `projects` table (both Thai and English)
-          try {
-            const { data: matchedProjects } = await supabase
-              .from("projects")
-              .select("id")
-              .or(`name->>th.ilike.${pctTerm},name->>en.ilike.${pctTerm},slug.ilike.${pctTerm}`)
-              .limit(100);
-            if (matchedProjects && matchedProjects.length > 0) {
-              const matchedProjectIds = matchedProjects.map((p: any) => p.id);
-              textConditions.push(`project_id.in.(${matchedProjectIds.join(",")})`);
-            }
-          } catch (e) {
-            console.warn("Error finding matching projects for search:", e);
-          }
-
-          // [Diamond-Tier] Unified Intent Detection
-          const { 
-            targetCategories, targetListing, targetBeds, 
-            targetBaths, targetMinSize, targetLandSize, isSearchingPool 
-          } = detectSearchIntent(tokens);
+          // [Diamond-Tier] Unified Intent Detection FIRST so category/deal/spec words (e.g. "คอนโด เช่า")
+          // are separated from the actual location/landmark query (e.g. "ใกล้เซ็นทรัลลาดพร้าว").
+          const {
+            targetCategories, targetListing, targetBeds,
+            targetBaths, targetMinSize, targetLandSize, isSearchingPool, remainingTokens
+          } = detectSearchIntent(rawTokens);
 
           if (targetListing === "SALE") query = query.in("listing_type", ["SALE", "SALE_AND_RENT"]);
           else if (targetListing === "RENT") query = query.in("listing_type", ["RENT", "SALE_AND_RENT"]);
@@ -464,7 +474,86 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
           if (targetMinSize !== null) query = query.gte("size_sqm", targetMinSize);
           if (targetLandSize !== null) query = query.gte("land_size_sqwah", targetLandSize);
 
-          query = query.or(textConditions.join(","));
+          const hasStructuredIntent =
+            targetCategories.length > 0 ||
+            targetListing !== null ||
+            targetBeds !== null ||
+            targetBaths !== null ||
+            targetMinSize !== null ||
+            targetLandSize !== null;
+
+          // Strip proximity prefix again from remaining location tokens (e.g. "คอนโด ใกล้เซ็นทรัลลาดพร้าว" -> "เซ็นทรัลลาดพร้าว")
+          const searchTerm = stripProximityPrefix(
+            (remainingTokens.length > 0 ? remainingTokens.join(" ") : hasStructuredIntent ? "" : rawSearchTerm).trim()
+          );
+
+          if (searchTerm) {
+            const fuzzyQuery = searchTerm
+              .replace(/(เซ็นทรัล|เมกา|เทอร์มินอล|เอ็มควอเทียร์|โรงพยาบาล|รพ\.|มหาวิทยาลัย|โรงเรียน|เดอะ|ดิ|ไอดีโอ|พลีโน่|โนเบิล|ศุภาลัย|ริทึ่ม|ไลฟ์)([^\s%])/gi, "$1%$2")
+              .replace(/([ก-ฮ\u0E30-\u0E4Ea-zA-Z\u0400-\u04FF\u4e00-\u9fa5])(\d)/g, '$1%$2')
+              .replace(/(\d)([ก-ฮ\u0E30-\u0E4Ea-zA-Z\u0400-\u04FF\u4e00-\u9fa5])/g, '$1%$2')
+              .replace(/\s+/g, "%");
+
+            const pctTerm = `%${fuzzyQuery}%`;
+
+            const textConditions = [
+              `title.ilike.${pctTerm}`,
+              `title_en.ilike.${pctTerm}`,
+              `title_cn.ilike.${pctTerm}`,
+              `title_ru.ilike.${pctTerm}`,
+              `description.ilike.${pctTerm}`,
+              `description_en.ilike.${pctTerm}`,
+              `description_cn.ilike.${pctTerm}`,
+              `description_ru.ilike.${pctTerm}`,
+              `ai_summary_content.ilike.${pctTerm}`,
+              `popular_area.ilike.${pctTerm}`,
+              `province.ilike.${pctTerm}`,
+              `district.ilike.${pctTerm}`,
+              `address_line1.ilike.${pctTerm}`,
+              `address_line1_en.ilike.${pctTerm}`
+            ];
+
+            // Match properties whose `nearby_places` (สถานที่ใกล้เคียง) match the query (1-year cached index = 0 Egress)
+            try {
+              const qCompact = compactSearchText(searchTerm);
+              const qNoTones = compactSearchTextNoTones(searchTerm);
+              if (qCompact.length >= 2) {
+                const nearbyIndex = await getNearbyPlacesSearchIndex();
+                const matchedNearbyIds: string[] = [];
+                for (const entry of nearbyIndex) {
+                  if (
+                    entry.compact.includes(qCompact) ||
+                    (qNoTones.length >= 3 && entry.noTones.includes(qNoTones))
+                  ) {
+                    matchedNearbyIds.push(entry.id);
+                    if (matchedNearbyIds.length >= 200) break;
+                  }
+                }
+                if (matchedNearbyIds.length > 0) {
+                  textConditions.push(`id.in.(${matchedNearbyIds.join(",")})`);
+                }
+              }
+            } catch (e) {
+              console.warn("Error matching nearby_places search index:", e);
+            }
+
+            // Search matching project IDs from `projects` table (both Thai and English)
+            try {
+              const { data: matchedProjects } = await supabase
+                .from("projects")
+                .select("id")
+                .or(`name->>th.ilike.${pctTerm},name->>en.ilike.${pctTerm},slug.ilike.${pctTerm}`)
+                .limit(100);
+              if (matchedProjects && matchedProjects.length > 0) {
+                const matchedProjectIds = matchedProjects.map((p: any) => p.id);
+                textConditions.push(`project_id.in.(${matchedProjectIds.join(",")})`);
+              }
+            } catch (e) {
+              console.warn("Error finding matching projects for search:", e);
+            }
+
+            query = query.or(textConditions.join(","));
+          }
         }
 
           if (effectiveSort === "NEWEST") {
@@ -904,7 +993,7 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
             ? supabase.from("projects").select("id, name, slug, latitude, longitude").in("id", projectIds)
             : Promise.resolve({ data: null }),
           needsSeparateImages
-            ? fetchPropertyImagesBatched(supabase, propertyIds)
+            ? fetchPropertyImagesBatched(supabase, propertyIds, { maxSortOrder: 4 })
             : Promise.resolve(new Map()),
         ]);
 

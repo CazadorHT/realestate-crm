@@ -777,7 +777,7 @@ export async function getPropertiesInArea(
         projectIds.length > 0
           ? supabase.from("projects").select("id, name, slug").in("id", projectIds)
           : Promise.resolve({ data: null }),
-        fetchPropertyImagesBatched(supabase, propertyIds),
+        fetchPropertyImagesBatched(supabase, propertyIds, { maxSortOrder: 4 }),
       ]);
 
       ((projectsRes as any)?.data || []).forEach((p: any) => {

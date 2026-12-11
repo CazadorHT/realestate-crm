@@ -724,8 +724,7 @@ export const getPropertiesTableData = cache(async (params: {
         .from("property_images")
         .select("property_id, image_url, storage_path, is_cover")
         .in("property_id", propertyIds)
-        .order("is_cover", { ascending: false })
-        .order("sort_order", { ascending: true }),
+        .eq("is_cover", true),
 
       supabase
         .from("crm_deals_v3")
@@ -759,6 +758,23 @@ export const getPropertiesTableData = cache(async (params: {
       if (bestUrl) bestImageMap.set(img.property_id, bestUrl);
     }
   });
+
+  // Fallback only for rows without an explicit `is_cover = true` image (avoids pulling 15-30 images/property)
+  const missingCoverIds = propertyIds.filter((id) => !bestImageMap.has(id));
+  if (missingCoverIds.length > 0) {
+    const { data: fallbackImgs } = await supabase
+      .from("property_images")
+      .select("property_id, image_url, storage_path, sort_order")
+      .in("property_id", missingCoverIds)
+      .lte("sort_order", 1)
+      .order("sort_order", { ascending: true });
+    fallbackImgs?.forEach((img) => {
+      if (!img.property_id || bestImageMap.has(img.property_id)) return;
+      const rawTarget = img.image_url || img.storage_path || "";
+      const bestUrl = getPublicImageUrl(rawTarget);
+      if (bestUrl) bestImageMap.set(img.property_id, bestUrl);
+    });
+  }
 
   const leadsCountMap = new Map<string, number>();
   leadsResult.data?.forEach((lead) => {

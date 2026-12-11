@@ -97,6 +97,9 @@ export const PROPERTY_HUB_CACHE_TAGS = [
   "properties",
   "public-properties",
   "property-facets",
+  "stations",
+  "transit-lines",
+  "station-slugs",
 ];
 
 export const PROPERTY_CACHE_TAGS = [
@@ -264,7 +267,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
         // Silent catch
       }
     }
-    for (const tag of [...PROPERTY_HUB_CACHE_TAGS, "public-data"]) {
+    for (const tag of [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "public-data"]) {
       try {
         revalidateTag(tag, "max");
       } catch {
@@ -286,6 +289,13 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
     );
   }
 
+  // Only invalidate all `property-detail` caches on batch/bulk mutations (no specific slug/projectSlug);
+  // single-property edits already invalidated `property-<slug>` immediately in Tier 1 so the other 400+ details stay warm!
+  const tier2Tags =
+    !slug && !oldSlug && !projectSlug && !oldProjectSlug
+      ? [...PROPERTY_HUB_CACHE_TAGS, "property-detail"]
+      : [...PROPERTY_HUB_CACHE_TAGS];
+
   // Tier 2 (Debounced 3m via Inngest): Coalesce hub paths, hub tags, map-pins, Redis & Cloudflare
   let queuedToInngest = false;
   if (process.env.INNGEST_EVENT_KEY || process.env.NODE_ENV === "production") {
@@ -294,7 +304,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
         name: "cache.purge.requested",
         data: {
           paths: [...PROPERTY_PUBLIC_PATHS],
-          tags: [...PROPERTY_HUB_CACHE_TAGS],
+          tags: tier2Tags,
           redisKeys: redisKeysToDelete,
           reason: slug ? `property_crud:${slug}` : "property_crud_batch",
         },
@@ -323,7 +333,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
         // Silent catch
       }
     }
-    for (const tag of PROPERTY_HUB_CACHE_TAGS) {
+    for (const tag of tier2Tags) {
       try {
         revalidateTag(tag, "max");
       } catch {

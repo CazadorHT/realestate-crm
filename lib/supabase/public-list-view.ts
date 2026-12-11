@@ -75,6 +75,8 @@ export interface FetchPropertyImagesOptions {
   batchSize?: number;
   /** When true, fetches only rows marked `is_cover = true` (ideal for map pins / thumbnails). */
   coverOnly?: boolean;
+  /** When set (and `coverOnly` is false), fetches only `is_cover = true` or `sort_order <= maxSortOrder` (cuts PostgREST egress ~80% on listing cards). */
+  maxSortOrder?: number;
 }
 
 /**
@@ -112,6 +114,9 @@ export async function fetchPropertyImagesBatched(
 
       if (options.coverOnly) {
         query = query.eq("is_cover", true);
+      } else if (typeof options.maxSortOrder === "number" && Number.isFinite(options.maxSortOrder)) {
+        const maxOrder = Math.max(0, Math.floor(options.maxSortOrder));
+        query = query.or(`is_cover.eq.true,sort_order.lte.${maxOrder}`);
       }
 
       const { data, error } = await query;

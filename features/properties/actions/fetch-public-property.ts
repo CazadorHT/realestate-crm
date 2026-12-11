@@ -565,9 +565,8 @@ export async function getPublicPropertyDetail(slugOrId: string): Promise<Propert
     async () => fetchPublicPropertyDetailUncached(normalizedKey),
     ["public-property-detail-v1", normalizedKey],
     {
-      revalidate: 31536000, // 1 year (tag-invalidated on property/profile/site-settings updates)
+      revalidate: 31536000, // 1 year (tag-invalidated per-property via `property-<slug>`, bulk via `property-detail`, or `profiles`/`site-settings`)
       tags: [
-        "properties",
         "property-detail",
         `property-${normalizedKey}`,
         "profiles",

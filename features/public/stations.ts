@@ -140,6 +140,40 @@ function generateSlug(code: string): string {
   return code.toLowerCase().replace(/_/g, "-");
 }
 
+function stripStationParens(name: string): string {
+  return name.replace(/\s*\([^)]*\)/g, "").trim();
+}
+
+function buildStationOrFilter(stationNameTh: string, stationNameEn: string): string {
+  const thVariants = Array.from(
+    new Set(
+      [stationNameTh, stripStationParens(stationNameTh)]
+        .map((s) => s.replace(/"/g, "").trim())
+        .filter(Boolean)
+    )
+  );
+  const enVariants = Array.from(
+    new Set(
+      [stationNameEn, stripStationParens(stationNameEn)]
+        .map((s) => s.replace(/"/g, "").trim())
+        .filter(Boolean)
+    )
+  );
+
+  const clauses: string[] = [];
+  for (const v of thVariants) {
+    const jsonTh = `[{"station_name":"${v}"}]`;
+    clauses.push(`nearby_transits.cs."${jsonTh.replace(/"/g, '\\"')}"`);
+    clauses.push(`transit_station_name.eq."${v}"`);
+  }
+  for (const v of enVariants) {
+    const jsonEn = `[{"station_name_en":"${v}"}]`;
+    clauses.push(`nearby_transits.cs."${jsonEn.replace(/"/g, '\\"')}"`);
+    clauses.push(`transit_station_name_en.eq."${v}"`);
+  }
+  return clauses.join(",");
+}
+
 // ============================================================
 // Server Actions
 // ============================================================
@@ -245,11 +279,18 @@ export const getTransitLinesWithStations = unstable_cache(
       const info = lineInfoMap.get(transitType)!;
 
       const nameThKey = label?.th?.trim().toLowerCase() || "";
+      const baseThKey = stripStationParens(nameThKey);
       const nameEnKey = label?.en?.trim().toLowerCase() || "";
+      const baseEnKey = stripStationParens(nameEnKey);
       const codeLowerKey = item.code.trim().toLowerCase();
 
-      // ดึงค่าสถิติจาก Map ด้วย Key ภาษาไทย, ภาษาอังกฤษ หรือรหัสสถานี (ความเร็ว O(1))
-      const stat = statsMap.get(nameThKey) || statsMap.get(nameEnKey) || statsMap.get(codeLowerKey);
+      // ดึงค่าสถิติจาก Map ด้วย Key ภาษาไทย, ภาษาอังกฤษ (รวมแบบตัดวงเล็บท้ายชื่อ เช่น "หลักสี่ (สายสีแดง)" -> "หลักสี่") หรือรหัสสถานี
+      const stat =
+        statsMap.get(nameThKey) ||
+        (baseThKey ? statsMap.get(baseThKey) : undefined) ||
+        statsMap.get(nameEnKey) ||
+        (baseEnKey ? statsMap.get(baseEnKey) : undefined) ||
+        statsMap.get(codeLowerKey);
 
       // ถ้าสถานีนี้ไม่มีทรัพย์สินแสดงอยู่เลย (หรือ stat เป็น null) ให้ข้ามไปเพื่อประหยัดหน้าเว็บบอร์ด
       if (!stat || stat.property_count === 0) {
@@ -307,7 +348,7 @@ export const getTransitLinesWithStations = unstable_cache(
 
     return lines;
   },
-  ["transit-lines-with-stations-v3"],
+  ["transit-lines-with-stations-v4"],
   { revalidate: 31536000, tags: ["transit-lines", "stations", "master-data"] }
 );
 
@@ -396,7 +437,7 @@ export async function getStationBySlug(slug: string): Promise<StationDetail | nu
         nextStation,
       };
     },
-    ["public-station-by-slug", slug],
+    ["public-station-by-slug-v2", slug],
     { revalidate: 31536000, tags: ["stations", "master-data", "public-data"] }
   )();
 }
@@ -420,12 +461,8 @@ export async function getPropertiesNearStation(
       const limit = filters?.limit || 12;
       const offset = filters?.offset || 0;
 
-      // Sanitize station names to prevent injection
-      const cleanTh = stationNameTh.replace(/"/g, "");
-      const cleanEn = stationNameEn.replace(/"/g, "");
-
-      const jsonTh = `[{"station_name":"${cleanTh}"}]`;
-      const jsonEn = `[{"station_name_en":"${cleanEn}"}]`;
+      const orFilter = buildStationOrFilter(stationNameTh, stationNameEn);
+      if (!orFilter) return { properties: [], total: 0 };
 
       const { data, error, count } = await queryPublicPropertiesView<any[]>((viewName) => {
         let query = (supabase.from(viewName) as any)
@@ -435,12 +472,7 @@ export async function getPropertiesNearStation(
           )
           .eq("status_int", 1)
           .is("deleted_at", null)
-          .or(
-            `nearby_transits.cs."${jsonTh.replace(/"/g, '\\"')}",` +
-            `nearby_transits.cs."${jsonEn.replace(/"/g, '\\"')}",` +
-            `transit_station_name.eq."${cleanTh}",` +
-            `transit_station_name_en.eq."${cleanEn}"`
-          );
+          .or(orFilter);
 
         // Apply optional filters
         if (filters?.listing_type && filters.listing_type !== "ALL") {
@@ -477,7 +509,7 @@ export async function getPropertiesNearStation(
         projectIds.length > 0
           ? supabase.from("projects").select("id, name, slug").in("id", projectIds)
           : Promise.resolve({ data: null }),
-        fetchPropertyImagesBatched(supabase, propertyIds),
+        fetchPropertyImagesBatched(supabase, propertyIds, { maxSortOrder: 4 }),
       ]);
 
       ((projectsRes as any)?.data || []).forEach((p: any) => {
@@ -529,8 +561,8 @@ export async function getPropertiesNearStation(
         total: count || 0,
       };
     },
-    ["public-properties-near-station-v2", stationNameTh, stationNameEn, JSON.stringify(filters || {})],
-    { revalidate: 604800, tags: ["properties", "stations", "public-data"] }
+    ["public-properties-near-station-v3", stationNameTh, stationNameEn, JSON.stringify(filters || {})],
+    { revalidate: 31536000, tags: ["properties", "stations", "public-data"] }
   )();
 }
 
@@ -571,11 +603,15 @@ export const getAllStationSlugs = unstable_cache(
       .filter((item: any) => {
         const label = item.label as { th: string; en: string } | null;
         const nameTh = label?.th?.trim().toLowerCase() || "";
+        const baseTh = stripStationParens(nameTh);
         const nameEn = label?.en?.trim().toLowerCase() || "";
+        const baseEn = stripStationParens(nameEn);
         const codeLower = item.code.trim().toLowerCase();
         
-        return activeStationNames.has(nameTh) || 
-               activeStationNames.has(nameEn) || 
+        return activeStationNames.has(nameTh) ||
+               (baseTh ? activeStationNames.has(baseTh) : false) ||
+               activeStationNames.has(nameEn) ||
+               (baseEn ? activeStationNames.has(baseEn) : false) ||
                activeStationNames.has(codeLower);
       })
       .map((item: any) => {
@@ -583,7 +619,7 @@ export const getAllStationSlugs = unstable_cache(
         return (metadata?.slug as string) || generateSlug(item.code);
       });
   },
-  ["all-station-slugs-v2"],
+  ["all-station-slugs-v3"],
   { revalidate: 31536000, tags: ["station-slugs", "stations", "master-data"] }
 );
 
@@ -597,23 +633,15 @@ export async function getPropertyCountNearStation(
   return unstable_cache(
     async () => {
       const supabase = createPublicClient();
-      const cleanTh = stationNameTh.replace(/"/g, "");
-      const cleanEn = stationNameEn.replace(/"/g, "");
-
-      const jsonTh = `[{"station_name":"${cleanTh}"}]`;
-      const jsonEn = `[{"station_name_en":"${cleanEn}"}]`;
+      const orFilter = buildStationOrFilter(stationNameTh, stationNameEn);
+      if (!orFilter) return 0;
 
       const { count, error } = await queryPublicPropertiesView<any[]>((viewName) =>
         (supabase.from(viewName) as any)
           .select("id", { count: "exact", head: true })
           .eq("status_int", 1)
           .is("deleted_at", null)
-          .or(
-            `nearby_transits.cs."${jsonTh.replace(/"/g, '\\"')}",` +
-            `nearby_transits.cs."${jsonEn.replace(/"/g, '\\"')}",` +
-            `transit_station_name.eq."${cleanTh}",` +
-            `transit_station_name_en.eq."${cleanEn}"`
-          )
+          .or(orFilter)
       );
 
       if (error) {
@@ -623,7 +651,7 @@ export async function getPropertyCountNearStation(
 
       return count || 0;
     },
-    [`station-property-count-${stationNameTh}-${stationNameEn}`],
+    [`station-property-count-v2-${stationNameTh}-${stationNameEn}`],
     { revalidate: 31536000, tags: ["properties", "stations", "public-data"] }
   )();
 }

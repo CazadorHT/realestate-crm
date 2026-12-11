@@ -337,7 +337,12 @@ export const staleListingWatchdog = inngest.createFunction(
               "/api/public/popular-areas",
               ...detailPaths.slice(0, 60),
             ],
-            tags: ["properties", "public-properties", "property-facets"],
+            tags: [
+              "properties",
+              "public-properties",
+              "property-facets",
+              ...archivedResult.archivedSlugs.map((s) => `property-${s}`),
+            ],
             redisKeys: ["vcc_ext_active_props_v6:all"],
             reason: `auto_archive_stale_${archivedResult.archivedCount}`,
           },
