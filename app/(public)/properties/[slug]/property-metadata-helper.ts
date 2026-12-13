@@ -228,17 +228,46 @@ export async function generatePropertyMetadataAsync(
     .sort((a: any, b: any) => (a.distance_meters ?? 999999) - (b.distance_meters ?? 999999))[0] as any;
 
   if (nearestTransit) {
-    const trType = String(nearestTransit.type || "").toUpperCase();
+    const rawTrType = String(nearestTransit.type || "").trim().toUpperCase();
+    const transitPrefixMap: Record<string, string> = {
+      BTS: "BTS",
+      BTS_GREEN: "BTS",
+      BTS_GOLD: "BTS",
+      GOLD: "BTS",
+      MRT: "MRT",
+      MRT_BLUE: "MRT",
+      MRT_PURPLE: "MRT",
+      MRT_YELLOW: "MRT",
+      MRT_PINK: "MRT",
+      MRT_ORANGE: "MRT",
+      ARL: "ARL",
+      SRT: "SRT",
+      SRT_RED: "SRT",
+      BRT: "BRT",
+      OTHER: "",
+    };
+    const trPrefix =
+      rawTrType in transitPrefixMap
+        ? transitPrefixMap[rawTrType]
+        : rawTrType.startsWith("MRT_")
+          ? "MRT"
+          : rawTrType.startsWith("BTS_")
+            ? "BTS"
+            : rawTrType.startsWith("SRT_")
+              ? "SRT"
+              : rawTrType.replace(/_/g, " ");
     const trName =
       language === "th"
         ? nearestTransit.station_name || nearestTransit.station_name_en || ""
         : nearestTransit.station_name_en || nearestTransit.station_name || "";
-    const cleanTrName = String(trName).trim();
-    const prefixNeeded =
-      trType &&
-      cleanTrName &&
-      !cleanTrName.toUpperCase().startsWith(trType);
-    const stationText = prefixNeeded ? `${trType} ${cleanTrName}` : cleanTrName;
+    const cleanTrName = String(trName)
+      .replace(/\s*\((BTS|MRT|ARL|SRT|BRT|สายสีแดง|Red Line)\)\s*$/i, "")
+      .trim();
+    const alreadyPrefixed = /^(BTS|MRT|ARL|SRT|BRT)\b/i.test(cleanTrName);
+    const stationText =
+      trPrefix && cleanTrName && !alreadyPrefixed
+        ? `${trPrefix} ${cleanTrName}`
+        : cleanTrName;
     const distM = typeof nearestTransit.distance_meters === "number" && nearestTransit.distance_meters > 0
       ? nearestTransit.distance_meters
       : null;
