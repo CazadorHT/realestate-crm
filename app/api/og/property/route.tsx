@@ -84,7 +84,7 @@ function getSpecLabels(lang: string) {
       return { bed: "Bed", bath: "Bath", sqm: "sqm" };
     case "cn":
     case "zh":
-      return { bed: "卧", bath: "卫", sqm: "㎡" };
+      return { bed: "卧", bath: "卫", sqm: "平米" };
     case "ru":
       return { bed: "сп.", bath: "ван.", sqm: "м²" };
     default:
@@ -172,14 +172,22 @@ export async function GET(req: NextRequest) {
     const specLabels = getSpecLabels(lang);
 
     const listingLower = listing.toLowerCase();
-    const listingBadgeBg =
-      listingLower.includes("เช่า") && listingLower.includes("ขาย")
-        ? "#4f46e5" // indigo-600 (Sale & Rent)
-        : listingLower.includes("sale") && listingLower.includes("rent")
-          ? "#4f46e5"
-          : listingLower.includes("เช่า") || listingLower.includes("rent") || listingLower.includes("租") || listingLower.includes("аренд")
-            ? "#059669" // emerald-600 (Rent)
-            : "#d97706"; // amber-600 (Sale)
+    const isSaleAndRent =
+      (listingLower.includes("เช่า") && listingLower.includes("ขาย")) ||
+      (listingLower.includes("sale") && listingLower.includes("rent")) ||
+      (listingLower.includes("售") && listingLower.includes("租")) ||
+      (listingLower.includes("продаж") && listingLower.includes("аренд"));
+    const isRentOnly =
+      !isSaleAndRent &&
+      (listingLower.includes("เช่า") ||
+        listingLower.includes("rent") ||
+        listingLower.includes("租") ||
+        listingLower.includes("аренд"));
+    const listingBadgeBg = isSaleAndRent
+      ? "#4f46e5" // indigo-600 (Sale & Rent)
+      : isRentOnly
+        ? "#059669" // emerald-600 (Rent)
+        : "#d97706"; // amber-600 (Sale)
 
     // 4. Ultra-light Font Loading
     if (!cachedFont) {
