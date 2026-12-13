@@ -179,14 +179,33 @@ function buildStationOrFilter(stationNameTh: string, stationNameEn: string): str
 // Server Actions
 // ============================================================
 
+const MASTER_STATIONS_MEM_TTL_MS = 10 * 60 * 1000; // 10 min in-process shield for Fluid instances
+let masterStationsMemCache: {
+  data: Array<{
+    code: string;
+    label: any;
+    sort_order: number;
+    metadata: Record<string, unknown>;
+  }>;
+  expiresAt: number;
+} | null = null;
+
 /**
  * [S-Tier] Universal Cached Master Data for Transit Stations (Lean Projection)
  * Extracts only the lightweight metadata keys needed by Hub, Footer, Sitemap, and Map Pins
- * (~45 KB instead of ~940 KB by excluding multi-language AI SEO essays from the bulk list).
- * Single-station detail pages fetch full SEO metadata for just that 1 row (~4.5 KB).
+ * (~62 KB instead of ~940 KB by excluding multi-language AI SEO essays from the bulk list).
+ * Single-station detail pages fetch full SEO metadata for just that 1 row (~5.5 KB).
  */
 export const getMasterTransitStationsList = unstable_cache(
   async () => {
+    if (
+      process.env.NODE_ENV !== "test" &&
+      masterStationsMemCache &&
+      Date.now() < masterStationsMemCache.expiresAt
+    ) {
+      return masterStationsMemCache.data;
+    }
+
     try {
       const supabase = createPublicClient();
       const { data, error } = await supabase
@@ -204,7 +223,7 @@ export const getMasterTransitStationsList = unstable_cache(
       }
 
       // Normalize into legacy { code, label, sort_order, metadata } shape for 100% caller compatibility
-      return (data || []).map((row: any) => ({
+      const normalized = (data || []).map((row: any) => ({
         code: row.code as string,
         label: row.label,
         sort_order: row.sort_order as number,
@@ -217,6 +236,12 @@ export const getMasterTransitStationsList = unstable_cache(
           longitude: row.longitude != null && row.longitude !== "" ? Number(row.longitude) : undefined,
         } as Record<string, unknown>,
       }));
+
+      masterStationsMemCache = {
+        data: normalized,
+        expiresAt: Date.now() + MASTER_STATIONS_MEM_TTL_MS,
+      };
+      return normalized;
     } catch (err) {
       console.error("getMasterTransitStationsList error:", err);
       return [];

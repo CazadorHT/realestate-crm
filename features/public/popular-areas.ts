@@ -832,12 +832,26 @@ export type PopularAreaLookupRecord = {
   slug: string | null;
 };
 
+const POPULAR_AREAS_LOOKUP_MEM_TTL_MS = 10 * 60 * 1000; // 10 min in-process shield for Fluid instances
+let popularAreasLookupMemCache: {
+  data: Record<string, PopularAreaLookupRecord>;
+  expiresAt: number;
+} | null = null;
+
 /**
  * [S-Tier] Universal Cross-Request Cache for All Popular Areas Lookup
- * Eliminates single-row & repetitive queries by caching full multilingual mapping in memory.
+ * Eliminates single-row & repetitive queries by caching full multilingual mapping in memory + Data Cache.
  */
 export const getPopularAreasLookupMap = unstable_cache(
   async (): Promise<Record<string, PopularAreaLookupRecord>> => {
+    if (
+      process.env.NODE_ENV !== "test" &&
+      popularAreasLookupMemCache &&
+      Date.now() < popularAreasLookupMemCache.expiresAt
+    ) {
+      return popularAreasLookupMemCache.data;
+    }
+
     try {
       const client = createPublicClient();
       const { data, error } = await client
@@ -865,6 +879,10 @@ export const getPopularAreasLookupMap = unstable_cache(
         if (slug) lookup[slug.trim().toLowerCase()] = record;
       });
 
+      popularAreasLookupMemCache = {
+        data: lookup,
+        expiresAt: Date.now() + POPULAR_AREAS_LOOKUP_MEM_TTL_MS,
+      };
       return lookup;
     } catch (e) {
       console.error("getPopularAreasLookupMap error:", e);
