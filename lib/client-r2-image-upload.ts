@@ -88,6 +88,20 @@ export function computeTargetDimensions(
 }
 
 /**
+ * Validates that a storage path belongs strictly to the direct-R2 signed import namespace
+ * (used by both client upload validation and server-side delete authorization).
+ */
+export function isValidDirectR2PropertyImagePath(storagePath: unknown): storagePath is string {
+  return (
+    typeof storagePath === "string" &&
+    !storagePath.includes("..") &&
+    /^vcc-import-v2\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/\d{2}(?:-thumb)?\.webp$/i.test(
+      storagePath,
+    )
+  );
+}
+
+/**
  * Computes watermark pill box coordinates matching server-side Sharp placement.
  */
 export function computeWatermarkRect(
@@ -108,43 +122,46 @@ export function computeWatermarkRect(
   fontSize: number;
 } {
   const cfg = WATERMARK_SCALE_CONFIG[scale] || WATERMARK_SCALE_CONFIG.sm;
-  // Scale down proportionally if the image itself is narrower than the watermark pill
-  const maxAllowedW = Math.max(80, Math.floor(canvasWidth * 0.65));
-  const shrink = cfg.boxW > maxAllowedW ? maxAllowedW / cfg.boxW : 1;
+  const safeW = Math.max(1, canvasWidth);
+  const safeH = Math.max(1, canvasHeight);
+  // Scale down proportionally if the image is narrower or shorter than the watermark pill
+  const maxAllowedW = Math.max(1, Math.floor(safeW * 0.65));
+  const maxAllowedH = Math.max(1, Math.floor(safeH * 0.65));
+  const shrink = Math.min(1, maxAllowedW / cfg.boxW, maxAllowedH / cfg.boxH);
 
-  const boxW = Math.round(cfg.boxW * shrink);
-  const boxH = Math.round(cfg.boxH * shrink);
-  const imgW = Math.round(cfg.imgW * shrink);
-  const imgH = Math.round(cfg.imgH * shrink);
+  const boxW = Math.max(1, Math.round(cfg.boxW * shrink));
+  const boxH = Math.max(1, Math.round(cfg.boxH * shrink));
+  const imgW = Math.max(1, Math.round(cfg.imgW * shrink));
+  const imgH = Math.max(1, Math.round(cfg.imgH * shrink));
   const padX = Math.round(cfg.padX * shrink);
   const padY = Math.round(cfg.padY * shrink);
   const rx = Math.round(cfg.rx * shrink);
-  const fontSize = Math.max(10, Math.round(cfg.fontSize * shrink));
-  const margin = Math.round(20 * shrink);
+  const fontSize = Math.max(8, Math.round(cfg.fontSize * shrink));
+  const margin = Math.min(Math.round(20 * shrink), Math.floor(Math.min(safeW - boxW, safeH - boxH) / 2));
 
-  let x = margin;
-  let y = margin;
+  let x = Math.max(0, margin);
+  let y = Math.max(0, margin);
   switch (position) {
     case "southeast":
-      x = Math.max(0, canvasWidth - boxW - margin);
-      y = Math.max(0, canvasHeight - boxH - margin);
+      x = Math.max(0, safeW - boxW - Math.max(0, margin));
+      y = Math.max(0, safeH - boxH - Math.max(0, margin));
       break;
     case "southwest":
-      x = margin;
-      y = Math.max(0, canvasHeight - boxH - margin);
+      x = Math.max(0, margin);
+      y = Math.max(0, safeH - boxH - Math.max(0, margin));
       break;
     case "northeast":
-      x = Math.max(0, canvasWidth - boxW - margin);
-      y = margin;
+      x = Math.max(0, safeW - boxW - Math.max(0, margin));
+      y = Math.max(0, margin);
       break;
     case "northwest":
-      x = margin;
-      y = margin;
+      x = Math.max(0, margin);
+      y = Math.max(0, margin);
       break;
     case "center":
     default:
-      x = Math.max(0, Math.round((canvasWidth - boxW) / 2));
-      y = Math.max(0, Math.round((canvasHeight - boxH) / 2));
+      x = Math.max(0, Math.round((safeW - boxW) / 2));
+      y = Math.max(0, Math.round((safeH - boxH) / 2));
       break;
   }
 

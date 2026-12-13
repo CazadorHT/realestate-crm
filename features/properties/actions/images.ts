@@ -410,13 +410,9 @@ export async function deletePropertyImageFromStorage(storagePath: string) {
     if (!member) throw new Error("Forbidden: You are not a member of this branch");
   }
 
+  const { isValidDirectR2PropertyImagePath } = await import("@/lib/client-r2-image-upload");
   const expectedPrefix = resolvedTenantId ? `${resolvedTenantId}/properties/` : "properties/";
-  const isValidDirectR2Path =
-    typeof storagePath === "string" &&
-    !storagePath.includes("..") &&
-    /^vcc-import-v2\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/\d{2}(?:-thumb)?\.webp$/i.test(
-      storagePath
-    );
+  const isValidDirectR2Path = isValidDirectR2PropertyImagePath(storagePath);
 
   const ok =
     storagePath?.startsWith(expectedPrefix) ||
