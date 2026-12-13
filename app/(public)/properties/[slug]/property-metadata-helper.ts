@@ -158,19 +158,47 @@ export async function generatePropertyMetadataAsync(
           ? "/мес"
           : "/mo";
 
-  let displayPrice = "";
+  let ogSaleOrPrimaryPrice = "";
+  let ogOrigPrice = "";
+  let ogRentPrice = "";
+  let ogOrigRentPrice = "";
+
   if (data.listing_type === "RENT") {
-    const p = data.rental_price || data.original_rental_price;
-    if (p) displayPrice = `฿ ${p.toLocaleString()}${rentSuffix}`;
+    const rp = data.rental_price || data.original_rental_price;
+    if (rp) {
+      ogSaleOrPrimaryPrice = `${rp.toLocaleString("en-US")}${rentSuffix}`;
+      if (data.rental_price && data.original_rental_price && data.original_rental_price > data.rental_price) {
+        ogOrigPrice = data.original_rental_price.toLocaleString("en-US");
+      }
+    }
   } else if (data.listing_type === "SALE") {
-    const p = data.price || data.original_price;
-    if (p) displayPrice = `฿ ${p.toLocaleString()}`;
+    const sp = data.price || data.original_price;
+    if (sp) {
+      ogSaleOrPrimaryPrice = sp.toLocaleString("en-US");
+      if (data.price && data.original_price && data.original_price > data.price) {
+        ogOrigPrice = data.original_price.toLocaleString("en-US");
+      }
+    }
   } else if (data.listing_type === "SALE_AND_RENT") {
     const sp = data.price || data.original_price;
     const rp = data.rental_price || data.original_rental_price;
-    if (sp && rp) displayPrice = `฿ ${sp.toLocaleString()} | ฿ ${rp.toLocaleString()}${rentSuffix}`;
-    else if (sp) displayPrice = `฿ ${sp.toLocaleString()}`;
-    else if (rp) displayPrice = `฿ ${rp.toLocaleString()}${rentSuffix}`;
+    const hasSaleDiscount = Boolean(data.price && data.original_price && data.original_price > data.price);
+    const hasRentDiscount = Boolean(
+      data.rental_price && data.original_rental_price && data.original_rental_price > data.rental_price
+    );
+
+    if (sp && rp) {
+      ogSaleOrPrimaryPrice = sp.toLocaleString("en-US");
+      if (hasSaleDiscount) ogOrigPrice = data.original_price!.toLocaleString("en-US");
+      ogRentPrice = `${rp.toLocaleString("en-US")}${rentSuffix}`;
+      if (hasRentDiscount) ogOrigRentPrice = data.original_rental_price!.toLocaleString("en-US");
+    } else if (sp) {
+      ogSaleOrPrimaryPrice = sp.toLocaleString("en-US");
+      if (hasSaleDiscount) ogOrigPrice = data.original_price!.toLocaleString("en-US");
+    } else if (rp) {
+      ogSaleOrPrimaryPrice = `${rp.toLocaleString("en-US")}${rentSuffix}`;
+      if (hasRentDiscount) ogOrigPrice = data.original_rental_price!.toLocaleString("en-US");
+    }
   }
 
   // Localized Location label
@@ -183,7 +211,10 @@ export async function generatePropertyMetadataAsync(
           ? data.popular_area_ru || data.popular_area_en || data.district_ru || data.popular_area || ""
           : data.popular_area || data.district || "";
 
-  ogUrl.searchParams.set("price", displayPrice.replace(/฿/g, "").trim());
+  if (ogSaleOrPrimaryPrice) ogUrl.searchParams.set("price", ogSaleOrPrimaryPrice);
+  if (ogOrigPrice) ogUrl.searchParams.set("origPrice", ogOrigPrice);
+  if (ogRentPrice) ogUrl.searchParams.set("rentPrice", ogRentPrice);
+  if (ogOrigRentPrice) ogUrl.searchParams.set("origRentPrice", ogOrigRentPrice);
   ogUrl.searchParams.set(
     "type",
     data.property_type ? t(`property_types.${data.property_type.toLowerCase()}`) || data.property_type : ""

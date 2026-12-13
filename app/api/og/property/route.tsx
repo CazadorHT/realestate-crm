@@ -81,15 +81,36 @@ async function getSafeImageDataUri(
 function getSpecLabels(lang: string) {
   switch (lang) {
     case "en":
-      return { bed: "Bed", bath: "Bath", sqm: "sqm" };
+      return { bed: "Bed", bath: "Bath", sqm: "sqm", sale: "Sale", rent: "Rent" };
     case "cn":
     case "zh":
-      return { bed: "卧", bath: "卫", sqm: "平米" };
+      return { bed: "卧", bath: "卫", sqm: "平米", sale: "售", rent: "租" };
     case "ru":
-      return { bed: "сп.", bath: "ван.", sqm: "м²" };
+      return { bed: "сп.", bath: "ван.", sqm: "м²", sale: "Продажа", rent: "Аренда" };
     default:
-      return { bed: "นอน", bath: "น้ำ", sqm: "ตร.ม." };
+      return { bed: "นอน", bath: "น้ำ", sqm: "ตร.ม.", sale: "ขาย", rent: "เช่า" };
   }
+}
+
+function formatBahtPrice(raw: string): string {
+  const cleaned = raw.replace(/\s+/g, " ").trim();
+  if (!cleaned) return "";
+  return cleaned.includes("฿") ? cleaned : `฿ ${cleaned}`;
+}
+
+function parseLeadingAmount(raw: string): number {
+  const match = raw.match(/[\d,]+(?:\.\d+)?/);
+  if (!match) return 0;
+  const num = Number(match[0].replace(/,/g, ""));
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
+
+function computeDiscountPercent(currentRaw: string, originalRaw: string): number {
+  const curr = parseLeadingAmount(currentRaw);
+  const orig = parseLeadingAmount(originalRaw);
+  if (!curr || !orig || orig <= curr) return 0;
+  const pct = Math.round(((orig - curr) / orig) * 100);
+  return pct >= 1 && pct < 100 ? pct : 0;
 }
 
 export async function GET(req: NextRequest) {
@@ -106,6 +127,9 @@ export async function GET(req: NextRequest) {
     const lang = (searchParams.get("lang") || "th").toLowerCase();
 
     const rawPrice = (searchParams.get("price") || "").trim();
+    const rawOrigPrice = (searchParams.get("origPrice") || "").trim();
+    const rawRentPrice = (searchParams.get("rentPrice") || "").trim();
+    const rawOrigRentPrice = (searchParams.get("origRentPrice") || "").trim();
     const type = (searchParams.get("type") || "Property").trim();
     const listing = (searchParams.get("listing") || "").trim();
     const transit = (searchParams.get("transit") || "").trim();
@@ -167,8 +191,40 @@ export async function GET(req: NextRequest) {
           ? (await getSafeImageDataUri(rawImageUrl1, 1200, 630)) || img1Uri
           : img1Uri;
 
-    // 3. Format Price & Badges
-    const displayPrice = rawPrice && !rawPrice.includes("฿") ? `฿ ${rawPrice}` : rawPrice;
+    // 3. Format Price(s), Discounts & Badges (backward-compatible with legacy "sale | rent" in `price`)
+    let primaryPriceRaw = rawPrice;
+    let secondaryRentRaw = rawRentPrice;
+    if (!secondaryRentRaw && primaryPriceRaw.includes("|")) {
+      const parts = primaryPriceRaw.split("|").map((s) => s.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        primaryPriceRaw = parts[0];
+        secondaryRentRaw = parts[1];
+      }
+    }
+
+    const displayPrice = formatBahtPrice(primaryPriceRaw);
+    const displayOrigPrice = formatBahtPrice(rawOrigPrice);
+    const primaryAmount = parseLeadingAmount(primaryPriceRaw);
+    const origPrimaryAmount = parseLeadingAmount(rawOrigPrice);
+    const primaryDiscountPct = computeDiscountPercent(primaryPriceRaw, rawOrigPrice);
+    const showPrimaryDiscount = Boolean(
+      displayOrigPrice && primaryAmount > 0 && origPrimaryAmount > primaryAmount
+    );
+
+    const displayRentPrice = formatBahtPrice(secondaryRentRaw);
+    const displayOrigRentPrice = formatBahtPrice(rawOrigRentPrice);
+    const rentAmount = parseLeadingAmount(secondaryRentRaw);
+    const origRentAmount = parseLeadingAmount(rawOrigRentPrice);
+    const rentDiscountPct = computeDiscountPercent(secondaryRentRaw, rawOrigRentPrice);
+    const showRentDiscount = Boolean(
+      displayOrigRentPrice && rentAmount > 0 && origRentAmount > rentAmount
+    );
+
+    const isDualPrice = Boolean(displayPrice && displayRentPrice);
+    const dualCombinedLen = displayPrice.length + displayRentPrice.length;
+    const dualPriceFontSize = dualCombinedLen > 30 ? "34px" : dualCombinedLen > 24 ? "38px" : "42px";
+    const singlePriceFontSize = displayPrice.length > 24 ? "40px" : "50px";
+
     const specLabels = getSpecLabels(lang);
 
     const listingLower = listing.toLowerCase();
@@ -522,22 +578,194 @@ export async function GET(req: NextRequest) {
             <div
               style={{
                 display: "flex",
-                alignItems: "center",
+                alignItems: "flex-end",
                 justifyContent: "space-between",
                 width: "100%",
               }}
             >
-              {displayPrice ? (
+              {isDualPrice ? (
                 <div
                   style={{
-                    fontSize: displayPrice.length > 24 ? "40px" : "52px",
-                    fontWeight: "bold",
-                    color: "#fbbf24",
-                    maxWidth: "940px",
-                    textShadow: "0 2px 12px rgba(0,0,0,0.65)",
+                    display: "flex",
+                    alignItems: "flex-end",
+                    gap: "24px",
+                    maxWidth: "980px",
                   }}
                 >
-                  {displayPrice}
+                  {/* Sale Price Column */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          fontSize: "16px",
+                          fontWeight: "bold",
+                          color: "#fef3c7",
+                          backgroundColor: "rgba(217,119,6,0.45)",
+                          border: "1px solid rgba(251,191,36,0.5)",
+                          padding: "2px 9px",
+                          borderRadius: "6px",
+                        }}
+                      >
+                        {specLabels.sale}
+                      </div>
+                      {showPrimaryDiscount && (
+                        <div style={{ display: "flex", alignItems: "center", gap: "7px" }}>
+                          <span
+                            style={{
+                              fontSize: "20px",
+                              color: "rgba(255,255,255,0.72)",
+                              textDecoration: "line-through",
+                            }}
+                          >
+                            {displayOrigPrice}
+                          </span>
+                          {primaryDiscountPct > 0 && (
+                            <span
+                              style={{
+                                fontSize: "16px",
+                                fontWeight: "bold",
+                                color: "#ffffff",
+                                backgroundColor: "#ef4444",
+                                padding: "1px 8px",
+                                borderRadius: "6px",
+                              }}
+                            >
+                              {`-${primaryDiscountPct}%`}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        fontSize: dualPriceFontSize,
+                        fontWeight: "bold",
+                        color: "#fbbf24",
+                        lineHeight: 1.08,
+                        textShadow: "0 2px 12px rgba(0,0,0,0.7)",
+                      }}
+                    >
+                      {displayPrice}
+                    </div>
+                  </div>
+
+                  {/* Subtle Vertical Divider */}
+                  <div
+                    style={{
+                      width: "2px",
+                      height: "62px",
+                      backgroundColor: "rgba(255,255,255,0.3)",
+                      borderRadius: "1px",
+                      marginBottom: "4px",
+                      display: "flex",
+                    }}
+                  />
+
+                  {/* Rent Price Column */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          fontSize: "16px",
+                          fontWeight: "bold",
+                          color: "#d1fae5",
+                          backgroundColor: "rgba(5,150,105,0.48)",
+                          border: "1px solid rgba(52,211,153,0.5)",
+                          padding: "2px 9px",
+                          borderRadius: "6px",
+                        }}
+                      >
+                        {specLabels.rent}
+                      </div>
+                      {showRentDiscount && (
+                        <div style={{ display: "flex", alignItems: "center", gap: "7px" }}>
+                          <span
+                            style={{
+                              fontSize: "20px",
+                              color: "rgba(255,255,255,0.72)",
+                              textDecoration: "line-through",
+                            }}
+                          >
+                            {displayOrigRentPrice}
+                          </span>
+                          {rentDiscountPct > 0 && (
+                            <span
+                              style={{
+                                fontSize: "16px",
+                                fontWeight: "bold",
+                                color: "#ffffff",
+                                backgroundColor: "#ef4444",
+                                padding: "1px 8px",
+                                borderRadius: "6px",
+                              }}
+                            >
+                              {`-${rentDiscountPct}%`}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        fontSize: dualPriceFontSize,
+                        fontWeight: "bold",
+                        color: "#fbbf24",
+                        lineHeight: 1.08,
+                        textShadow: "0 2px 12px rgba(0,0,0,0.7)",
+                      }}
+                    >
+                      {displayRentPrice}
+                    </div>
+                  </div>
+                </div>
+              ) : displayPrice ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: "3px", maxWidth: "960px" }}>
+                  {showPrimaryDiscount && (
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <span
+                        style={{
+                          fontSize: "24px",
+                          color: "rgba(255,255,255,0.76)",
+                          textDecoration: "line-through",
+                          textShadow: "0 1px 8px rgba(0,0,0,0.65)",
+                        }}
+                      >
+                        {displayOrigPrice}
+                      </span>
+                      {primaryDiscountPct > 0 && (
+                        <span
+                          style={{
+                            fontSize: "19px",
+                            fontWeight: "bold",
+                            color: "#ffffff",
+                            backgroundColor: "#ef4444",
+                            padding: "2px 10px",
+                            borderRadius: "7px",
+                          }}
+                        >
+                          {`-${primaryDiscountPct}%`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      display: "flex",
+                      fontSize: singlePriceFontSize,
+                      fontWeight: "bold",
+                      color: "#fbbf24",
+                      lineHeight: 1.08,
+                      textShadow: "0 2px 12px rgba(0,0,0,0.65)",
+                    }}
+                  >
+                    {displayPrice}
+                  </div>
                 </div>
               ) : (
                 <div />
