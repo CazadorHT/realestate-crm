@@ -324,117 +324,155 @@ export function PropertyImageUploader({
       );
       activeUploadProcessIdRef.current = processId;
 
-      // Step 2: Process each file in background (Sequential to avoid overloading)
+      // Step 2: Validate files, request signed R2 URLs once, then upload directly to R2 (concurrency = 3)
+      // Falls back automatically to uploadPropertyImageAction if browser WebP canvas or R2 signed URL is unavailable.
       const { validateImageFile } = await import("@/lib/file-validation");
-      const { compressImage } = await import("@/lib/image-compression");
+      const {
+        requestSignedPropertyUploadSlots,
+        uploadPropertyImageDirectToR2,
+      } = await import("@/lib/client-r2-image-upload");
 
-      let successCount = 0;
+      const validItems: ImageItem[] = [];
       for (const item of newItems) {
         const file = item.file!;
         try {
-          // A. Size Validation
           if (file.size > maxFileSizeMB * 1024 * 1024) {
             throw new Error(isEn ? `File exceeds ${maxFileSizeMB}MB` : `ไฟล์ใหญ่เกิน ${maxFileSizeMB}MB`);
           }
-
-          // B. Magic Bytes Validation
           const validation = await validateImageFile(file);
           if (!validation.valid) {
             throw new Error(validation.error || (isEn ? "Invalid file" : "ไฟล์ไม่ถูกต้อง"));
           }
-
-          // C. Compression
-          let fileToUpload = file;
-          try {
-            const result = await compressImage(file);
-            fileToUpload = normalizeImageFileName(
-              result.compressedFile,
-              file.name,
-            );
-          } catch (err: unknown) {
-            console.warn(
-              `Compression failed for ${file.name}, using original.`,
-              err,
-            );
-          }
-
-          // D. Upload
-          const formData = new FormData();
-          formData.append("file", fileToUpload);
-          formData.append("sessionId", sessionId);
-          if (currentTenantId) {
-            formData.append("tenantId", currentTenantId);
-          }
-          formData.append("watermark", isWatermarkEnabled ? "true" : "false");
-          formData.append("watermarkPosition", watermarkPosition);
-          formData.append("watermarkScale", watermarkScale);
-
-          const result = await uploadPropertyImageAction(formData);
-
-          if ("success" in result && result.success === false) {
-            throw new Error(result.message || "Upload failed");
-          }
-
-          // Successfully uploaded
-          const uploadedResult = result as { path: string; publicUrl: string };
-
-          // Update state for this specific item
-          setImages((prev) =>
-            prev.map((img) =>
-              img.id === item.id
-                ? {
-                    ...img,
-                    storage_path: uploadedResult.path,
-                    preview_url: uploadedResult.publicUrl,
-                    is_uploading: false,
-                    file: undefined, // Clear file reference after success
-                  }
-                : img,
-            ),
-          );
-
-          successCount++;
-          finishProcess(
-            processId,
-            "PROCESSING",
-            isEn
-              ? `Uploaded ${successCount}/${acceptedFiles.length} images`
-              : `อัปโหลดสำเร็จแล้ว ${successCount}/${acceptedFiles.length} รูป`,
-          );
+          validItems.push(item);
         } catch (error: unknown) {
-          console.error(`Error processing ${file.name}:`, error);
-          const rawMsg = error instanceof Error ? error.message : (isEn ? "Failed" : "ล้มเหลว");
-          let friendlyMsg = rawMsg;
-
-          if (
-            rawMsg.includes("unexpected response") ||
-            rawMsg.includes("403") ||
-            rawMsg.includes("Forbidden") ||
-            rawMsg.includes("Payload too large") ||
-            rawMsg.includes("413")
-          ) {
-            friendlyMsg = isEn
-              ? "The server security firewall (WAF) rejected this image due to size or risk.\n💡 Solution: Please take a screenshot of the image and upload the screenshot instead."
-              : "ระบบความปลอดภัยของเซิร์ฟเวอร์ (WAF) ปฏิเสธการอัปโหลดไฟล์รูปนี้เนื่องจากโครงสร้างภาพมีความเสี่ยง หรือขนาดใหญ่เกินไป\n💡 วิธีแก้ไข: กรุณาลองแคปหน้าจอภาพนี้ (Screenshot) แล้วใช้อัพโหลดแทน";
-          }
-
-          uploadErrors.push(`${friendlyMsg}`);
-
-          // Keep the item in state but mark as error to retain the preview
+          const msg = error instanceof Error ? error.message : (isEn ? "Failed" : "ล้มเหลว");
+          uploadErrors.push(msg);
           setImages((prev) =>
             prev.map((img) =>
               img.id === item.id
-                ? {
-                    ...img,
-                    is_uploading: false,
-                    is_error: true,
-                    error_message: friendlyMsg,
-                  }
+                ? { ...img, is_uploading: false, is_error: true, error_message: msg }
                 : img,
             ),
           );
         }
       }
+
+      const signedSlots =
+        validItems.length > 0
+          ? await requestSignedPropertyUploadSlots(validItems.length)
+          : [];
+
+      const watermarkConfig = {
+        enabled: isWatermarkEnabled,
+        position: watermarkPosition as "southeast" | "southwest" | "northeast" | "northwest" | "center",
+        scale: watermarkScale as "sm" | "md" | "lg",
+      };
+
+      let successCount = 0;
+      let cursor = 0;
+      const concurrency = Math.min(3, Math.max(1, validItems.length));
+
+      const processNext = async () => {
+        while (cursor < validItems.length) {
+          const currentIdx = cursor++;
+          const item = validItems[currentIdx];
+          const file = item.file!;
+          const slot = signedSlots?.[currentIdx];
+
+          try {
+            let uploadedResult: { path: string; publicUrl: string } | null = null;
+
+            // Fast path: encode WebP (Full + Thumb + optional watermark) in browser & PUT directly to R2
+            if (slot) {
+              uploadedResult = await uploadPropertyImageDirectToR2(file, slot, watermarkConfig);
+            }
+
+            // Bulletproof fallback: legacy server action if browser WebP canvas or R2 PUT failed
+            if (!uploadedResult) {
+              const { compressImage } = await import("@/lib/image-compression");
+              let fileToUpload = file;
+              try {
+                const compressed = await compressImage(file);
+                fileToUpload = normalizeImageFileName(compressed.compressedFile, file.name);
+              } catch (err: unknown) {
+                console.warn(`Compression failed for ${file.name}, using original.`, err);
+              }
+
+              const formData = new FormData();
+              formData.append("file", fileToUpload);
+              formData.append("sessionId", sessionId);
+              if (currentTenantId) {
+                formData.append("tenantId", currentTenantId);
+              }
+              formData.append("watermark", isWatermarkEnabled ? "true" : "false");
+              formData.append("watermarkPosition", watermarkPosition);
+              formData.append("watermarkScale", watermarkScale);
+
+              const result = await uploadPropertyImageAction(formData);
+              if ("success" in result && result.success === false) {
+                throw new Error(result.message || "Upload failed");
+              }
+              uploadedResult = result as { path: string; publicUrl: string };
+            }
+
+            const finalResult = uploadedResult;
+            setImages((prev) =>
+              prev.map((img) =>
+                img.id === item.id
+                  ? {
+                      ...img,
+                      storage_path: finalResult.path,
+                      preview_url: finalResult.publicUrl,
+                      is_uploading: false,
+                      file: undefined,
+                    }
+                  : img,
+              ),
+            );
+
+            successCount++;
+            finishProcess(
+              processId,
+              "PROCESSING",
+              isEn
+                ? `Uploaded ${successCount}/${acceptedFiles.length} images`
+                : `อัปโหลดสำเร็จแล้ว ${successCount}/${acceptedFiles.length} รูป`,
+            );
+          } catch (error: unknown) {
+            console.error(`Error processing ${file.name}:`, error);
+            const rawMsg = error instanceof Error ? error.message : (isEn ? "Failed" : "ล้มเหลว");
+            let friendlyMsg = rawMsg;
+
+            if (
+              rawMsg.includes("unexpected response") ||
+              rawMsg.includes("403") ||
+              rawMsg.includes("Forbidden") ||
+              rawMsg.includes("Payload too large") ||
+              rawMsg.includes("413")
+            ) {
+              friendlyMsg = isEn
+                ? "The server security firewall (WAF) rejected this image due to size or risk.\n💡 Solution: Please take a screenshot of the image and upload the screenshot instead."
+                : "ระบบความปลอดภัยของเซิร์ฟเวอร์ (WAF) ปฏิเสธการอัปโหลดไฟล์รูปนี้เนื่องจากโครงสร้างภาพมีความเสี่ยง หรือขนาดใหญ่เกินไป\n💡 วิธีแก้ไข: กรุณาลองแคปหน้าจอภาพนี้ (Screenshot) แล้วใช้อัพโหลดแทน";
+            }
+
+            uploadErrors.push(`${friendlyMsg}`);
+            setImages((prev) =>
+              prev.map((img) =>
+                img.id === item.id
+                  ? {
+                      ...img,
+                      is_uploading: false,
+                      is_error: true,
+                      error_message: friendlyMsg,
+                    }
+                  : img,
+              ),
+            );
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: concurrency }, () => processNext()));
 
       if (uploadErrors.length > 0) {
         finishProcess(

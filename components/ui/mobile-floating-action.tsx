@@ -51,7 +51,7 @@ export function MobileFloatingAction({
       }}
     >
       {href ? (
-        <Link href={href} className="flex items-center justify-center">
+        <Link href={href} prefetch={false} className="flex items-center justify-center">
           <FloatingContent icon={icon} label={label} isExpanded={isExpanded} />
         </Link>
       ) : (

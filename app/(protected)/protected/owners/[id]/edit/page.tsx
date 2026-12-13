@@ -108,7 +108,7 @@ export default async function EditOwnerPage({ params }: PageProps) {
               </div>
             </div>
             <Button asChild size="sm" variant="add" className="gap-2 cursor-pointer">
-              <Link href={`/protected/properties/new?owner_id=${owner.id}`}>
+              <Link href={`/protected/properties/new?owner_id=${owner.id}`} prefetch={false}>
                 <Plus className="h-4 w-4" />
                 {isEn ? "Add Property" : "เพิ่มทรัพย์"}
               </Link>
@@ -230,7 +230,7 @@ export default async function EditOwnerPage({ params }: PageProps) {
                 {isEn ? "This owner has no properties linked yet." : "เจ้าของนี้ยังไม่มีทรัพย์ในระบบ"}
               </p>
               <Button asChild size="sm" variant="outline" className="cursor-pointer">
-                <Link href={`/protected/properties/new?owner_id=${owner.id}`}>
+                <Link href={`/protected/properties/new?owner_id=${owner.id}`} prefetch={false}>
                   <Plus className="h-4 w-4 mr-2" />
                   {isEn ? "Add First Property" : "เพิ่มทรัพย์แรก"}
                 </Link>

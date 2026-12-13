@@ -411,9 +411,16 @@ export async function deletePropertyImageFromStorage(storagePath: string) {
   }
 
   const expectedPrefix = resolvedTenantId ? `${resolvedTenantId}/properties/` : "properties/";
+  const isValidDirectR2Path =
+    typeof storagePath === "string" &&
+    !storagePath.includes("..") &&
+    /^vcc-import-v2\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/\d{2}(?:-thumb)?\.webp$/i.test(
+      storagePath
+    );
 
   const ok =
     storagePath?.startsWith(expectedPrefix) ||
+    isValidDirectR2Path ||
     (role === "ADMIN"); // Admins can bypass prefix check to clean up legacy/cross-tenant
 
   if (!ok) throw new Error("Invalid storage path (ownership mismatch)");

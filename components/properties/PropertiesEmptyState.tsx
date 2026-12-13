@@ -23,7 +23,7 @@ export function PropertiesEmptyState() {
           : "เริ่มต้นด้วยการเพิ่มทรัพย์แรกของคุณเข้าสู่ระบบ เพื่อจัดการข้อมูลลูกค้าและการขายได้อย่างมีประสิทธิภาพ"}
       </p>
       <Button asChild className="cursor-pointer">
-        <Link href="/protected/properties/new">
+        <Link href="/protected/properties/new" prefetch={false}>
           <Plus className="mr-2 h-4 w-4" />
           {isEn ? "Add Property" : "เพิ่มทรัพย์ใหม่"}
         </Link>

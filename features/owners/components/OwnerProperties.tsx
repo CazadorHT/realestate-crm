@@ -92,7 +92,7 @@ export function OwnerProperties({ properties, ownerId }: OwnerPropertiesProps) {
           </div>
         </div>
         <Button asChild size="sm" className="gap-2 cursor-pointer">
-          <Link href={`/protected/properties/new?owner_id=${ownerId}`}>
+          <Link href={`/protected/properties/new?owner_id=${ownerId}`} prefetch={false}>
             <Plus className="h-4 w-4" />
             {isEn ? "Add Property" : "เพิ่มทรัพย์"}
           </Link>

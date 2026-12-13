@@ -385,6 +385,7 @@ export function SetupChecklist({ progress, role }: { progress: SetupProgress, ro
                     <div className="flex items-center justify-between gap-2">
                       <Link
                         href={step.href}
+                        prefetch={false}
                         className="flex-1 inline-flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition-colors shadow-sm"
                       >
                         {isEn ? "Start Now" : "เริ่มเลย"}

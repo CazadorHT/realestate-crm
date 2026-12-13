@@ -147,7 +147,7 @@ export function SetupChecklist({ progress }: SetupChecklistProps) {
                       step.color === "purple" && "bg-purple-600 hover:bg-purple-700",
                     )}
                   >
-                    <Link href={step.href}>
+                    <Link href={step.href} prefetch={false}>
                       {isEn ? "Proceed" : "ดำเนินการ"} <ArrowRight className="ml-2 h-4 w-4" />
                     </Link>
                   </Button>

@@ -26,7 +26,7 @@ export function PropertiesEmptyState() {
             size="lg"
             className="w-full sm:w-auto bg-linear-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-lg hover:shadow-xl transition-all duration-300 px-8 font-bold cursor-pointer"
           >
-            <Link href="/protected/properties/new">
+            <Link href="/protected/properties/new" prefetch={false}>
               <PlusCircle className="h-4 w-4 md:h-5 md:w-5 mr-2" />
               {isEn ? "Add Your First Property" : "เพิ่มทรัพย์แรกของคุณ"}
             </Link>
