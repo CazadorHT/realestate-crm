@@ -348,7 +348,8 @@ export async function getTransitAndProjectsInArea(
               const { data: coverRows } = await supabase
                 .from("property_media_v3")
                 .select("property_id, url, storage_path, is_cover, sort_order")
-                .in("property_id", targetPropIds);
+                .in("property_id", targetPropIds)
+                .or("is_cover.eq.true,sort_order.lte.1");
 
               const sortedMedia = ([...(coverRows || [])] as Array<{
                 property_id: string | null;

@@ -180,8 +180,10 @@ function buildStationOrFilter(stationNameTh: string, stationNameEn: string): str
 // ============================================================
 
 /**
- * [S-Tier] Universal Cached Master Data for Transit Stations
- * Shared across all station views, hub pages, detail pages, and build steps.
+ * [S-Tier] Universal Cached Master Data for Transit Stations (Lean Projection)
+ * Extracts only the lightweight metadata keys needed by Hub, Footer, Sitemap, and Map Pins
+ * (~45 KB instead of ~940 KB by excluding multi-language AI SEO essays from the bulk list).
+ * Single-station detail pages fetch full SEO metadata for just that 1 row (~4.5 KB).
  */
 export const getMasterTransitStationsList = unstable_cache(
   async () => {
@@ -189,7 +191,9 @@ export const getMasterTransitStationsList = unstable_cache(
       const supabase = createPublicClient();
       const { data, error } = await supabase
         .from("ref_master_data")
-        .select("code, label, metadata, sort_order")
+        .select(
+          "code, label, sort_order, slug:metadata->>slug, transit_type:metadata->>transit_type, line_name:metadata->>line_name, line_color:metadata->>line_color, latitude:metadata->>latitude, longitude:metadata->>longitude"
+        )
         .eq("type", "TRANSIT_STATION")
         .eq("is_active", true)
         .order("sort_order", { ascending: true });
@@ -198,13 +202,27 @@ export const getMasterTransitStationsList = unstable_cache(
         console.error("Error fetching transit stations master data:", error.message);
         return [];
       }
-      return data || [];
+
+      // Normalize into legacy { code, label, sort_order, metadata } shape for 100% caller compatibility
+      return (data || []).map((row: any) => ({
+        code: row.code as string,
+        label: row.label,
+        sort_order: row.sort_order as number,
+        metadata: {
+          slug: row.slug ?? undefined,
+          transit_type: row.transit_type ?? undefined,
+          line_name: row.line_name ?? undefined,
+          line_color: row.line_color ?? undefined,
+          latitude: row.latitude != null && row.latitude !== "" ? Number(row.latitude) : undefined,
+          longitude: row.longitude != null && row.longitude !== "" ? Number(row.longitude) : undefined,
+        } as Record<string, unknown>,
+      }));
     } catch (err) {
       console.error("getMasterTransitStationsList error:", err);
       return [];
     }
   },
-  ["transit-stations-master-list-v1"],
+  ["transit-stations-master-list-v2"],
   { revalidate: 31536000, tags: ["master-data", "transit-stations"] }
 );
 
@@ -421,19 +439,36 @@ export async function getStationBySlug(slug: string): Promise<StationDetail | nu
         label: { th: sameLine[lineIndex + 1].label.th, en: sameLine[lineIndex + 1].label.en },
       } : null;
 
+      // Fetch full SEO/editorial metadata for ONLY this single station (~4.5 KB instead of 940 KB bulk)
+      let detailMeta: Record<string, unknown> = metadata || {};
+      try {
+        const supabase = createPublicClient();
+        const { data: fullRow } = await supabase
+          .from("ref_master_data")
+          .select("metadata")
+          .eq("type", "TRANSIT_STATION")
+          .eq("code", target.code)
+          .maybeSingle();
+        if (fullRow?.metadata && typeof fullRow.metadata === "object") {
+          detailMeta = { ...detailMeta, ...(fullRow.metadata as Record<string, unknown>) };
+        }
+      } catch (metaErr) {
+        console.warn("Error fetching single station metadata:", target.code, metaErr);
+      }
+
       return {
         code: target.code,
         slug: target.slug,
         label: target.label,
         transitType: target.transitType,
-        lineName: (metadata?.line_name as string) || LINE_LABELS[target.transitType]?.en || target.transitType,
-        lineColor: (metadata?.line_color as string) || LINE_COLORS[target.transitType] || "#6B7280",
-        latitude: metadata?.latitude as number | undefined,
-        longitude: metadata?.longitude as number | undefined,
-        seoTitle: metadata?.seo_title as string | undefined,
-        seoDescription: metadata?.seo_description as string | undefined,
-        description: metadata?.description as StationDetail["description"] | undefined,
-        bgImage: (metadata?.bg_image as string) || (metadata?.image_url as string) || null,
+        lineName: (detailMeta?.line_name as string) || LINE_LABELS[target.transitType]?.en || target.transitType,
+        lineColor: (detailMeta?.line_color as string) || LINE_COLORS[target.transitType] || "#6B7280",
+        latitude: detailMeta?.latitude != null ? Number(detailMeta.latitude) : undefined,
+        longitude: detailMeta?.longitude != null ? Number(detailMeta.longitude) : undefined,
+        seoTitle: detailMeta?.seo_title as string | undefined,
+        seoDescription: detailMeta?.seo_description as string | undefined,
+        description: detailMeta?.description as StationDetail["description"] | undefined,
+        bgImage: (detailMeta?.bg_image as string) || (detailMeta?.image_url as string) || null,
         prevStation,
         nextStation,
       };

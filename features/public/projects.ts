@@ -3,6 +3,7 @@ import { unstable_cache } from "next/cache";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
 import { queryPublicPropertiesView } from "@/lib/supabase/public-list-view";
+import { getPopularAreasLookupMap } from "./popular-areas";
 import type { PublicPropertyNearStation } from "./stations";
 
 // ============================================================
@@ -58,14 +59,14 @@ export async function getPublicProjects(): Promise<PublicProject[]> {
     async () => {
       const supabase = createPublicClient();
 
-      // 1. ดึงข้อมูลตารางโครงการหลัก (ล็อกเฉพาะฟิลด์ที่ต้องใช้งานจริง)
+      // 1. ดึงข้อมูลตารางโครงการหลัก (ล็อกเฉพาะฟิลด์ที่หน้า Hub/Card ใช้งานจริง — ตัด description/seo/facilities ลด Egress ~80%)
       const { data: projects, error } = await supabase
         .from("projects")
         .select(`
           id, name, slug, developer, property_type, province, district, subdistrict, 
-          latitude, longitude, year_completed, total_units, description, image_url, 
-          gallery_urls, facilities, nearest_station_code, nearest_station_distance, 
-          seo_title, seo_description, sort_order, updated_at, created_at
+          latitude, longitude, year_completed, total_units, image_url, 
+          nearest_station_code, nearest_station_distance, 
+          sort_order, updated_at, created_at
         `)
         .eq("is_active", true)
         .order("sort_order", { ascending: true })
@@ -86,20 +87,8 @@ export async function getPublicProjects(): Promise<PublicProject[]> {
         return [];
       }
 
-      // ดึงข้อมูลชื่อย่านแปลภาษาจาก popular_areas_v3 สำหรับ fallback แปลภาษา
-      const { data: areaRows } = await supabase
-        .from("popular_areas_v3")
-        .select("name");
-      const areaI18nMap = new Map<string, { en?: string; cn?: string; ru?: string }>();
-      (areaRows || []).forEach((r: any) => {
-        if (r.name && typeof r.name === "object" && r.name.th) {
-          areaI18nMap.set(r.name.th.trim().toLowerCase(), {
-            en: r.name.en,
-            cn: r.name.cn,
-            ru: r.name.ru,
-          });
-        }
-      });
+      // ใช้ Shared Cache ชื่อย่านแปลภาษา (0 extra PostgREST query)
+      const areaLookupMap = await getPopularAreasLookupMap();
 
       // ดึงข้อมูลยูนิตที่มี project_id ก่อน แล้วค่อยดึงรูปปกเฉพาะ property_id ตัวแทนของแต่ละโครงการ (สูงสุด 2 ยูนิต/โครงการ)
       // เพื่อหลีกเลี่ยง full-table scan บน property_media_v3?is_cover=eq.true ที่ทำให้เกิด 57014 timeout
@@ -208,7 +197,7 @@ export async function getPublicProjects(): Promise<PublicProject[]> {
         const coverImage = p.image_url || propData?.main_image || null;
 
         const popAreaTh = stat?.primary_popular_area || null;
-        const popAreaI18n = popAreaTh ? areaI18nMap.get(popAreaTh.trim().toLowerCase()) : null;
+        const popAreaI18n = popAreaTh ? areaLookupMap[popAreaTh.trim().toLowerCase()] : null;
 
         return {
           id: p.id,
@@ -223,14 +212,14 @@ export async function getPublicProjects(): Promise<PublicProject[]> {
           longitude: p.longitude,
           yearCompleted: p.year_completed,
           totalUnits: p.total_units,
-          description: p.description,
+          description: null,
           imageUrl: getPublicImageUrl(coverImage) || null,
-          galleryUrls: (p.gallery_urls || []).map((url: string) => getPublicImageUrl(url)).filter(Boolean),
-          facilities: p.facilities || [],
+          galleryUrls: [],
+          facilities: [],
           nearestStationCode: p.nearest_station_code,
           nearestStationDistance: p.nearest_station_distance,
-          seoTitle: p.seo_title,
-          seoDescription: p.seo_description,
+          seoTitle: null,
+          seoDescription: null,
           propertyCount,
           priceMin: stat?.price_min ?? fallbackPriceMinMap.get(p.id) ?? null,
           priceMax: stat ? stat.price_max : null,
@@ -334,20 +323,13 @@ export async function getProjectBySlug(slug: string): Promise<PublicProject | nu
         }
       }
 
-      // Resolve area translations from popular_areas_v3 if available
-      let areaI18n: { en?: string; cn?: string; ru?: string } | null = null;
+      // Resolve area translations from cached popular areas lookup (0 extra DB query)
+      let areaI18n: { en?: string | null; cn?: string | null; ru?: string | null } | null = null;
       if (stat?.primary_popular_area) {
-        const { data: areaRow } = await supabase
-          .from("popular_areas_v3")
-          .select("name")
-          .eq("name->>th", stat.primary_popular_area)
-          .maybeSingle();
-        if (areaRow?.name && typeof areaRow.name === "object") {
-          areaI18n = {
-            en: (areaRow.name as any).en,
-            cn: (areaRow.name as any).cn,
-            ru: (areaRow.name as any).ru,
-          };
+        const lookupMap = await getPopularAreasLookupMap();
+        const found = lookupMap[stat.primary_popular_area.trim().toLowerCase()];
+        if (found) {
+          areaI18n = { en: found.en, cn: found.cn, ru: found.ru };
         }
       }
 
@@ -415,8 +397,8 @@ export async function getProjectBySlug(slug: string): Promise<PublicProject | nu
         sortOrder: p.sort_order ?? 0,
       };
     },
-    ["public-project-by-slug-v3", slug],
-    { revalidate: 31536000, tags: ["projects", "public-data"] }
+    ["public-project-by-slug-v4", slug],
+    { revalidate: 31536000, tags: ["project-detail", `project-${slug}`, "public-data"] }
   )();
 }
 
@@ -475,6 +457,7 @@ export async function getPropertiesInProject(
           .from("property_media_v3")
           .select("property_id, url, storage_path, is_cover, sort_order")
           .in("property_id", ids)
+          .or("is_cover.eq.true,sort_order.lte.1")
           .order("is_cover", { ascending: false })
           .order("sort_order", { ascending: true });
         for (const m of mediaRows || []) {

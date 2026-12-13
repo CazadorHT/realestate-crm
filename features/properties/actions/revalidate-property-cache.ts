@@ -158,6 +158,8 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   const rawOldSlug = options?.oldSlug?.trim().replace(/^\/+|\/+$/g, "") || null;
   const projectSlug = cleanPathSegment(options?.projectSlug);
   const oldProjectSlug = cleanPathSegment(options?.oldProjectSlug);
+  const rawProjectSlug = options?.projectSlug?.trim().replace(/^\/+|\/+$/g, "") || null;
+  const rawOldProjectSlug = options?.oldProjectSlug?.trim().replace(/^\/+|\/+$/g, "") || null;
 
   const entityPaths: string[] = [];
 
@@ -224,20 +226,30 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   }
 
   if (projectSlug) {
-    try {
-      revalidateTag("projects", "max");
-      revalidateTag("project-slugs", "max");
-      revalidateTag(`project-${projectSlug}`, "max");
-    } catch {
-      // Silent catch
+    // Surgical invalidation: refresh ONLY the mutated project detail page immediately;
+    // avoid nuking global "projects" tag (which wipes all 299 project caches + search suggestions + bootstrap) on every property save.
+    const projectTags = Array.from(
+      new Set([rawProjectSlug, projectSlug].filter((s): s is string => Boolean(s)).map((s) => `project-${s}`))
+    );
+    for (const tag of projectTags) {
+      try {
+        revalidateTag(tag, "max");
+      } catch {
+        // Silent catch
+      }
     }
   }
 
   if (oldProjectSlug && oldProjectSlug !== projectSlug) {
-    try {
-      revalidateTag(`project-${oldProjectSlug}`, "max");
-    } catch {
-      // Silent catch
+    const oldProjectTags = Array.from(
+      new Set([rawOldProjectSlug, oldProjectSlug].filter((s): s is string => Boolean(s)).map((s) => `project-${s}`))
+    );
+    for (const tag of oldProjectTags) {
+      try {
+        revalidateTag(tag, "max");
+      } catch {
+        // Silent catch
+      }
     }
   }
 
@@ -267,7 +279,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
         // Silent catch
       }
     }
-    for (const tag of [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "public-data"]) {
+    for (const tag of [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "projects", "public-data"]) {
       try {
         revalidateTag(tag, "max");
       } catch {
@@ -289,14 +301,19 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
     );
   }
 
-  // Only invalidate all `property-detail` caches on batch/bulk mutations (no specific slug/projectSlug);
-  // single-property edits already invalidated `property-<slug>` immediately in Tier 1 so the other 400+ details stay warm!
-  const tier2Tags =
-    !slug && !oldSlug && !projectSlug && !oldProjectSlug
-      ? [...PROPERTY_HUB_CACHE_TAGS, "property-detail"]
+  // Surgical tag scoping:
+  // - Single-property edits already invalidated `property-<slug>` and `project-<projectSlug>` immediately in Tier 1.
+  // - Project-level CRUD (projectSlug without property slug) also refreshes "projects" & "project-slugs" in Tier 2.
+  // - Bulk mutations (no specific slug/projectSlug) refresh all detail caches cleanly.
+  const isBulkMutation = !slug && !oldSlug && !projectSlug && !oldProjectSlug;
+  const isProjectMutation = !slug && !oldSlug && Boolean(projectSlug || oldProjectSlug);
+  const tier2Tags = isBulkMutation
+    ? [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "projects", "project-slugs"]
+    : isProjectMutation
+      ? [...PROPERTY_HUB_CACHE_TAGS, "projects", "project-slugs"]
       : [...PROPERTY_HUB_CACHE_TAGS];
 
-  // Tier 2 (Debounced 3m via Inngest): Coalesce hub paths, hub tags, map-pins, Redis & Cloudflare
+  // Tier 2 (Debounced 10m via Inngest): Coalesce hub paths, hub tags, map-pins, Redis & Cloudflare
   let queuedToInngest = false;
   if (process.env.INNGEST_EVENT_KEY || process.env.NODE_ENV === "production") {
     try {

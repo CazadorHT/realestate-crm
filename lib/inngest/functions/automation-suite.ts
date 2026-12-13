@@ -87,8 +87,8 @@ export const debouncedCachePurge = inngest.createFunction(
     id: "debounced-cache-purge",
     name: "Debounced Hub Cache Purge (ISR + Redis + Cloudflare)",
     debounce: {
-      period: "5m",
-      timeout: "15m",
+      period: "10m",
+      timeout: "20m",
     },
     retries: 2,
     triggers: [{ event: "cache.purge.requested" }],
