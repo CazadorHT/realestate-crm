@@ -255,9 +255,12 @@ export async function getTransitStationsAction(): Promise<MasterDataTransitStati
     async () => {
       const supabase = createPublicClient();
       
+      // Lean JSON path extraction (~62 KB instead of ~940 KB full SEO metadata blob)
       const { data, error } = await supabase
         .from("ref_master_data")
-        .select("code, label, metadata")
+        .select(
+          "code, label, slug:metadata->>slug, transit_type:metadata->>transit_type, line_name:metadata->>line_name, line_color:metadata->>line_color, latitude:metadata->>latitude, longitude:metadata->>longitude"
+        )
         .eq("type", "TRANSIT_STATION")
         .eq("is_active", true)
         .order("sort_order", { ascending: true });
@@ -267,22 +270,23 @@ export async function getTransitStationsAction(): Promise<MasterDataTransitStati
         return [];
       }
 
-      type MasterDataRow = Database["public"]["Tables"]["ref_master_data"]["Row"];
-
-      return (data as MasterDataRow[] || []).map((item: MasterDataRow) => ({
-        code: item.code,
+      return ((data as any[]) || []).map((item) => ({
+        code: item.code as string,
         label: (item.label as MasterDataTransitStation["label"]) || { 
           th: item.code, 
           en: item.code, 
         },
-        metadata: (item.metadata as MasterDataTransitStation["metadata"]) || {
-          transit_type: "OTHER",
-          line_name: "",
-          line_color: "#6B7280",
-        },
+        metadata: {
+          slug: item.slug ?? undefined,
+          transit_type: item.transit_type || "OTHER",
+          line_name: item.line_name || "",
+          line_color: item.line_color || "#6B7280",
+          latitude: item.latitude != null && item.latitude !== "" ? Number(item.latitude) : undefined,
+          longitude: item.longitude != null && item.longitude !== "" ? Number(item.longitude) : undefined,
+        } as MasterDataTransitStation["metadata"],
       }));
     },
-    ["transit-stations-master-data"],
+    ["transit-stations-master-data-v2"],
     { revalidate: 31536000, tags: ["master-data", "transit-stations"] }
   )();
 }

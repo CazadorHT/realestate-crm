@@ -10,7 +10,7 @@ import {
 } from "@/lib/supabase/public-list-view";
 import { getNearbyNeighborhoods } from "@/lib/utils/nearby-areas";
 import { LOCALE_DICTIONARY_FALLBACKS } from "@/lib/utils/locale-utils";
-import type { PublicPropertyNearStation } from "./stations";
+import { getMasterTransitStationsList, type PublicPropertyNearStation } from "./stations";
 
 // ============================================================
 // Types
@@ -403,24 +403,19 @@ export async function getTransitAndProjectsInArea(
         }
       }
 
-      // 2. Transit stations aggregation
-      const stationCodes = Array.from(
-        new Set(props.map((p: any) => p.transit_station_name).filter(Boolean))
+      // 2. Transit stations aggregation (reads from shared lean 62 KB cached master list — 0 extra DB egress!)
+      const stationCodeSet = new Set(
+        props.map((p: any) => String(p.transit_station_name || "").trim()).filter(Boolean)
       );
 
       let relatedStations: RelatedStationInArea[] = [];
-      if (stationCodes.length > 0) {
-        const { data: stations } = await supabase
-          .from("ref_master_data")
-          .select("code, label, metadata")
-          .eq("type", "TRANSIT_STATION")
-          .eq("is_active", true)
-          .in("code", stationCodes);
-
-        if (stations) {
-          relatedStations = stations.map((item: any) => {
-            const labelObj = item.label as Record<string, string> | null || {};
-            const meta = item.metadata as Record<string, any> | null || {};
+      if (stationCodeSet.size > 0) {
+        const masterStations = await getMasterTransitStationsList();
+        relatedStations = (masterStations || [])
+          .filter((item: any) => stationCodeSet.has(item.code))
+          .map((item: any) => {
+            const labelObj = (item.label as Record<string, string> | null) || {};
+            const meta = (item.metadata as Record<string, any> | null) || {};
             const transitType = meta.transit_type || "OTHER";
             return {
               code: item.code,
@@ -435,7 +430,6 @@ export async function getTransitAndProjectsInArea(
               slug: meta.slug || item.code.toLowerCase().replace(/_/g, "-"),
             };
           });
-        }
       }
 
       return {

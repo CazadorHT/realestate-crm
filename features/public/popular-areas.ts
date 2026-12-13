@@ -507,10 +507,10 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
         if (pData) projectsData = pData;
       }
 
-      // 3. Fetch Master Stations for full multilingual translations, transit_type & slug
+      // 3. Fetch Master Stations (lean JSON path projection — ~45 KB instead of 940 KB full SEO metadata)
       const { data: masterStations } = await client
         .from("ref_master_data")
-        .select("code, label, type, metadata")
+        .select("code, label, slug:metadata->>slug, transit_type:metadata->>transit_type")
         .eq("type", "TRANSIT_STATION")
         .eq("is_active", true);
 
@@ -520,12 +520,11 @@ export const getDynamicSearchSuggestionsAction = unstable_cache(
         slug: string;
       };
       const stationMap = new Map<string, MasterStationInfo>();
-      masterStations?.forEach((s) => {
+      (masterStations as any[] | null)?.forEach((s) => {
         const l = (s.label as any) || {};
-        const meta = (s.metadata as Record<string, any> | null) || null;
-        const transitType = String(meta?.transit_type || "").toUpperCase();
+        const transitType = String(s.transit_type || "").toUpperCase();
         const rawSlug =
-          (typeof meta?.slug === "string" && meta.slug.trim()) ||
+          (typeof s.slug === "string" && s.slug.trim()) ||
           String(s.code || "")
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, "-")
