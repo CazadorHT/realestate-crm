@@ -4,6 +4,7 @@ import { getServerTranslations } from "@/lib/i18n";
 import { cache } from "react";
 import { getPublicPropertyDetail as getRawPublicPropertyDetail } from "@/features/properties/actions/fetch-public-property";
 import { getPublicImageUrl } from "@/features/properties/image-utils";
+import { parseBilingualProjectName } from "@/lib/utils/project-name-utils";
 import { 
   generateMetaTitle, 
   generateMetaDescription, 
@@ -75,48 +76,164 @@ export async function generatePropertyMetadataAsync(
     alternatesLanguages.ru = `${siteConfig.url}/ru/properties/${activeSlug}`;
   }
 
-  // 4. Resolve Cover Image and Optimize for Social Sharing
-  const propertyImages = data.images || [];
-  let rawCover =
-    propertyImages.find((img) => img.is_cover)?.image_url ||
-    propertyImages[0]?.image_url ||
-    "/images/hero-realestate.png";
+  // 4. Resolve up to 3 sorted images (cover first) for 3-layout OG collage
+  const sortedPropertyImages = [...(data.images || [])].sort((a, b) => {
+    if (a.is_cover && !b.is_cover) return -1;
+    if (!a.is_cover && b.is_cover) return 1;
+    return (a.sort_order ?? 999) - (b.sort_order ?? 999);
+  });
 
-  let COVER_IMAGE = getPublicImageUrl(rawCover) || rawCover;
+  const resolvedOgImages = Array.from(
+    new Set(
+      sortedPropertyImages
+        .map((img) => {
+          const raw = img.image_url || img.storage_path || "";
+          let url = getPublicImageUrl(raw) || raw;
+          if (url && !url.startsWith("http")) {
+            const cleanPath = url.startsWith("/") ? url : `/${url}`;
+            url = `${siteConfig.url}${cleanPath}`;
+          }
+          return url;
+        })
+        .filter((u) => Boolean(u && u.startsWith("http")))
+    )
+  ).slice(0, 3);
 
-  if (COVER_IMAGE && !COVER_IMAGE.startsWith("http")) {
-    const cleanPath = COVER_IMAGE.startsWith("/") ? COVER_IMAGE : `/${COVER_IMAGE}`;
-    COVER_IMAGE = `${siteConfig.url}${cleanPath}`;
+  const COVER_IMAGE = resolvedOgImages[0] || `${siteConfig.url}/images/hero-realestate.png`;
+
+  // 5. Dynamic OG Image Params — route through Cloudflare Worker R2 Read-Through Cache (`cdn.vccasset.com/og/property`)
+  // so each property OG image is generated ONCE globally (0 Vercel Fast Origin Transfer & 0 Active CPU across 300+ PoPs).
+  const explicitCdn = process.env.NEXT_PUBLIC_CDN_URL?.trim();
+  const useCdnOgProxy = explicitCdn !== "none";
+  const cdnBase = (explicitCdn && explicitCdn !== "none" ? explicitCdn : "https://cdn.vccasset.com").replace(/\/+$/, "");
+  const ogEndpointBase = useCdnOgProxy
+    ? `${cdnBase.startsWith("http") ? cdnBase : `https://${cdnBase}`}/og/property`
+    : `${siteConfig.url}/api/og/property`;
+  const ogUrl = new URL(ogEndpointBase);
+
+  // Project Name headline rule:
+  // - TH share: EN project name primary + TH project name secondary (if both exist and differ)
+  // - EN / ZH / RU share: EN project name primary only (falls back to TH / listing title if no project)
+  const { cleanTh: projTh, cleanEn: projEn } = parseBilingualProjectName(
+    data.project_name,
+    data.project_name_en
+  );
+  const fallbackHeadline = cleanTitle.split(" - ")[0].split(" | ")[0];
+  const rawPrimaryHeadline = projEn || projTh || fallbackHeadline;
+  const ogPrimaryTitle =
+    rawPrimaryHeadline.length > 55 ? `${rawPrimaryHeadline.slice(0, 52)}...` : rawPrimaryHeadline;
+  const ogSubTitle =
+    language === "th" && projEn && projTh && projEn.trim().toLowerCase() !== projTh.trim().toLowerCase()
+      ? projTh.length > 60
+        ? `${projTh.slice(0, 57)}...`
+        : projTh
+      : "";
+
+  ogUrl.searchParams.set("title", ogPrimaryTitle);
+  if (ogSubTitle) {
+    ogUrl.searchParams.set("sub", ogSubTitle);
   }
 
-  // 5. Dynamic OG Image Params
-  const ogUrl = new URL(`${siteConfig.url}/api/og/property`);
-  const ogTitle = cleanTitle.split(" - ")[0].split(" | ")[0];
-  ogUrl.searchParams.set("title", ogTitle.length > 60 ? ogTitle.slice(0, 57) + "..." : ogTitle);
-  
-  // Price Display Logic (Numerical consistency for GTM and SEO)
+  // Localized Listing Type badge
+  const listingLabels: Record<string, Record<string, string>> = {
+    RENT: { th: "ให้เช่า", en: "For Rent", cn: "出租", ru: "Аренда" },
+    SALE: { th: "ขาย", en: "For Sale", cn: "出售", ru: "Продажа" },
+    SALE_AND_RENT: { th: "ขายและเช่า", en: "Sale & Rent", cn: "售/租", ru: "Продажа / Аренда" },
+  };
+  const listingBadge =
+    listingLabels[data.listing_type || ""]?.[language] ||
+    listingLabels[data.listing_type || ""]?.en ||
+    "";
+  if (listingBadge) {
+    ogUrl.searchParams.set("listing", listingBadge);
+  }
+
+  // Price Display Logic (Localized rent unit for OG image)
+  const rentSuffix =
+    language === "th"
+      ? " / เดือน"
+      : language === "cn"
+        ? "/月"
+        : language === "ru"
+          ? "/мес"
+          : "/mo";
+
   let displayPrice = "";
   if (data.listing_type === "RENT") {
     const p = data.rental_price || data.original_rental_price;
-    if (p) displayPrice = `฿ ${p.toLocaleString()}/mo`;
+    if (p) displayPrice = `฿ ${p.toLocaleString()}${rentSuffix}`;
   } else if (data.listing_type === "SALE") {
     const p = data.price || data.original_price;
     if (p) displayPrice = `฿ ${p.toLocaleString()}`;
   } else if (data.listing_type === "SALE_AND_RENT") {
     const sp = data.price || data.original_price;
     const rp = data.rental_price || data.original_rental_price;
-    if (sp && rp) displayPrice = `฿ ${sp.toLocaleString()} | ฿ ${rp.toLocaleString()}/mo`;
+    if (sp && rp) displayPrice = `฿ ${sp.toLocaleString()} | ฿ ${rp.toLocaleString()}${rentSuffix}`;
     else if (sp) displayPrice = `฿ ${sp.toLocaleString()}`;
-    else if (rp) displayPrice = `฿ ${rp.toLocaleString()}/mo`;
+    else if (rp) displayPrice = `฿ ${rp.toLocaleString()}${rentSuffix}`;
   }
-  
-  ogUrl.searchParams.set("price", displayPrice.replace(/[฿|,]/g, "").trim());
-  ogUrl.searchParams.set("type", data.property_type ? t(`property_types.${data.property_type.toLowerCase()}`) || data.property_type : "");
-  ogUrl.searchParams.set("location", data.popular_area || data.district || "");
+
+  // Localized Location label
+  const ogLocation =
+    language === "en"
+      ? data.popular_area_en || data.district_en || data.popular_area || data.district || ""
+      : language === "cn"
+        ? data.popular_area_cn || data.popular_area_en || data.district_cn || data.popular_area || ""
+        : language === "ru"
+          ? data.popular_area_ru || data.popular_area_en || data.district_ru || data.popular_area || ""
+          : data.popular_area || data.district || "";
+
+  ogUrl.searchParams.set("price", displayPrice.replace(/฿/g, "").trim());
+  ogUrl.searchParams.set(
+    "type",
+    data.property_type ? t(`property_types.${data.property_type.toLowerCase()}`) || data.property_type : ""
+  );
+  if (ogLocation) ogUrl.searchParams.set("location", ogLocation);
+
+  // Nearest transit station badge (sorted by shortest distance)
+  const rawTransits = Array.isArray(data.nearby_transits) ? data.nearby_transits : [];
+  const nearestTransit = [...rawTransits]
+    .filter((tr: any) => tr && (tr.station_name || tr.station_name_en))
+    .sort((a: any, b: any) => (a.distance_meters ?? 999999) - (b.distance_meters ?? 999999))[0] as any;
+
+  if (nearestTransit) {
+    const trType = String(nearestTransit.type || "").toUpperCase();
+    const trName =
+      language === "th"
+        ? nearestTransit.station_name || nearestTransit.station_name_en || ""
+        : nearestTransit.station_name_en || nearestTransit.station_name || "";
+    const cleanTrName = String(trName).trim();
+    const prefixNeeded =
+      trType &&
+      cleanTrName &&
+      !cleanTrName.toUpperCase().startsWith(trType);
+    const stationText = prefixNeeded ? `${trType} ${cleanTrName}` : cleanTrName;
+    const distM = typeof nearestTransit.distance_meters === "number" && nearestTransit.distance_meters > 0
+      ? nearestTransit.distance_meters
+      : null;
+    const distText = distM
+      ? distM >= 1000
+        ? `${(distM / 1000).toFixed(1)} ${language === "th" ? "กม." : "km"}`
+        : `${Math.round(distM)} ${language === "th" ? "ม." : "m"}`
+      : "";
+    if (stationText) {
+      ogUrl.searchParams.set("transit", distText ? `${stationText} • ${distText}` : stationText);
+    }
+  }
+  if (typeof data.bedrooms === "number" && data.bedrooms > 0) {
+    ogUrl.searchParams.set("beds", String(data.bedrooms));
+  }
+  if (typeof data.bathrooms === "number" && data.bathrooms > 0) {
+    ogUrl.searchParams.set("baths", String(data.bathrooms));
+  }
+  const areaSqm = data.size_sqm || data.floor_area;
+  if (typeof areaSqm === "number" && areaSqm > 0) {
+    ogUrl.searchParams.set("sqm", Number.isInteger(areaSqm) ? String(areaSqm) : String(Number(areaSqm.toFixed(1))));
+  }
   ogUrl.searchParams.set("id", data.id);
-  if (COVER_IMAGE && COVER_IMAGE.startsWith("http")) {
-    ogUrl.searchParams.set("img", COVER_IMAGE);
-  }
+  if (resolvedOgImages[0]) ogUrl.searchParams.set("img", resolvedOgImages[0]);
+  if (resolvedOgImages[1]) ogUrl.searchParams.set("img2", resolvedOgImages[1]);
+  if (resolvedOgImages[2]) ogUrl.searchParams.set("img3", resolvedOgImages[2]);
   ogUrl.searchParams.set("lang", language);
 
   const DYNAMIC_OG_IMAGE = ogUrl.toString();

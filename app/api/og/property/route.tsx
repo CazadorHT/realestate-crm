@@ -9,8 +9,9 @@ import sharp from "sharp";
 
 export const runtime = "nodejs";
 
-// Cache font data across requests in the same execution unit
+// Cache font & brand icon across requests in the same execution unit
 let cachedFont: ArrayBuffer | null = null;
+let cachedBrandIconDataUri: string | null = null;
 
 try {
   const fontPath = path.resolve(process.cwd(), "public", "fonts", "Kanit-Bold.ttf");
@@ -22,11 +23,26 @@ try {
   console.error("OG Font load error:", e);
 }
 
+try {
+  const iconPath = path.resolve(process.cwd(), "public", "icon-192.png");
+  if (fs.existsSync(iconPath)) {
+    const iconBuf = fs.readFileSync(iconPath);
+    cachedBrandIconDataUri = `data:image/png;base64,${iconBuf.toString("base64")}`;
+  }
+} catch (e) {
+  console.error("OG Brand Icon load error:", e);
+}
+
 /**
- * Safely fetches a remote image and converts it to a standard JPEG Data URI using local Sharp.
+ * Safely fetches a remote image and converts it to a resized JPEG Data URI using local Sharp.
  * Prevents third-party proxy blocks (e.g. wsrv.nl) and Satori image decoding errors.
  */
-async function getSafeImageDataUri(url: string, timeoutMs = 3500): Promise<string | null> {
+async function getSafeImageDataUri(
+  url: string,
+  width = 1200,
+  height = 630,
+  timeoutMs = 3500
+): Promise<string | null> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -49,16 +65,30 @@ async function getSafeImageDataUri(url: string, timeoutMs = 3500): Promise<strin
     const rawBuffer = Buffer.from(await res.arrayBuffer());
     if (rawBuffer.length === 0) return null;
 
-    // Convert any incoming image (WebP, PNG, TIFF, JPG) to a normalized JPEG buffer
     const jpegBuffer = await sharp(rawBuffer)
-      .resize(1200, 630, { fit: "cover", position: "center" })
-      .jpeg({ quality: 80, progressive: true })
+      .resize(width, height, { fit: "cover", position: "center" })
+      .modulate({ brightness: 1.06, saturation: 1.05 })
+      .jpeg({ quality: 82, progressive: true })
       .toBuffer();
 
     return `data:image/jpeg;base64,${jpegBuffer.toString("base64")}`;
   } catch (err: any) {
     console.warn(`[OG Image] Image conversion skipped/failed:`, err.message || err);
     return null;
+  }
+}
+
+function getSpecLabels(lang: string) {
+  switch (lang) {
+    case "en":
+      return { bed: "Bed", bath: "Bath", sqm: "sqm" };
+    case "cn":
+    case "zh":
+      return { bed: "卧", bath: "卫", sqm: "㎡" };
+    case "ru":
+      return { bed: "сп.", bath: "ван.", sqm: "м²" };
+    default:
+      return { bed: "นอน", bath: "น้ำ", sqm: "ตร.ม." };
   }
 }
 
@@ -69,15 +99,27 @@ export async function GET(req: NextRequest) {
     // Get parameters from URL
     const id = searchParams.get("id");
     const overrideImg = searchParams.get("img");
-    const title = searchParams.get("title") || "Real Estate Property";
+    const overrideImg2 = searchParams.get("img2");
+    const overrideImg3 = searchParams.get("img3");
+    const title = (searchParams.get("title") || "Real Estate Property").trim();
+    const subTitle = (searchParams.get("sub") || "").trim();
+    const lang = (searchParams.get("lang") || "th").toLowerCase();
 
-    const rawPrice = searchParams.get("price") || "";
-    const type = searchParams.get("type") || "Property";
-    const location = searchParams.get("location") || "";
+    const rawPrice = (searchParams.get("price") || "").trim();
+    const type = (searchParams.get("type") || "Property").trim();
+    const listing = (searchParams.get("listing") || "").trim();
+    const transit = (searchParams.get("transit") || "").trim();
+    const location = (searchParams.get("location") || "").trim();
+    const beds = (searchParams.get("beds") || "").trim();
+    const baths = (searchParams.get("baths") || "").trim();
+    const sqm = (searchParams.get("sqm") || "").trim();
 
-    // 1. Resolve raw image URL (always route Supabase Storage URLs via Cloudflare CDN)
-    let rawImageUrl = overrideImg ? getPublicImageUrl(overrideImg) || overrideImg : "";
-    if (!rawImageUrl && id && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    // 1. Resolve up to 3 image URLs (always route Supabase Storage URLs via Cloudflare CDN)
+    let rawImageUrl1 = overrideImg ? getPublicImageUrl(overrideImg) || overrideImg : "";
+    let rawImageUrl2 = overrideImg2 ? getPublicImageUrl(overrideImg2) || overrideImg2 : "";
+    let rawImageUrl3 = overrideImg3 ? getPublicImageUrl(overrideImg3) || overrideImg3 : "";
+
+    if (!rawImageUrl1 && id && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
       try {
         const supabase = createClient(
           process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -86,53 +128,58 @@ export async function GET(req: NextRequest) {
         );
 
         const { data: images } = await supabase
-          .from("property_media_v3")
-          .select("url, storage_path")
+          .from("property_images")
+          .select("image_url, storage_path")
           .eq("property_id", id)
           .order("is_cover", { ascending: false })
-          .limit(1);
+          .order("sort_order", { ascending: true })
+          .limit(3);
 
-        if (images?.[0]) {
-          const rawPath = images[0].url || images[0].storage_path || "";
-          rawImageUrl = getPublicImageUrl(rawPath);
+        if (images?.length) {
+          const urls = images
+            .map((im: any) => getPublicImageUrl(im.image_url || im.storage_path || ""))
+            .filter(Boolean);
+          rawImageUrl1 = urls[0] || "";
+          rawImageUrl2 = rawImageUrl2 || urls[1] || "";
+          rawImageUrl3 = rawImageUrl3 || urls[2] || "";
         }
       } catch (dbError) {
         console.error("OG DB Fetch Error:", dbError);
       }
     }
 
-    // Fallback lookup from properties table if needed
-    if (!rawImageUrl && id) {
-      try {
-        const supabaseClient = createClient(
-          String(process.env.NEXT_PUBLIC_SUPABASE_URL),
-          String(process.env.SUPABASE_SERVICE_ROLE_KEY),
-          { auth: { persistSession: false } },
-        );
+    // 2. Fetch & resize images in parallel (3-photo collage when 3 images exist, else 1-photo full-bleed)
+    const hasThreeCandidates = Boolean(rawImageUrl1 && rawImageUrl2 && rawImageUrl3);
+    const [img1Uri, img2Uri, img3Uri] = hasThreeCandidates
+      ? await Promise.all([
+          getSafeImageDataUri(rawImageUrl1, 788, 630),
+          getSafeImageDataUri(rawImageUrl2, 406, 312),
+          getSafeImageDataUri(rawImageUrl3, 406, 312),
+        ])
+      : [rawImageUrl1 ? await getSafeImageDataUri(rawImageUrl1, 1200, 630) : null, null, null];
 
-        const { data: propRow } = await supabaseClient
-          .from("properties")
-          .select("main_image")
-          .eq("id", id)
-          .maybeSingle();
+    const useThreeLayout = Boolean(img1Uri && img2Uri && img3Uri);
+    // If 3-layout partially failed (e.g. img2 or img3 broken), re-render img1 full width if needed
+    const fallbackHeroUri =
+      !useThreeLayout && rawImageUrl1 && !img1Uri
+        ? null
+        : !useThreeLayout && hasThreeCandidates && rawImageUrl1
+          ? (await getSafeImageDataUri(rawImageUrl1, 1200, 630)) || img1Uri
+          : img1Uri;
 
-        const main = (propRow as any)?.main_image_url || (propRow as any)?.main_image;
-        if (main) {
-          rawImageUrl = getPublicImageUrl(main) || main;
-        }
-      } catch (propErr) {
-        console.error("OG property main_image lookup failed:", propErr);
-      }
-    }
-
-    // 2. Safe local conversion via Sharp (NO external wsrv.nl proxy dependency!)
-    let validatedImageDataUri: string | null = null;
-    if (rawImageUrl) {
-      validatedImageDataUri = await getSafeImageDataUri(rawImageUrl);
-    }
-
-    // 3. Format Price
+    // 3. Format Price & Badges
     const displayPrice = rawPrice && !rawPrice.includes("฿") ? `฿ ${rawPrice}` : rawPrice;
+    const specLabels = getSpecLabels(lang);
+
+    const listingLower = listing.toLowerCase();
+    const listingBadgeBg =
+      listingLower.includes("เช่า") && listingLower.includes("ขาย")
+        ? "#4f46e5" // indigo-600 (Sale & Rent)
+        : listingLower.includes("sale") && listingLower.includes("rent")
+          ? "#4f46e5"
+          : listingLower.includes("เช่า") || listingLower.includes("rent") || listingLower.includes("租") || listingLower.includes("аренд")
+            ? "#059669" // emerald-600 (Rent)
+            : "#d97706"; // amber-600 (Sale)
 
     // 4. Ultra-light Font Loading
     if (!cachedFont) {
@@ -154,9 +201,9 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Standard colors
-    const primaryColor = "#0f172a"; // slate-900
-    const accentColor = "#2563eb";  // blue-600
+    const primaryColor = "#090d16";
+    const accentColor = "#2563eb";
+    const hasAnyImage = useThreeLayout || Boolean(fallbackHeroUri);
 
     const imageResponse = new ImageResponse(
       (
@@ -173,10 +220,48 @@ export async function GET(req: NextRequest) {
             fontFamily: "Kanit, sans-serif",
           }}
         >
-          {/* Background Image: Only render if successfully validated and converted to JPEG Data URI */}
-          {validatedImageDataUri ? (
+          {/* Background: 3-Photo Collage (Left 788x630 + Right 2x 406x312) OR 1-Photo Full Bleed */}
+          {useThreeLayout ? (
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                width: "1200px",
+                height: "630px",
+                display: "flex",
+                backgroundColor: "#090d16",
+              }}
+            >
+              <img
+                src={img1Uri!}
+                style={{ width: "788px", height: "630px", objectFit: "cover" }}
+                alt=""
+              />
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  marginLeft: "6px",
+                  width: "406px",
+                  height: "630px",
+                }}
+              >
+                <img
+                  src={img2Uri!}
+                  style={{ width: "406px", height: "312px", objectFit: "cover" }}
+                  alt=""
+                />
+                <img
+                  src={img3Uri!}
+                  style={{ width: "406px", height: "312px", marginTop: "6px", objectFit: "cover" }}
+                  alt=""
+                />
+              </div>
+            </div>
+          ) : fallbackHeroUri ? (
             <img
-              src={validatedImageDataUri}
+              src={fallbackHeroUri}
               style={{
                 position: "absolute",
                 top: 0,
@@ -185,10 +270,9 @@ export async function GET(req: NextRequest) {
                 height: "630px",
                 objectFit: "cover",
               }}
-              alt={`${title} - ${type}`}
+              alt=""
             />
           ) : (
-            /* Premium Branded Background Fallback when no photo or photo load fails */
             <div
               style={{
                 position: "absolute",
@@ -202,7 +286,7 @@ export async function GET(req: NextRequest) {
             />
           )}
 
-          {/* Dark Gradient Overlay for text readability */}
+          {/* Bottom-Only Gradient Scrim: keeps upper photos & right collage bright and vibrant while text stays crisp */}
           <div
             style={{
               position: "absolute",
@@ -210,8 +294,8 @@ export async function GET(req: NextRequest) {
               left: 0,
               right: 0,
               bottom: 0,
-              background: validatedImageDataUri
-                ? "linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.4) 60%, rgba(0,0,0,0.1) 100%)"
+              background: hasAnyImage
+                ? "linear-gradient(to top, rgba(9,13,22,0.84) 0%, rgba(9,13,22,0.46) 36%, rgba(9,13,22,0.06) 58%, rgba(9,13,22,0) 74%)"
                 : "linear-gradient(to top, rgba(0,0,0,0.7) 0%, transparent 100%)",
             }}
           />
@@ -220,13 +304,12 @@ export async function GET(req: NextRequest) {
           <div
             style={{
               position: "absolute",
-              top: 36,
-              left: 36,
-              right: 36,
-              bottom: 36,
-              border: "2px solid rgba(255,255,255,0.15)",
+              top: 24,
+              left: 24,
+              right: 24,
+              bottom: 24,
+              border: "2px solid rgba(255,255,255,0.2)",
               borderRadius: "16px",
-              pointerEvents: "none",
             }}
           />
 
@@ -235,72 +318,197 @@ export async function GET(req: NextRequest) {
             style={{
               display: "flex",
               flexDirection: "column",
-              padding: "70px",
+              padding: "48px 54px",
               width: "100%",
               color: "white",
             }}
           >
-            {/* Badge Row */}
-            <div style={{ display: "flex", gap: "12px", marginBottom: "18px" }}>
+            {/* Badges: Property Type + Listing Type (Strictly 2 clean badges above title) */}
+            <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "14px" }}>
               <div
                 style={{
                   display: "flex",
+                  alignItems: "center",
                   backgroundColor: accentColor,
-                  padding: "8px 18px",
+                  padding: "7px 18px",
                   borderRadius: "8px",
-                  fontSize: "22px",
+                  fontSize: "21px",
                   fontWeight: "bold",
-                  textTransform: "uppercase",
-                  letterSpacing: "1px",
                 }}
               >
                 {type}
               </div>
-              <div
-                style={{
-                  display: "flex",
-                  backgroundColor: "rgba(255,255,255,0.15)",
-                  padding: "8px 18px",
-                  borderRadius: "8px",
-                  fontSize: "22px",
-                  fontWeight: "bold",
-                  border: "1px solid rgba(255,255,255,0.25)",
-                }}
-              >
-                Exclusive Listing
-              </div>
+              {listing && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    backgroundColor: listingBadgeBg,
+                    padding: "7px 18px",
+                    borderRadius: "8px",
+                    fontSize: "21px",
+                    fontWeight: "bold",
+                  }}
+                >
+                  {listing}
+                </div>
+              )}
             </div>
 
-            {/* Title */}
+            {/* Primary Headline: Project Name (EN on TH/EN/CN/RU) */}
             <div
               style={{
-                fontSize: title.length > 50 ? "48px" : "58px",
+                fontSize: title.length > 42 ? "44px" : "54px",
                 fontWeight: "bold",
-                lineHeight: 1.15,
-                marginBottom: "14px",
+                lineHeight: 1.12,
+                marginBottom: subTitle ? "6px" : "14px",
                 display: "flex",
-                flexDirection: "column",
-                maxWidth: "1050px",
+                maxWidth: "1080px",
+                textShadow: "0 2px 14px rgba(0,0,0,0.65)",
               }}
             >
               {title}
             </div>
 
-            {/* Location */}
-            {location && (
+            {/* Secondary Thai Project Name (Shown only on Thai share when EN & TH differ) */}
+            {subTitle && (
               <div
                 style={{
+                  fontSize: "28px",
+                  fontWeight: "bold",
+                  color: "rgba(255,255,255,0.82)",
+                  lineHeight: 1.2,
+                  marginBottom: "14px",
                   display: "flex",
-                  alignItems: "center",
-                  fontSize: "26px",
-                  color: "rgba(255,255,255,0.85)",
-                  marginBottom: "28px",
+                  maxWidth: "1060px",
                 }}
               >
-                <div style={{ marginRight: "10px", display: "flex" }}>📍</div>
-                {location}
+                {subTitle}
               </div>
             )}
+
+            {/* Specs Row with crisp SVG Icons (Beds, Baths, Size, Nearest Transit, Location) */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "12px",
+                marginBottom: "22px",
+                fontSize: "22px",
+                color: "rgba(255,255,255,0.92)",
+              }}
+            >
+              {beds && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    backgroundColor: "rgba(9,13,22,0.58)",
+                    border: "1px solid rgba(255,255,255,0.28)",
+                    padding: "6px 14px",
+                    borderRadius: "10px",
+                  }}
+                >
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 4v16" />
+                    <path d="M2 8h18a2 2 0 0 1 2 2v10" />
+                    <path d="M2 17h20" />
+                    <path d="M6 8v9" />
+                  </svg>
+                  <span>{`${beds} ${specLabels.bed}`}</span>
+                </div>
+              )}
+
+              {baths && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    backgroundColor: "rgba(9,13,22,0.58)",
+                    border: "1px solid rgba(255,255,255,0.28)",
+                    padding: "6px 14px",
+                    borderRadius: "10px",
+                  }}
+                >
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 6 6.5 3.5a1.5 1.5 0 0 0-1-.5C4.683 3 4 3.683 4 4.5V17a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
+                    <line x1="10" x2="8" y1="5" y2="7" />
+                    <line x1="2" x2="22" y1="12" y2="12" />
+                    <line x1="7" x2="7" y1="19" y2="21" />
+                    <line x1="17" x2="17" y1="19" y2="21" />
+                  </svg>
+                  <span>{`${baths} ${specLabels.bath}`}</span>
+                </div>
+              )}
+
+              {sqm && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    backgroundColor: "rgba(9,13,22,0.58)",
+                    border: "1px solid rgba(255,255,255,0.28)",
+                    padding: "6px 14px",
+                    borderRadius: "10px",
+                  }}
+                >
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="15 3 21 3 21 9" />
+                    <polyline points="9 21 3 21 3 15" />
+                    <line x1="21" x2="14" y1="3" y2="10" />
+                    <line x1="3" x2="10" y1="21" y2="14" />
+                  </svg>
+                  <span>{`${sqm} ${specLabels.sqm}`}</span>
+                </div>
+              )}
+
+              {transit && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    backgroundColor: "rgba(9,13,22,0.62)",
+                    border: "1.5px solid rgba(56,189,248,0.75)",
+                    color: "#e0f2fe",
+                    padding: "6px 14px",
+                    borderRadius: "10px",
+                  }}
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect width="16" height="16" x="4" y="3" rx="2" />
+                    <path d="M4 11h16" />
+                    <path d="M12 3v8" />
+                    <path d="m8 19-2 3" />
+                    <path d="m18 22-2-3" />
+                    <path d="M8 15h.01" />
+                    <path d="M16 15h.01" />
+                  </svg>
+                  <span>{transit}</span>
+                </div>
+              )}
+
+              {location && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    color: "rgba(255,255,255,0.88)",
+                  }}
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                    <circle cx="12" cy="10" r="3" />
+                  </svg>
+                  <span>{location}</span>
+                </div>
+              )}
+            </div>
 
             {/* Price Row & Branding */}
             <div
@@ -314,10 +522,11 @@ export async function GET(req: NextRequest) {
               {displayPrice ? (
                 <div
                   style={{
-                    fontSize: displayPrice.length > 20 ? "40px" : "56px",
+                    fontSize: displayPrice.length > 24 ? "40px" : "52px",
                     fontWeight: "bold",
-                    color: "#fbbf24", // amber-400
-                    maxWidth: "700px",
+                    color: "#fbbf24",
+                    maxWidth: "940px",
+                    textShadow: "0 2px 12px rgba(0,0,0,0.65)",
                   }}
                 >
                   {displayPrice}
@@ -326,17 +535,37 @@ export async function GET(req: NextRequest) {
                 <div />
               )}
 
-              {/* Branding */}
-              <div
-                style={{
-                  fontSize: "34px",
-                  fontWeight: "bold",
-                  color: "white",
-                  letterSpacing: "0.5px",
-                }}
-              >
-                {siteConfig.name}
-              </div>
+              {cachedBrandIconDataUri ? (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: "74px",
+                    height: "74px",
+                    borderRadius: "18px",
+                    backgroundColor: "rgba(255,255,255,0.95)",
+                    boxShadow: "0 10px 28px rgba(0,0,0,0.4)",
+                    padding: "10px",
+                  }}
+                >
+                  <img
+                    src={cachedBrandIconDataUri}
+                    style={{ width: "54px", height: "54px", objectFit: "contain" }}
+                    alt="VCC Asset"
+                  />
+                </div>
+              ) : (
+                <div
+                  style={{
+                    fontSize: "28px",
+                    fontWeight: "bold",
+                    color: "white",
+                  }}
+                >
+                  VCC
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -357,27 +586,45 @@ export async function GET(req: NextRequest) {
       }
     );
 
-    // Set 1-year CDN caching headers
+    // Compress Satori PNG (~500KB) into progressive JPEG (~80-110KB, 5x smaller, 100% supported by LINE/FB/X/Google)
+    // to minimize Vercel Fast Origin Transfer and speed up social preview loading.
     try {
-      if (imageResponse && imageResponse.headers) {
-        imageResponse.headers.set(
-          "Cache-Control",
-          "public, max-age=31536000, s-maxage=31536000, immutable",
-        );
-        imageResponse.headers.set(
-          "CDN-Cache-Control",
-          "public, s-maxage=31536000, immutable",
-        );
-        imageResponse.headers.set(
-          "Vercel-CDN-Cache-Control",
-          "public, s-maxage=31536000, immutable",
-        );
-      }
-    } catch (e) {
-      console.error("Failed to set OG cache header:", e);
-    }
+      const pngBuffer = Buffer.from(await imageResponse.arrayBuffer());
+      const jpegBuffer = await sharp(pngBuffer)
+        .jpeg({ quality: 82, progressive: true, mozjpeg: true })
+        .toBuffer();
 
-    return imageResponse;
+      return new Response(new Uint8Array(jpegBuffer), {
+        status: 200,
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Cache-Control": "public, max-age=31536000, s-maxage=31536000, immutable",
+          "CDN-Cache-Control": "public, s-maxage=31536000, immutable",
+          "Vercel-CDN-Cache-Control": "public, s-maxage=31536000, immutable",
+        },
+      });
+    } catch (compressErr) {
+      console.warn("[OG Image] JPEG compression fallback to PNG:", compressErr);
+      try {
+        if (imageResponse && imageResponse.headers) {
+          imageResponse.headers.set(
+            "Cache-Control",
+            "public, max-age=31536000, s-maxage=31536000, immutable",
+          );
+          imageResponse.headers.set(
+            "CDN-Cache-Control",
+            "public, s-maxage=31536000, immutable",
+          );
+          imageResponse.headers.set(
+            "Vercel-CDN-Cache-Control",
+            "public, s-maxage=31536000, immutable",
+          );
+        }
+      } catch {
+        // Ignore header mutation failure
+      }
+      return imageResponse;
+    }
   } catch (e: any) {
     console.error("OG Generation Error, serving bulletproof fallback SVG:", e.message || e);
 

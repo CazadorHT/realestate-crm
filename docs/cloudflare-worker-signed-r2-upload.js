@@ -1,7 +1,10 @@
 const SUPABASE_ORIGIN = "https://qaihjhvdwfafawezxivb.supabase.co";
+const APP_ORIGIN = "https://vccasset.com";
 const PUBLIC_PREFIX = "/storage/v1/object/public/";
 const INTERNAL_R2_PREFIX = "/internal/r2/";
 const INTERNAL_R2_SIGNED_PREFIX = "/internal/r2-signed/";
+const OG_PROPERTY_PATH = "/og/property";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const ALLOWED_BUCKETS = new Set([
   "property-images",
@@ -175,6 +178,120 @@ async function handleSignedR2Upload(request, env, url) {
   });
 }
 
+async function sha256Hex(input) {
+  const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(hashBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * Global R2 Read-Through Cache for `/og/property?...`
+ * Generates each property OG image on Vercel ONCE globally across all 300+ Cloudflare PoPs,
+ * saving ~285 MB/day of Vercel Fast Origin Transfer and ~2m/day of Fluid Active CPU.
+ */
+async function handleOgPropertyProxy(request, env, ctx, url, cache) {
+  if (url.search.length > 2400) {
+    return new Response("Bad Request", { status: 400 });
+  }
+  const propId = (url.searchParams.get("id") || "").trim();
+  if (!UUID_RE.test(propId)) {
+    return new Response("Not Found", {
+      status: 404,
+      headers: { "Cache-Control": "public, max-age=3600" },
+    });
+  }
+
+  // Canonicalize query params for deterministic cache key
+  const sortedEntries = Array.from(url.searchParams.entries()).sort(([a], [b]) =>
+    a.localeCompare(b)
+  );
+  const canonicalQuery = new URLSearchParams(sortedEntries).toString();
+  const hash = (await sha256Hex(canonicalQuery)).slice(0, 24);
+  const r2Key = `og-cache/${propId.toLowerCase()}/${hash}.jpg`;
+  const cacheKey = new Request(`https://${url.host}${OG_PROPERTY_PATH}?${canonicalQuery}`, {
+    method: "GET",
+  });
+
+  // 1. Edge PoP Cache HIT (0ms, 0 R2, 0 Vercel)
+  const edgeCached = await cache.match(cacheKey);
+  if (edgeCached) {
+    return request.method === "HEAD"
+      ? new Response(null, { status: edgeCached.status, headers: edgeCached.headers })
+      : edgeCached;
+  }
+
+  // 2. R2 Global Cache HIT (across all 300+ PoPs — 0 Vercel Transfer, 0 Vercel CPU)
+  if (env.MEDIA_CACHE) {
+    const r2Obj = await env.MEDIA_CACHE.get(r2Key);
+    if (r2Obj) {
+      const headers = new Headers();
+      r2Obj.writeHttpMetadata(headers);
+      if (!headers.get("Content-Type")) headers.set("Content-Type", "image/jpeg");
+      headers.set("ETag", r2Obj.httpEtag);
+      headers.set("Access-Control-Allow-Origin", "*");
+      headers.set("Cache-Control", "public, max-age=31536000, s-maxage=31536000, immutable");
+      headers.set("X-Media-Cache", "R2-OG-HIT");
+
+      const resp = new Response(r2Obj.body, { status: 200, headers });
+      ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+      return request.method === "HEAD"
+        ? new Response(null, { status: 200, headers })
+        : resp;
+    }
+  }
+
+  // 3. One-Time Origin Fill from Vercel `/api/og/property`
+  const originUrl = `${APP_ORIGIN}/api/og/property?${canonicalQuery}`;
+  const originRes = await fetch(originUrl, {
+    method: "GET",
+    headers: { Accept: "image/jpeg,image/png,image/*,*/*;q=0.8" },
+  });
+
+  if (!originRes.ok) {
+    return new Response("OG Unavailable", {
+      status: originRes.status,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  const contentType = (originRes.headers.get("Content-Type") || "image/jpeg").toLowerCase();
+  const buf = await originRes.arrayBuffer();
+  const isRasterImage =
+    (contentType.startsWith("image/jpeg") ||
+      contentType.startsWith("image/png") ||
+      contentType.startsWith("image/webp")) &&
+    buf.byteLength > 1000;
+
+  const outHeaders = new Headers();
+  outHeaders.set("Content-Type", contentType);
+  outHeaders.set("Access-Control-Allow-Origin", "*");
+  outHeaders.set(
+    "Cache-Control",
+    isRasterImage ? "public, max-age=31536000, s-maxage=31536000, immutable" : "public, max-age=300"
+  );
+  outHeaders.set("X-Media-Cache", isRasterImage ? "OG-ORIGIN-FILL" : "OG-FALLBACK");
+
+  if (isRasterImage && env.MEDIA_CACHE) {
+    ctx.waitUntil(
+      env.MEDIA_CACHE.put(r2Key, buf, {
+        httpMetadata: {
+          contentType,
+          cacheControl: "public, max-age=31536000, immutable",
+        },
+      })
+    );
+  }
+
+  const finalResp = new Response(buf, { status: 200, headers: outHeaders });
+  if (isRasterImage) {
+    ctx.waitUntil(cache.put(cacheKey, finalResp.clone()));
+  }
+  return request.method === "HEAD"
+    ? new Response(null, { status: 200, headers: outHeaders })
+    : finalResp;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -242,6 +359,11 @@ export default {
     // 1. รับเฉพาะ GET และ HEAD สำหรับ Public Routes
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method Not Allowed", { status: 405 });
+    }
+
+    // 1a. Global R2 Read-Through Cache for Dynamic OG Images (`/og/property?...`)
+    if (url.pathname === OG_PROPERTY_PATH) {
+      return handleOgPropertyProxy(request, env, ctx, url, cache);
     }
 
     // 1b. Static JSON/XML Snapshots จาก R2 (map-pins, search-suggestions, popular-areas, feeds)

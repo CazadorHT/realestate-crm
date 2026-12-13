@@ -14,7 +14,6 @@ import { toggleFavoriteId, readFavoriteIds } from "@/lib/favorite-store";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { pushToDataLayer, GTM_EVENTS } from "@/lib/gtm";
 import { updateAIScore } from "@/lib/analytics-utils";
-import { useRouter } from "next/navigation";
 
 // New Sub-components
 import { PropertyCardImage } from "./property-card/PropertyCardImage";
@@ -171,8 +170,6 @@ function PropertyCardComponent({
   const { t, language, langPrefix } = useLanguage();
   const [isInCompare, setIsInCompare] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
-  const router = useRouter();
-  const prefetchTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     const check = () => {
@@ -293,21 +290,9 @@ function PropertyCardComponent({
     updateAIScore(5);
   }, [property.id, property.title, property.property_type, property.listing_type, property.price, property.rental_price]);
 
-  const handleMouseEnter = () => {
-    prefetchTimerRef.current = setTimeout(() => {
-      router.prefetch(`${langPrefix}/properties/${property.slug || property.id}`);
-    }, 100);
-  };
-
-  const handleMouseLeave = () => {
-    if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
-  };
-
   return (
     <div 
       ref={cardRef} 
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
       className={cn(
         "group relative isolate rounded-2xl sm:rounded-2xl md:rounded-3xl w-full max-w-[360px] md:max-w-none mx-auto bg-white shadow-md h-full flex flex-col transition-all duration-300 ease-out hover:-translate-y-1.5",
         "after:content-[''] after:absolute after:inset-0 after:rounded-2xl sm:after:rounded-2xl md:after:rounded-3xl after:shadow-xl after:opacity-0 after:transition-opacity after:duration-300 hover:after:opacity-100 after:pointer-events-none after:-z-10",
