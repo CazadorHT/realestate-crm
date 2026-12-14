@@ -269,10 +269,7 @@ function serializeCacheOptions(options: GetPropertiesOptions): string {
   return JSON.stringify(normalized);
 }
 
-export const getPublicProperties = cache(async (options: GetPropertiesOptions = {}) => {
-    const cacheKeyOptions = serializeCacheOptions(options);
-    return unstable_cache(
-      async () => {
+export async function fetchPublicPropertiesUncached(options: GetPropertiesOptions = {}) {
         const supabase = createPublicClient();
         const normalizedProvince = normalizeProvinceInput(options.province);
         const effectiveProvince = (normalizedProvince && normalizedProvince !== "ALL") ? normalizedProvince : undefined;
@@ -1160,7 +1157,12 @@ export const getPublicProperties = cache(async (options: GetPropertiesOptions = 
         }
 
         return { properties: finalProperties, facets };
-      },
+}
+
+export const getPublicProperties = cache(async (options: GetPropertiesOptions = {}) => {
+    const cacheKeyOptions = serializeCacheOptions(options);
+    return unstable_cache(
+      async () => fetchPublicPropertiesUncached(options),
       [`public-properties-v5-${cacheKeyOptions}`],
       {
         revalidate: 31536000, // 1 year long-term cache (tag-invalidated)

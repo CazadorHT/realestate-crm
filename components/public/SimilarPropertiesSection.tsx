@@ -1,5 +1,5 @@
 import { SimilarPropertiesClient } from "./SimilarPropertiesClient";
-import { getPublicProperties } from "@/lib/services/properties";
+import { fetchPublicPropertiesUncached } from "@/lib/services/properties";
 import { slimPropertyForCard } from "@/lib/utils/slim-property-card";
 import { PropertyType } from "@/features/properties/types";
 import { unstable_cache } from "next/cache";
@@ -38,59 +38,108 @@ function guessProvinceFromArea(area?: string | null): string {
   return "กรุงเทพมหานคร";
 }
 
+type PublicPropertyItem = Awaited<ReturnType<typeof fetchPublicPropertiesUncached>>["properties"][number];
+export type PooledSimilarProperty = ReturnType<typeof slimPropertyForCard<PublicPropertyItem & {
+  matchTier: "same_area" | "nearby_area" | "province";
+}>>;
+
+const POOL_TIER1_LIMIT = 16;
+const POOL_FALLBACK_LIMIT = 12;
+const POOL_SAFE_MIN_AFTER_EXCLUSION = 6;
+
 /**
- * ⚡ Velocity Shield: Multi-Tier Cached Fetcher for Similar & Project Properties
- * - Tier 1: Same Project (if projectId available)
- * - Tier 2: Same Popular Area & Property Type (strictly within same province)
- * - Tier 3: Same District / Province (strictly within same province)
+ * Computes the worst-case number of remaining items in `pool` after excluding
+ * any single `project_id` (plus at least 1 property for `currentPropertyId`).
+ * Used to short-circuit Tier 1.5 / Tier 2 / Tier 3 DB queries when Tier 1 already
+ * guarantees enough distinct-project candidates for every property in the area.
+ */
+export function minRemainingAfterAnyProjectExclusion(
+  pool: Array<{ id: string; project_id?: string | null }>
+): number {
+  if (pool.length <= 1) return 0;
+  const byProject = new Map<string, number>();
+  let maxProjectCount = 0;
+  for (const item of pool) {
+    if (item.project_id) {
+      const next = (byProject.get(item.project_id) || 0) + 1;
+      byProject.set(item.project_id, next);
+      if (next > maxProjectCount) maxProjectCount = next;
+    }
+  }
+  return Math.min(pool.length - maxProjectCount, pool.length - 1);
+}
+
+/**
+ * Pure in-memory selector that turns a shared area pool into the exact
+ * per-property similar listing slice (`< 0.1ms`, 0 DB calls).
+ */
+export function selectSimilarFromPool<T extends { id: string; project_id?: string | null }>(
+  pool: T[],
+  sameAreaIds: string[],
+  currentPropertyId: string,
+  projectId: string | null | undefined,
+  limit: number
+): { properties: T[]; sameAreaMatchCount: number } {
+  const properties = pool
+    .filter((p) => {
+      if (p.id === currentPropertyId) return false;
+      if (projectId && p.project_id === projectId) return false;
+      return true;
+    })
+    .slice(0, limit);
+
+  const sameAreaMatchCount = sameAreaIds.filter((id) => id !== currentPropertyId).length;
+  return { properties, sameAreaMatchCount };
+}
+
+/**
+ * ⚡ Velocity Shield v2: Shared Area-Bucket Cached Pool for Similar Properties
+ * - Keyed ONLY by (propertyType, effectiveProvince, popularArea, district) — NEVER by currentPropertyId or projectId.
+ * - Reduces ~422 separate per-property caches (~1,600 PostgREST calls) down to ~40-60 shared area buckets.
+ * - Uses `fetchPublicPropertiesUncached` + surgical tags `["similar-properties", "property-detail"]` (6h TTL)
+ *   so editing 1 property never poisons the ISR Full Route Cache of all 1,688+ unrelated property detail pages.
  * 🛡️ Province Boundary Lock: Under NO circumstances does this query cross province boundaries.
  */
-const getCachedSmartSimilarProperties = (
-  currentPropertyId: string,
+const getCachedSimilarPropertyPool = (
   propertyType?: string,
   province?: string,
   popularArea?: string | null,
-  district?: string | null,
-  projectId?: string | null,
-  limit: number = 4
-) =>
-  unstable_cache(
-    async () => {
-      const normProvince = normalizeProvinceInput(province);
-      const effectiveProvince =
-        normProvince && normProvince !== "ALL"
-          ? normProvince
-          : guessProvinceFromArea(popularArea);
+  district?: string | null
+) => {
+  const normProvince = normalizeProvinceInput(province);
+  const effectiveProvince =
+    normProvince && normProvince !== "ALL"
+      ? normProvince
+      : guessProvinceFromArea(popularArea);
+  const normalizedArea = (popularArea || "").trim();
+  const normalizedDistrict = (district || "").trim();
 
-      type PublicPropertyItem = Awaited<ReturnType<typeof getPublicProperties>>["properties"][number];
+  return unstable_cache(
+    async () => {
       type CollectedSimilarProperty = PublicPropertyItem & {
         matchTier: "same_area" | "nearby_area" | "province";
       };
 
       const collected: CollectedSimilarProperty[] = [];
-      const seenIds = new Set<string>([currentPropertyId]);
-
-      let sameAreaMatchCount = 0;
+      const seenIds = new Set<string>();
+      let sameAreaIds: string[] = [];
       let sameAreaHasMore = false;
 
-      // Tier 1: Same Popular Area & Property Type (Distinct developments in same area & province)
-      if (popularArea) {
+      // Tier 1: Same Popular Area & Property Type (strictly same province)
+      if (normalizedArea) {
         try {
-          const tier1Limit = limit + 8;
-          const { properties: areaProps } = await getPublicProperties({
-            popular_area: popularArea,
+          const { properties: areaProps } = await fetchPublicPropertiesUncached({
+            popular_area: normalizedArea,
             propertyType: propertyType || undefined,
             province: effectiveProvince,
-            limit: tier1Limit,
+            limit: POOL_TIER1_LIMIT,
             includeFacets: false,
           });
           const rawAreaProps = areaProps || [];
-          sameAreaHasMore = rawAreaProps.length >= tier1Limit;
-          sameAreaMatchCount = rawAreaProps.filter((p) => p.id !== currentPropertyId).length;
+          sameAreaHasMore = rawAreaProps.length >= POOL_TIER1_LIMIT;
+          sameAreaIds = rawAreaProps.map((p) => p.id);
           rawAreaProps.forEach((p) => {
-            // Skip current property and sibling units of same project to prevent duplicate cards
-            if (projectId && p.project_id === projectId) return;
-            if (!seenIds.has(p.id) && collected.length < limit) {
+            if (!seenIds.has(p.id)) {
               seenIds.add(p.id);
               collected.push({ ...p, matchTier: "same_area" as const });
             }
@@ -100,25 +149,27 @@ const getCachedSmartSimilarProperties = (
         }
       }
 
-      // Tier 1.5: True Adjacent Neighborhoods (strictly mapped only — never falsely tags CBD as "nearby" a suburb)
-      if (collected.length < limit && popularArea) {
-        const nearbyList = getStrictNearbyNeighborhoods(popularArea, effectiveProvince);
+      // Tier 1.5: True Adjacent Neighborhoods (only if Tier 1 pool doesn't guarantee enough distinct-project matches)
+      if (
+        minRemainingAfterAnyProjectExclusion(collected) < POOL_SAFE_MIN_AFTER_EXCLUSION &&
+        normalizedArea
+      ) {
+        const nearbyList = getStrictNearbyNeighborhoods(normalizedArea, effectiveProvince);
         const nearbyNames = nearbyList
           .map((n) => n.name?.trim())
-          .filter((n) => Boolean(n) && n !== popularArea.trim());
+          .filter((n) => Boolean(n) && n !== normalizedArea);
 
         if (nearbyNames.length > 0) {
           try {
-            const { properties: nearbyProps } = await getPublicProperties({
+            const { properties: nearbyProps } = await fetchPublicPropertiesUncached({
               popular_area: nearbyNames.join(","),
               propertyType: propertyType || undefined,
               province: effectiveProvince,
-              limit: limit + 8,
+              limit: POOL_FALLBACK_LIMIT,
               includeFacets: false,
             });
             (nearbyProps || []).forEach((p) => {
-              if (projectId && p.project_id === projectId) return;
-              if (!seenIds.has(p.id) && collected.length < limit) {
+              if (!seenIds.has(p.id)) {
                 seenIds.add(p.id);
                 collected.push({ ...p, matchTier: "nearby_area" as const });
               }
@@ -130,18 +181,20 @@ const getCachedSmartSimilarProperties = (
       }
 
       // Tier 2: Same District (Same province strictly enforced)
-      if (collected.length < limit && district) {
+      if (
+        minRemainingAfterAnyProjectExclusion(collected) < POOL_SAFE_MIN_AFTER_EXCLUSION &&
+        normalizedDistrict
+      ) {
         try {
-          const { properties: districtProps } = await getPublicProperties({
-            district,
+          const { properties: districtProps } = await fetchPublicPropertiesUncached({
+            district: normalizedDistrict,
             propertyType: propertyType || undefined,
             province: effectiveProvince,
-            limit: limit + 8,
+            limit: POOL_FALLBACK_LIMIT,
             includeFacets: false,
           });
           (districtProps || []).forEach((p) => {
-            if (projectId && p.project_id === projectId) return;
-            if (!seenIds.has(p.id) && collected.length < limit) {
+            if (!seenIds.has(p.id)) {
               seenIds.add(p.id);
               collected.push({ ...p, matchTier: "nearby_area" as const });
             }
@@ -152,17 +205,19 @@ const getCachedSmartSimilarProperties = (
       }
 
       // Tier 3: Same Province & Same Property Type (Never cross province boundaries!)
-      if (collected.length < limit && propertyType) {
+      if (
+        minRemainingAfterAnyProjectExclusion(collected) < POOL_SAFE_MIN_AFTER_EXCLUSION &&
+        propertyType
+      ) {
         try {
-          const { properties: provinceProps } = await getPublicProperties({
+          const { properties: provinceProps } = await fetchPublicPropertiesUncached({
             propertyType: propertyType || undefined,
             province: effectiveProvince,
-            limit: limit + 8,
+            limit: POOL_FALLBACK_LIMIT,
             includeFacets: false,
           });
           (provinceProps || []).forEach((p) => {
-            if (projectId && p.project_id === projectId) return;
-            if (!seenIds.has(p.id) && collected.length < limit) {
+            if (!seenIds.has(p.id)) {
               seenIds.add(p.id);
               collected.push({ ...p, matchTier: "province" as const });
             }
@@ -173,24 +228,22 @@ const getCachedSmartSimilarProperties = (
       }
 
       return {
-        properties: collected.slice(0, limit).map(slimPropertyForCard),
+        pool: collected.map(slimPropertyForCard),
         effectiveProvince,
-        sameAreaMatchCount,
+        sameAreaIds,
         sameAreaHasMore,
       };
     },
     [
-      "smart-similar-properties-v7",
-      currentPropertyId,
+      "smart-similar-pool-v8",
       propertyType || "",
-      province || "",
-      popularArea || "",
-      district || "",
-      projectId || "",
-      String(limit),
+      effectiveProvince,
+      normalizedArea,
+      normalizedDistrict,
     ],
-    { revalidate: 604800, tags: ["properties", `prop-similar-${currentPropertyId}`] }
+    { revalidate: 21600, tags: ["similar-properties", "property-detail"] }
   )();
+};
 
 /**
  * [S-Tier] Hardened Similar & Nearby Properties Section
@@ -214,13 +267,19 @@ export async function SimilarPropertiesSection({
 }: SimilarPropertiesSectionProps) {
   if (!propertyType) return null;
 
-  const { properties, effectiveProvince, sameAreaMatchCount, sameAreaHasMore } = await getCachedSmartSimilarProperties(
+  const { pool, effectiveProvince, sameAreaIds, sameAreaHasMore } =
+    await getCachedSimilarPropertyPool(
+      propertyType,
+      province || undefined,
+      popularArea || undefined,
+      district || undefined
+    );
+
+  const { properties, sameAreaMatchCount } = selectSimilarFromPool(
+    pool || [],
+    sameAreaIds || [],
     currentPropertyId,
-    propertyType,
-    province || undefined,
-    popularArea || undefined,
-    district || undefined,
-    projectId || undefined,
+    projectId,
     limit
   );
 

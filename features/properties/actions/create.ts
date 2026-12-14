@@ -599,7 +599,7 @@ export async function createPropertyAction(
         .maybeSingle();
       projectSlug = proj?.slug || null;
     }
-    await revalidatePropertyPublicCache({ slug: seoData.slug, projectSlug, tenantId });
+    await revalidatePropertyPublicCache({ slug: seoData.slug, projectId: safeValues.project_id, projectSlug, tenantId });
 
     // 🚀 Step 6: Background Job (Non-blocking)
     await (inngest.send({
@@ -866,7 +866,7 @@ export async function duplicatePropertyAction(
         .maybeSingle();
       duplicateProjectSlug = proj?.slug || null;
     }
-    await revalidatePropertyPublicCache({ slug: uniqueSlug, projectSlug: duplicateProjectSlug });
+    await revalidatePropertyPublicCache({ slug: uniqueSlug, projectId: core.project_id, projectSlug: duplicateProjectSlug });
 
     // 🚀 Step 4.5: Background Job (Non-blocking)
     await (inngest.send({

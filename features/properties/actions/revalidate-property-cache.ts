@@ -110,6 +110,8 @@ export const PROPERTY_CACHE_TAGS = [
 export interface PropertyCacheRevalidateOptions {
   slug?: string | null;
   oldSlug?: string | null;
+  projectId?: string | null;
+  oldProjectId?: string | null;
   projectSlug?: string | null;
   oldProjectSlug?: string | null;
   tenantId?: string | null;
@@ -156,6 +158,8 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   const oldSlug = cleanPathSegment(options?.oldSlug);
   const rawSlug = options?.slug?.trim().replace(/^\/+|\/+$/g, "") || null;
   const rawOldSlug = options?.oldSlug?.trim().replace(/^\/+|\/+$/g, "") || null;
+  const projectId = options?.projectId?.trim() || null;
+  const oldProjectId = options?.oldProjectId?.trim() || null;
   const projectSlug = cleanPathSegment(options?.projectSlug);
   const oldProjectSlug = cleanPathSegment(options?.oldProjectSlug);
   const rawProjectSlug = options?.projectSlug?.trim().replace(/^\/+|\/+$/g, "") || null;
@@ -225,11 +229,14 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
     }
   }
 
-  if (projectSlug) {
-    // Surgical invalidation: refresh ONLY the mutated project detail page immediately;
+  if (projectSlug || projectId) {
+    // Surgical invalidation: refresh ONLY the mutated project detail page & project-scoped APIs immediately;
     // avoid nuking global "projects" tag (which wipes all 299 project caches + search suggestions + bootstrap) on every property save.
     const projectTags = Array.from(
-      new Set([rawProjectSlug, projectSlug].filter((s): s is string => Boolean(s)).map((s) => `project-${s}`))
+      new Set([
+        ...[rawProjectSlug, projectSlug].filter((s): s is string => Boolean(s)).map((s) => `project-${s}`),
+        ...(projectId ? [`project-id-${projectId}`] : []),
+      ])
     );
     for (const tag of projectTags) {
       try {
@@ -240,9 +247,14 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
     }
   }
 
-  if (oldProjectSlug && oldProjectSlug !== projectSlug) {
+  if ((oldProjectSlug && oldProjectSlug !== projectSlug) || (oldProjectId && oldProjectId !== projectId)) {
     const oldProjectTags = Array.from(
-      new Set([rawOldProjectSlug, oldProjectSlug].filter((s): s is string => Boolean(s)).map((s) => `project-${s}`))
+      new Set([
+        ...(oldProjectSlug && oldProjectSlug !== projectSlug
+          ? [rawOldProjectSlug, oldProjectSlug].filter((s): s is string => Boolean(s)).map((s) => `project-${s}`)
+          : []),
+        ...(oldProjectId && oldProjectId !== projectId ? [`project-id-${oldProjectId}`] : []),
+      ])
     );
     for (const tag of oldProjectTags) {
       try {
@@ -279,7 +291,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
         // Silent catch
       }
     }
-    for (const tag of [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "projects", "public-data"]) {
+    for (const tag of [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "similar-properties", "projects", "public-data"]) {
       try {
         revalidateTag(tag, "max");
       } catch {
@@ -305,10 +317,10 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   // - Single-property edits already invalidated `property-<slug>` and `project-<projectSlug>` immediately in Tier 1.
   // - Project-level CRUD (projectSlug without property slug) also refreshes "projects" & "project-slugs" in Tier 2.
   // - Bulk mutations (no specific slug/projectSlug) refresh all detail caches cleanly.
-  const isBulkMutation = !slug && !oldSlug && !projectSlug && !oldProjectSlug;
-  const isProjectMutation = !slug && !oldSlug && Boolean(projectSlug || oldProjectSlug);
+  const isBulkMutation = !slug && !oldSlug && !projectSlug && !oldProjectSlug && !projectId && !oldProjectId;
+  const isProjectMutation = !slug && !oldSlug && Boolean(projectSlug || oldProjectSlug || projectId || oldProjectId);
   const tier2Tags = isBulkMutation
-    ? [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "projects", "project-slugs"]
+    ? [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "similar-properties", "projects", "project-slugs"]
     : isProjectMutation
       ? [...PROPERTY_HUB_CACHE_TAGS, "projects", "project-slugs"]
       : [...PROPERTY_HUB_CACHE_TAGS];

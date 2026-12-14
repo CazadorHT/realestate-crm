@@ -54,9 +54,7 @@ export interface PublicProject {
  * Get all active projects with property counts and price stats
  * [OPTIMIZED: ดึงข้อมูลสรุปรวบยอดผ่าน Materialized View เพื่อเซฟท่อ Egress 99.9%]
  */
-export async function getPublicProjects(): Promise<PublicProject[]> {
-  return unstable_cache(
-    async () => {
+async function fetchPublicProjectsRaw(): Promise<PublicProject[]> {
       const supabase = createPublicClient();
 
       // 1. ดึงข้อมูลตารางโครงการหลัก (ล็อกเฉพาะฟิลด์ที่หน้า Hub/Card ใช้งานจริง — ตัด description/seo/facilities ลด Egress ~80%)
@@ -247,10 +245,41 @@ export async function getPublicProjects(): Promise<PublicProject[]> {
       });
 
       return mapped;
-    },
+}
+
+export async function getPublicProjects(): Promise<PublicProject[]> {
+  return unstable_cache(
+    fetchPublicProjectsRaw,
     ["public-projects-list-v5"],
     { revalidate: 31536000, tags: ["projects", "properties", "public-data"] }
   )();
+}
+
+const DISCOVERY_PROJECTS_MEM_TTL_MS = 10 * 60 * 1000;
+let discoveryProjectsMemCache: { expiresAt: number; data: PublicProject[] } | null = null;
+
+/**
+ * Discovery-only cached project directory for detail pages ("โครงการอื่นใกล้เคียง").
+ * Intentionally omits the global `"properties"` tag so editing 1 property never
+ * invalidates all 2,800+ property & project detail ISR pages on Vercel.
+ * Still invalidated immediately on project CRUD (`"projects"`) and full purge (`"public-data"`).
+ */
+async function getPublicProjectsForDiscovery(): Promise<PublicProject[]> {
+  if (discoveryProjectsMemCache && discoveryProjectsMemCache.expiresAt > Date.now()) {
+    return discoveryProjectsMemCache.data;
+  }
+  const data = await unstable_cache(
+    fetchPublicProjectsRaw,
+    ["public-projects-discovery-v1"],
+    { revalidate: 86400, tags: ["projects", "public-data"] }
+  )();
+  if (data.length > 0) {
+    discoveryProjectsMemCache = {
+      expiresAt: Date.now() + DISCOVERY_PROJECTS_MEM_TTL_MS,
+      data,
+    };
+  }
+  return data;
 }
 
 export async function getProjectBySlug(slug: string): Promise<PublicProject | null> {
@@ -412,13 +441,23 @@ export async function getPropertiesInProject(
     property_type?: string;
     limit?: number;
     offset?: number;
+    projectSlug?: string;
   }
 ): Promise<{ properties: PublicPropertyNearStation[]; total: number }> {
+  const { projectSlug, ...queryFilters } = filters || {};
+  const cacheTags = Array.from(
+    new Set([
+      "project-detail",
+      `project-id-${projectId}`,
+      ...(projectSlug ? [`project-${projectSlug}`] : []),
+      "public-data",
+    ])
+  );
   return unstable_cache(
     async () => {
       const supabase = createPublicClient();
-      const limit = filters?.limit || 12;
-      const offset = filters?.offset || 0;
+      const limit = queryFilters.limit || 12;
+      const offset = queryFilters.offset || 0;
 
       const { data, error, count } = await queryPublicPropertiesView<any[]>((viewName) => {
         let query = (supabase.from(viewName) as any)
@@ -430,11 +469,11 @@ export async function getPropertiesInProject(
           .eq("status_int", 1)
           .is("deleted_at", null);
 
-        if (filters?.listing_type && filters.listing_type !== "ALL") {
-          query = query.eq("listing_type", filters.listing_type);
+        if (queryFilters.listing_type && queryFilters.listing_type !== "ALL") {
+          query = query.eq("listing_type", queryFilters.listing_type);
         }
-        if (filters?.property_type && filters.property_type !== "ALL") {
-          query = query.eq("property_type", filters.property_type);
+        if (queryFilters.property_type && queryFilters.property_type !== "ALL") {
+          query = query.eq("property_type", queryFilters.property_type);
         }
 
         return query
@@ -476,8 +515,8 @@ export async function getPropertiesInProject(
         total: count || 0,
       };
     },
-    ["public-properties-in-project", projectId, JSON.stringify(filters || {})],
-    { revalidate: 31536000, tags: ["properties", "public-data"] }
+    ["public-properties-in-project-v2", projectId, JSON.stringify(queryFilters)],
+    { revalidate: 86400, tags: cacheTags }
   )();
 }
 
@@ -516,7 +555,7 @@ export async function getRelatedProjects(
   limit = 4,
   popularArea?: string | null
 ): Promise<PublicProject[]> {
-  const allProjects = await getPublicProjects();
+  const allProjects = await getPublicProjectsForDiscovery();
   
   // 1. Filter out the current project
   let pool = allProjects.filter(p => p.id !== projectId);

@@ -791,6 +791,8 @@ export async function updatePropertyAction(
     await revalidatePropertyPublicCache({ 
       slug: seoData.slug, 
       oldSlug: data.slug, 
+      projectId: newProjectId,
+      oldProjectId,
       projectSlug,
       oldProjectSlug,
       tenantId,
@@ -932,7 +934,7 @@ export async function updatePropertyStatusAction(input: {
         .maybeSingle();
       statusProjectSlug = proj?.slug || null;
     }
-    await revalidatePropertyPublicCache({ slug: existing.slug, projectSlug: statusProjectSlug, tenantId: existing.tenant_id });
+    await revalidatePropertyPublicCache({ slug: existing.slug, projectId: existing.project_id, projectSlug: statusProjectSlug, tenantId: existing.tenant_id });
     return { success: true, message: "อัปเดตสถานะสำเร็จ" };
   } catch (err) {
     return { success: false, message: mapDbError(err) };

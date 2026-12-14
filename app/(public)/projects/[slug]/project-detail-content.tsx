@@ -161,7 +161,10 @@ export async function ProjectDetailContent({
   const resolvedGoogleMapsUrl = hasProjectCoords
     ? project.googleMapsUrl
     : await resolveGoogleMapsLink(project.googleMapsUrl || null);
-  const { properties, total } = await getPropertiesInProject(project.id, { limit: 12 });
+  const { properties, total } = await getPropertiesInProject(project.id, {
+    limit: 12,
+    projectSlug: project.slug,
+  });
   const relatedProjects = await getRelatedProjects(project.id, project.district, project.province);
   const nearbyAreas = await getPopularAreas(50);
 

@@ -1,5 +1,5 @@
 import { SameProjectPropertiesClient } from "./SameProjectPropertiesClient";
-import { getPublicProperties } from "@/lib/services/properties";
+import { fetchPublicPropertiesUncached } from "@/lib/services/properties";
 import { slimPropertyForCard } from "@/lib/utils/slim-property-card";
 import { unstable_cache } from "next/cache";
 
@@ -18,29 +18,40 @@ interface SameProjectPropertiesSectionProps {
   };
 }
 
-const getCachedProjectProperties = (
+/**
+ * Shared project-level cache (keyed ONLY by projectId — never by currentPropertyId)
+ * so all sibling units in the same condo/estate share 1 Data Cache entry and 1 DB query.
+ * Intentionally omits global `"properties"` tag so editing an unrelated property never
+ * invalidates all 1,688+ property detail ISR pages on Vercel; still refreshes immediately
+ * when a unit in THIS project changes via `project-<projectSlug>` or bulk `"property-detail"`.
+ */
+const getCachedProjectPropertiesPool = (
   projectId: string,
-  currentPropertyId: string,
-  limit: number = 4
-) =>
-  unstable_cache(
+  projectSlug?: string | null,
+  poolSize: number = 8
+) => {
+  const tags = Array.from(
+    new Set([
+      "property-detail",
+      `project-id-${projectId}`,
+      ...(projectSlug ? [`project-${projectSlug}`] : []),
+    ])
+  );
+
+  return unstable_cache(
     async () => {
-      const { properties } = await getPublicProperties({
+      const { properties } = await fetchPublicPropertiesUncached({
         projectId,
-        limit: limit + 4, // Buffer to exclude current ID
+        limit: poolSize,
         includeFacets: false,
       });
 
-      const filtered = (properties || [])
-        .filter((p) => p.id !== currentPropertyId)
-        .slice(0, limit)
-        .map(slimPropertyForCard);
-
-      return filtered;
+      return (properties || []).map(slimPropertyForCard);
     },
-    ["same-project-properties-v3", projectId, currentPropertyId, String(limit)],
-    { revalidate: 604800, tags: ["properties", `project-${projectId}`] }
+    ["same-project-properties-v4", projectId, String(poolSize)],
+    { revalidate: 86400, tags }
   )();
+};
 
 /**
  * [S-Tier] Hardened Same Project Properties Section
@@ -60,11 +71,15 @@ export async function SameProjectPropertiesSection({
 
   let properties: any[] = [];
   try {
-    properties = await getCachedProjectProperties(
+    const poolSize = Math.max(limit + 4, 8);
+    const pool = await getCachedProjectPropertiesPool(
       projectId,
-      currentPropertyId,
-      limit
+      projectSlug,
+      poolSize
     );
+    properties = (pool || [])
+      .filter((p: any) => p.id !== currentPropertyId)
+      .slice(0, limit);
   } catch (err) {
     console.warn("Error loading same project properties section:", err);
     return null;
