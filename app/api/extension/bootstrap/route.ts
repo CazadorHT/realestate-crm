@@ -47,6 +47,64 @@ interface CompactProject {
   nearestStationCode?: string;
 }
 
+interface RemoteFbSelectorConfig {
+  version: string;
+  updatedAt?: string;
+  composerTextboxes: string[];
+  commentTextboxes: string[];
+  messengerTextboxes: string[];
+  messengerMessageNodes: string[];
+  fileInputs: string[];
+  submitButtonLabels: string[];
+  warningKeywords: string[];
+}
+
+const FB_SELECTORS_REDIS_KEY = "vcc_ext_fb_selectors_v1";
+
+const DEFAULT_FB_SELECTORS: RemoteFbSelectorConfig = {
+  version: "crm-2026.12",
+  composerTextboxes: [
+    '[role="dialog"] [role="textbox"][contenteditable="true"]',
+    '[role="textbox"][contenteditable="true"][aria-placeholder]',
+    '[role="textbox"][contenteditable="true"]',
+  ],
+  commentTextboxes: [
+    '[role="textbox"][contenteditable="true"][aria-label*="แสดงความคิดเห็น"]',
+    '[role="textbox"][contenteditable="true"][aria-label*="ความคิดเห็น"]',
+    '[role="textbox"][contenteditable="true"][aria-label*="comment" i]',
+    '[role="textbox"][contenteditable="true"][aria-placeholder*="comment" i]',
+    '[role="textbox"][contenteditable="true"][aria-placeholder*="ความคิดเห็น"]',
+  ],
+  messengerTextboxes: [
+    '[role="main"] [role="textbox"][contenteditable="true"][aria-label*="ข้อความ"]',
+    '[role="main"] [role="textbox"][contenteditable="true"][aria-label*="message" i]',
+    '[role="textbox"][contenteditable="true"][aria-label*="Aa"]',
+    '[role="main"] [role="textbox"][contenteditable="true"]',
+  ],
+  messengerMessageNodes: [
+    '[role="main"] [role="row"] [dir="auto"]',
+    '[role="main"] [data-scope="messages_table"] [dir="auto"]',
+    '[role="main"] [role="gridcell"] [dir="auto"]',
+  ],
+  fileInputs: [
+    '[role="dialog"] input[type="file"][accept*="image"]',
+    '[role="main"] input[type="file"][accept*="image"]',
+    'input[type="file"][accept*="image"]',
+    'input[type="file"]',
+  ],
+  submitButtonLabels: ["โพสต์", "post", "ส่ง", "send", "publish", "เผยแพร่"],
+  warningKeywords: [
+    "คุณถูกบล็อกชั่วคราว",
+    "temporarily blocked",
+    "restricted from posting",
+    "จำกัดการโพสต์",
+    "pending approval limit",
+    "ครบกำหนดโพสต์ที่รออนุมัติ",
+    "something went wrong",
+    "limit how often you can post",
+  ],
+};
+
 interface BootstrapPayload {
   ok: true;
   version: string;
@@ -56,6 +114,7 @@ interface BootstrapPayload {
   agents: CompactAgentContact[];
   projects: CompactProject[];
   learnedRules?: StoredLearnedRules;
+  fbSelectors?: RemoteFbSelectorConfig;
 }
 
 const getCachedPopularAreasForExt = unstable_cache(
@@ -238,15 +297,27 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const [popularAreas, rawStations, agents, projects, learnedRules] = await Promise.all([
-      getCachedPopularAreasForExt(),
-      getTransitStationsAction().catch(() => []),
-      getCachedAgentContactsForExt().catch(() => []),
-      getCachedProjectsForExt().catch(() => []),
-      redis
-        ? redis.get<StoredLearnedRules>(LEARNED_RULES_KEY).catch(() => null)
-        : Promise.resolve(null),
-    ]);
+    const [popularAreas, rawStations, agents, projects, learnedRules, redisFbSelectors] =
+      await Promise.all([
+        getCachedPopularAreasForExt(),
+        getTransitStationsAction().catch(() => []),
+        getCachedAgentContactsForExt().catch(() => []),
+        getCachedProjectsForExt().catch(() => []),
+        redis
+          ? redis.get<StoredLearnedRules>(LEARNED_RULES_KEY).catch(() => null)
+          : Promise.resolve(null),
+        redis
+          ? redis.get<Partial<RemoteFbSelectorConfig>>(FB_SELECTORS_REDIS_KEY).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+    const fbSelectors: RemoteFbSelectorConfig = redisFbSelectors
+      ? {
+          ...DEFAULT_FB_SELECTORS,
+          ...redisFbSelectors,
+          version: redisFbSelectors.version || DEFAULT_FB_SELECTORS.version,
+        }
+      : DEFAULT_FB_SELECTORS;
 
     const transitStations: CompactStation[] = (rawStations || [])
       .map((s) => {
@@ -285,6 +356,7 @@ export async function GET(req: NextRequest) {
       agents,
       projects,
       lr: learnedRules?.updatedAt || "",
+      fbSel: fbSelectors.version,
     });
     const version = crypto.createHash("sha1").update(hashSource).digest("hex").slice(0, 12);
 
@@ -297,6 +369,7 @@ export async function GET(req: NextRequest) {
       agents,
       projects,
       ...(learnedRules ? { learnedRules } : {}),
+      fbSelectors,
     };
 
     if (redis) {
