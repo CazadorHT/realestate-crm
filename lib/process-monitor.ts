@@ -14,7 +14,11 @@ export interface BackgroundProcess {
   onRetry?: () => void;
   resultLink?: string;
   errorDetails?: string;
+  localOnly?: boolean;
 }
+
+const LOCAL_ONLY_PROCESS_TYPES = new Set(["IMAGE_UPLOAD"]);
+const localOnlyProcessIds = new Set<string>();
 
 export type ProcessEvent = 
   | { type: "PROCESS_STARTED"; process: BackgroundProcess }
@@ -32,14 +36,18 @@ export function dispatchProcessEvent(event: ProcessEvent) {
 }
 
 /**
- * Start a process and sync to DB
+ * Start a process and sync to DB (unless local-only client task like IMAGE_UPLOAD)
  */
 export function startProcess(
   name: string, 
-  options?: { id?: string; type?: string; payload?: unknown; onRetry?: () => void }
+  options?: { id?: string; type?: string; payload?: unknown; onRetry?: () => void; localOnly?: boolean }
 ): string {
   // 🛡️ Use provided ID or generate a new one
   const id = options?.id || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(7));
+  const isLocalOnly = Boolean(options?.localOnly || (options?.type && LOCAL_ONLY_PROCESS_TYPES.has(options.type)));
+  if (isLocalOnly) {
+    localOnlyProcessIds.add(id);
+  }
   
   const process: BackgroundProcess = {
     id,
@@ -49,6 +57,7 @@ export function startProcess(
     type: options?.type,
     payload: options?.payload,
     onRetry: options?.onRetry,
+    localOnly: isLocalOnly,
   };
 
   dispatchProcessEvent({
@@ -56,21 +65,23 @@ export function startProcess(
     process
   });
 
-  // 🛡️ Persistence: Sync to Database (Non-blocking)
-  import("./background-tasks/actions").then(({ createBackgroundTaskAction }) => {
-    createBackgroundTaskAction({
-      id,
-      name,
-      type: options?.type,
-      payload: options?.payload,
+  // 🛡️ Persistence: Sync server-backed tasks to Database (skip client-only uploads to avoid Vercel/Supabase churn)
+  if (!isLocalOnly) {
+    import("./background-tasks/actions").then(({ createBackgroundTaskAction }) => {
+      createBackgroundTaskAction({
+        id,
+        name,
+        type: options?.type,
+        payload: options?.payload,
+      });
     });
-  });
+  }
 
   return id;
 }
 
 /**
- * Update a process status and message, and sync to DB
+ * Update a process status and message, and sync terminal states to DB
  */
 export function finishProcess(
   id: string, 
@@ -86,6 +97,17 @@ export function finishProcess(
     resultLink: options?.resultLink,
     errorDetails: options?.errorDetails
   });
+
+  const isLocalOnly = localOnlyProcessIds.has(id);
+  if (isLocalOnly) {
+    if (status === "SUCCESS" || status === "ERROR") {
+      localOnlyProcessIds.delete(id);
+    }
+    return;
+  }
+
+  // Skip DB writes for rapid intermediate PROCESSING ticks; persist terminal states cleanly
+  if (status === "PROCESSING") return;
 
   // 🛡️ Persistence: Sync to Database (Non-blocking)
   import("./background-tasks/actions").then(({ updateBackgroundTaskAction }) => {

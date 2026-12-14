@@ -417,11 +417,17 @@ export function AddressSection({ form: formProp }: AddressSectionProps) {
           isStandardDistrict ||
           getSubdistrictName(cleanName, "en") !== cleanName ||
           getDistrictName(cleanName, "en") !== cleanName;
+
+        // Short-circuit: if standard Thai address already has an English name, skip DB check entirely
+        if (hasEn) {
+          setShowAreaPrompt(false);
+          return;
+        }
         
-        // 2. If not translated, check popular_areas_v3 DB table
+        // 2. Only when not translated in static dictionary, check popular_areas_v3 DB table
         const existsInDb = await checkPopularAreaExistsAction(watchedProvince, cleanName);
 
-        if (!hasEn && !existsInDb.exists) {
+        if (!existsInDb.exists) {
           setAreaPromptName(cleanName);
           setShowAreaPrompt(true);
         } else {

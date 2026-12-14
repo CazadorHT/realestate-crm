@@ -28,13 +28,27 @@ export function ProcessProvider({ children }: { children: React.ReactNode }) {
       try {
         const { getBackgroundTasksAction, autoPruneOldTasksAction, markStuckTasksAsErrorAction } = await import("@/lib/background-tasks/actions");
         
-        // 🧹 Economical Cleanup: 
-        // 1. Remove very old tasks (7+ days) 
-        // 2. Mark stuck tasks (>2h) as ERROR
-        await Promise.all([
-          autoPruneOldTasksAction(),
-          markStuckTasksAsErrorAction()
-        ]);
+        // 🧹 Economical Cleanup (throttled once per 30 minutes per browser session to avoid firing 2 Server Actions on every CRM tab)
+        const CLEANUP_KEY = "vcc_bg_tasks_last_cleanup_at";
+        const CLEANUP_COOLDOWN_MS = 30 * 60 * 1000;
+        let shouldRunCleanup = true;
+        try {
+          const lastRun = Number(sessionStorage.getItem(CLEANUP_KEY) || "0");
+          if (Number.isFinite(lastRun) && Date.now() - lastRun < CLEANUP_COOLDOWN_MS) {
+            shouldRunCleanup = false;
+          } else {
+            sessionStorage.setItem(CLEANUP_KEY, String(Date.now()));
+          }
+        } catch {
+          // Ignore storage restrictions
+        }
+
+        if (shouldRunCleanup) {
+          await Promise.all([
+            autoPruneOldTasksAction(),
+            markStuckTasksAsErrorAction()
+          ]);
+        }
 
         const res = await getBackgroundTasksAction();
         if (res.success && Array.isArray(res.data)) {
@@ -212,15 +226,33 @@ export function ProcessProvider({ children }: { children: React.ReactNode }) {
     processesRef.current = processes;
   }, [processes]);
 
-  // 🔄 FALLBACK POLLING: If there are active tasks, poll every 5 seconds in case Realtime fails
+  // 🔄 FALLBACK POLLING: Only poll DB for server-backed active tasks (exclude local-only IMAGE_UPLOAD),
+  // pause when browser tab is hidden, run every 25s (Realtime handles instant updates), and cap at 10 minutes.
   const activeCount = processes.filter(
     (p) => p.status === "PROCESSING" || p.status === "PENDING"
   ).length;
+  const serverBackedActiveCount = processes.filter(
+    (p) =>
+      (p.status === "PROCESSING" || p.status === "PENDING") &&
+      !p.localOnly &&
+      p.type !== "IMAGE_UPLOAD"
+  ).length;
 
   useEffect(() => {
-    if (activeCount === 0) return;
+    if (serverBackedActiveCount === 0) return;
+
+    const POLL_INTERVAL_MS = 25_000;
+    const MAX_POLL_TICKS = 24; // Stop fallback polling after 10 minutes max
+    let ticks = 0;
 
     const interval = setInterval(async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      ticks++;
+      if (ticks > MAX_POLL_TICKS) {
+        clearInterval(interval);
+        return;
+      }
+
       try {
         const { getBackgroundTasksAction } = await import("@/lib/background-tasks/actions");
         const res = await getBackgroundTasksAction();
@@ -228,7 +260,12 @@ export function ProcessProvider({ children }: { children: React.ReactNode }) {
           // Find any tasks that were previously PENDING/PROCESSING but now SUCCESS/ERROR
           const prevActiveMap = new Map(
             processesRef.current
-              .filter((p) => p.status === "PENDING" || p.status === "PROCESSING")
+              .filter(
+                (p) =>
+                  (p.status === "PENDING" || p.status === "PROCESSING") &&
+                  !p.localOnly &&
+                  p.type !== "IMAGE_UPLOAD"
+              )
               .map((p) => [p.id, p])
           );
 
@@ -311,10 +348,10 @@ export function ProcessProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         console.error("Polling background tasks error:", err);
       }
-    }, 5000);
+    }, POLL_INTERVAL_MS);
 
     return () => clearInterval(interval);
-  }, [activeCount]);
+  }, [serverBackedActiveCount]);
 
 
   const clearFinished = useCallback(async () => {
