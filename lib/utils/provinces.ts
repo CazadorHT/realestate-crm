@@ -524,13 +524,27 @@ export function translateLocation(name: string | null | undefined, lang: string)
  */
 export function normalizeProvinceInput(input: string | null | undefined): string | undefined {
   if (!input) return undefined;
-  const trimmed = input.trim();
+  const trimmed = input
+    .trim()
+    .replace(/^(จังหวัด|จ\.)\s*/i, "")
+    .trim();
   if (!trimmed || trimmed === "ALL" || trimmed === "all") return undefined;
 
   const lower = trimmed.toLowerCase();
   
   // 1. Common aliases / major property regions
-  if (lower === "bkk" || lower === "bangkok" || lower === "กรุงเทพ" || lower === "กรุงเทพฯ" || lower === "กรุงเทพมหานคร") {
+  if (
+    lower === "bkk" ||
+    lower === "bangkok" ||
+    lower === "bangkok metropolis" ||
+    lower === "krung thep" ||
+    lower === "krung thep maha nakhon" ||
+    lower === "กทม" ||
+    lower === "กทม." ||
+    lower === "กรุงเทพ" ||
+    lower === "กรุงเทพฯ" ||
+    lower === "กรุงเทพมหานคร"
+  ) {
     return "กรุงเทพมหานคร";
   }
   if (lower === "phuket" || lower === "ภูเก็ต") {

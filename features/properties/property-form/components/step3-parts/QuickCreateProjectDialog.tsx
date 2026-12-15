@@ -17,7 +17,7 @@ import slugify from "slugify";
 import { useThaiAddress } from "@/hooks/useThaiAddress";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/providers/LanguageProvider";
-import { getProvinceName, getDistrictName, getSubdistrictName } from "@/lib/utils/provinces";
+import { getProvinceName, getDistrictName, getSubdistrictName, normalizeProvinceInput } from "@/lib/utils/provinces";
 
 // Property types mapping
 const PROPERTY_TYPES = [
@@ -195,7 +195,7 @@ export function QuickCreateProjectDialog({
       }
       setDeveloper("");
       setPropertyType("1");
-      setProvince(cleanAddressWord(defaultProvince || "กรุงเทพมหานคร"));
+      setProvince(normalizeProvinceInput(cleanAddressWord(defaultProvince || "กรุงเทพมหานคร")) || "กรุงเทพมหานคร");
       setDistrict(cleanAddressWord(defaultDistrict || ""));
       setSubdistrict(cleanAddressWord(defaultSubdistrict || ""));
       setGoogleMapsUrl("");
@@ -286,7 +286,15 @@ export function QuickCreateProjectDialog({
         if (d.propertyType) setPropertyType(d.propertyType.toString());
         if (d.yearCompleted) setYearCompleted(d.yearCompleted.toString());
         if (d.totalUnits) setTotalUnits(d.totalUnits.toString());
-        if (d.province) setProvince(cleanAddressWord(d.province));
+        if (d.province) {
+          const normalizedProv = normalizeProvinceInput(cleanAddressWord(d.province)) || cleanAddressWord(d.province);
+          const matchedProv = provinces.find(
+            (p) =>
+              cleanAddressWord(p.name_th) === normalizedProv ||
+              p.name_en?.toLowerCase() === d.province.trim().toLowerCase()
+          );
+          setProvince(matchedProv ? matchedProv.name_th : normalizedProv);
+        }
         if (d.district) setDistrict(cleanAddressWord(d.district));
         if (d.subdistrict) setSubdistrict(cleanAddressWord(d.subdistrict));
         // Auto-fill Google Maps URL if empty so coordinates & pins are ready
@@ -372,12 +380,17 @@ export function QuickCreateProjectDialog({
 
       const finalMapsUrl = cleanUserUrl || cleanAiUrl || null;
 
+      const canonicalProvince =
+        normalizeProvinceInput(cleanAddressWord(province)) ||
+        cleanAddressWord(province) ||
+        "กรุงเทพมหานคร";
+
       const payload: any = {
         name: { th: nameTh.trim(), en: nameEn.trim() },
         slug: generatedSlug,
         developer: developer.trim() || null,
         property_type: Number(propertyType),
-        province: cleanAddressWord(province) || "กรุงเทพมหานคร",
+        province: canonicalProvince,
         district: cleanAddressWord(district) || null,
         subdistrict: cleanAddressWord(subdistrict) || null,
         latitude: finalLat,
@@ -415,7 +428,7 @@ export function QuickCreateProjectDialog({
           id: res.id || "",
           nameTh: nameTh.trim(),
           nameEn: nameEn.trim(),
-          province: cleanAddressWord(province),
+          province: canonicalProvince,
           district: cleanAddressWord(district),
           subdistrict: cleanAddressWord(subdistrict),
           googleMapsUrl: finalMapsUrl || undefined,

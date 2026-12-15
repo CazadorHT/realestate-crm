@@ -371,7 +371,7 @@ Provide all details in a strictly valid JSON format. Follow this JSON schema exa
   "propertyType": 1, // Integer value matching one of these: 1: Condo, 2: House, 3: Townhome, 4: Land, 5: Commercial, 6: Warehouse, 7: Office, 8: Villa, 9: Pool Villa, 10: Other
   "yearCompleted": 2020, // Estimated completion year (4-digit integer, e.g., 2020)
   "totalUnits": 1459, // Estimated total units (integer, e.g., 1459)
-  "province": "Province name (usually 'กรุงเทพมหานคร' or 'Bangkok', or other provinces in Thai without 'จังหวัด')",
+  "province": "Official Thai province name ONLY without 'จังหวัด' prefix (MUST be in Thai, e.g., 'กรุงเทพมหานคร', 'นนทบุรี', 'สมุทรปราการ', 'ชลบุรี', 'ภูเก็ต', 'เชียงใหม่' — NEVER output English like 'Bangkok' or 'Phuket')",
   "district": "District name in Thai WITHOUT 'เขต' or 'อำเภอ' prefix (e.g., 'บางนา', 'เมืองเชียงใหม่')",
   "subdistrict": "Subdistrict name in Thai WITHOUT 'แขวง' or 'ตำบล' prefix (e.g., 'บางนาเหนือ', 'สุเทพ')",
   "googleMapsUrl": "Google Maps place link if known, or a search link like https://www.google.com/maps/place/13.6791,100.6125",
@@ -418,6 +418,21 @@ Return ONLY the raw JSON string. Do not include markdown code block syntax (like
 
     const cleanJson = response.text.replace(/```json/g, "").replace(/```/g, "").trim();
     const parsed = JSON.parse(cleanJson);
+
+    // Strictly normalize province / district / subdistrict into canonical Thai names
+    // so English AI outputs like "Bangkok" or "Phuket" always snap to "กรุงเทพมหานคร" / "ภูเก็ต".
+    if (parsed && typeof parsed === "object") {
+      const { normalizeProvinceInput } = await import("@/lib/utils/provinces");
+      if (typeof parsed.province === "string" && parsed.province.trim()) {
+        parsed.province = normalizeProvinceInput(parsed.province) || parsed.province.replace(/^(จังหวัด|จ\.)\s*/i, "").trim();
+      }
+      if (typeof parsed.district === "string" && parsed.district.trim()) {
+        parsed.district = parsed.district.replace(/^(เขต|อำเภอ|อ\.)\s*/i, "").trim();
+      }
+      if (typeof parsed.subdistrict === "string" && parsed.subdistrict.trim()) {
+        parsed.subdistrict = parsed.subdistrict.replace(/^(แขวง|ตำบล|ต\.)\s*/i, "").trim();
+      }
+    }
 
     // Normalize AI generated facilities to match official feature names
     if (parsed && Array.isArray(parsed.facilities)) {
