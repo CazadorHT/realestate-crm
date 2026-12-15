@@ -13,6 +13,7 @@ import {
   savePopularAreaAction,
 } from "@/features/properties/actions/popular-area-actions";
 import { registerCustomAreaTranslation, getProvinceName } from "@/lib/utils/provinces";
+import { invalidateCachedPrefix } from "@/lib/client-ttl-cache";
 
 import { useLanguage } from "@/components/providers/LanguageProvider";
 
@@ -96,6 +97,7 @@ export function QuickCreateAreaDialog({
       });
 
       if (res.success) {
+        invalidateCachedPrefix("popular_areas:");
         registerCustomAreaTranslation(nameTh.trim(), {
           en: nameEn.trim() || nameTh.trim(),
           cn: nameCn.trim() || nameTh.trim(),

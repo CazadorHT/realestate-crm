@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { upsertMasterDataAction } from "@/features/properties/actions/fetch-master-data";
 import type { MasterDataTransitStation } from "@/features/properties/actions/fetch-master-data";
 import { formatStationLabel } from "@/lib/property-utils";
+import { invalidateCachedKey } from "@/lib/client-ttl-cache";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 
@@ -121,6 +122,7 @@ export function StationCombobox({
       });
 
       if (res.success) {
+        invalidateCachedKey("transit_stations");
         toast.success(isEn ? "Added new station successfully!" : "เพิ่มสถานีใหม่สำเร็จ!");
         
         // Notify parent to refresh list

@@ -14,6 +14,9 @@ import {
   type ProvinceWithCount,
 } from "@/lib/utils/provinces";
 import { getProvincePropertyCountsAction } from "@/features/properties/actions/fetch-master-data";
+import { fetchWithClientCache } from "@/lib/client-ttl-cache";
+
+const PROVINCE_COUNTS_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes cross-tab cache
 import { useThaiAddress } from "@/hooks/useThaiAddress";
 
 interface Step1ProvinceSelectorProps {
@@ -47,7 +50,12 @@ export function Step1ProvinceSelector({
     async function loadCounts() {
       try {
         setCountsLoading(true);
-        const counts = await getProvincePropertyCountsAction();
+        const counts = await fetchWithClientCache(
+          "province_counts",
+          PROVINCE_COUNTS_CACHE_TTL_MS,
+          () => getProvincePropertyCountsAction(),
+          { shouldCache: (val) => Boolean(val && Object.keys(val).length > 0) },
+        );
         if (isMounted && counts) {
           setPropertyCounts(counts);
         }

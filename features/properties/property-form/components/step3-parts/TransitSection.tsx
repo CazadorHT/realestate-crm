@@ -20,6 +20,9 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { useAITranslation } from "../../hooks/use-ai-translation";
+import { fetchWithClientCache, invalidateCachedKey } from "@/lib/client-ttl-cache";
+
+const MASTER_TRANSIT_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes cross-tab cache
 import {
   TrainFront,
   MapPin,
@@ -169,7 +172,13 @@ export function TransitSection({ form: formProp }: TransitSectionProps) {
 
   const refreshStations = React.useCallback(async () => {
     try {
-      const data = await getTransitStationsAction();
+      invalidateCachedKey("transit_stations");
+      const data = await fetchWithClientCache(
+        "transit_stations",
+        MASTER_TRANSIT_CACHE_TTL_MS,
+        () => getTransitStationsAction(),
+        { forceRefresh: true, shouldCache: (arr) => Array.isArray(arr) && arr.length > 0 },
+      );
       setTransitStations(data);
     } catch (err) {
       console.error("Error refreshing stations:", err);
@@ -178,7 +187,12 @@ export function TransitSection({ form: formProp }: TransitSectionProps) {
 
   React.useEffect(() => {
     let isMounted = true;
-    getTransitTypesAction().then((data) => {
+    fetchWithClientCache(
+      "transit_types",
+      MASTER_TRANSIT_CACHE_TTL_MS,
+      () => getTransitTypesAction(),
+      { shouldCache: (arr) => Array.isArray(arr) && arr.length > 0 },
+    ).then((data) => {
       if (isMounted) {
         const filtered = data.filter(t => t.code !== "EXPRESSWAY" && t.code !== "MAIN_ROAD");
         if (filtered.length > 0) {
@@ -190,7 +204,12 @@ export function TransitSection({ form: formProp }: TransitSectionProps) {
       if (isMounted) setIsLoadingTypes(false);
     });
 
-    getTransitStationsAction().then((data) => {
+    fetchWithClientCache(
+      "transit_stations",
+      MASTER_TRANSIT_CACHE_TTL_MS,
+      () => getTransitStationsAction(),
+      { shouldCache: (arr) => Array.isArray(arr) && arr.length > 0 },
+    ).then((data) => {
       if (isMounted) {
         setTransitStations(data);
       }
@@ -216,6 +235,7 @@ export function TransitSection({ form: formProp }: TransitSectionProps) {
         is_active: true,
       });
       if (res.success) {
+        invalidateCachedKey("transit_types");
         toast.success(isEn ? "Added new transit line successfully!" : "เพิ่มสายรถไฟฟ้าใหม่สำเร็จ!");
         setTransitTypes([...transitTypes, {
           code: newTransitCode.toUpperCase(),

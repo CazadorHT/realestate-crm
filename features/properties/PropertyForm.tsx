@@ -66,6 +66,7 @@ import { TopLoader } from "@/components/ui/top-loader";
 import { AiReviewBanner } from "@/components/shared/AiReviewBanner";
 import { PropertyFormTour } from "./_components/PropertyFormTour";
 import { useAITranslation } from "./property-form/hooks/use-ai-translation";
+import { invalidateCachedKey } from "@/lib/client-ttl-cache";
 
 // Step components (Dynamically imported for chunk-splitting)
 const step1Import = () =>
@@ -443,29 +444,27 @@ export function PropertyForm({
               new Set([rawProjEn, rawProjTh].filter(Boolean).map(normProj).filter((x) => x.length >= 2)),
             );
 
-            const candidates = await getProjectSuggestions(rawProjEn || rawProjTh, 10);
-            const allCandidates = [...candidates];
-            if (rawProjTh && rawProjEn && rawProjTh.toLowerCase() !== rawProjEn.toLowerCase()) {
-              const extra = await getProjectSuggestions(rawProjTh, 10);
-              const seen = new Set(allCandidates.map((c) => c.id));
-              for (const item of extra) {
-                if (!seen.has(item.id)) allCandidates.push(item);
-              }
-            }
+            const findExactProjectMatch = (list: typeof candidates) =>
+              list.find((p) => {
+                const pNames = [
+                  p.address_line1,
+                  p.address_line1_en,
+                  p.name_th,
+                  p.name_en,
+                  typeof p.name === "string" ? p.name : p.name?.th,
+                  typeof p.name === "object" && p.name ? p.name.en : undefined,
+                ]
+                  .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+                  .map(normProj);
+                return pNames.some((pn) => targets.includes(pn));
+              });
 
-            const matchedProj = allCandidates.find((p) => {
-              const pNames = [
-                p.address_line1,
-                p.address_line1_en,
-                p.name_th,
-                p.name_en,
-                typeof p.name === "string" ? p.name : p.name?.th,
-                typeof p.name === "object" && p.name ? p.name.en : undefined,
-              ]
-                .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-                .map(normProj);
-              return pNames.some((pn) => targets.includes(pn));
-            });
+            const candidates = await getProjectSuggestions(rawProjEn || rawProjTh, 10);
+            let matchedProj = findExactProjectMatch(candidates);
+            if (!matchedProj && rawProjTh && rawProjEn && rawProjTh.toLowerCase() !== rawProjEn.toLowerCase()) {
+              const extra = await getProjectSuggestions(rawProjTh, 10);
+              matchedProj = findExactProjectMatch(extra);
+            }
 
             if (matchedProj) {
               form.setValue("project_id", matchedProj.id, { shouldValidate: true, shouldDirty: true });
@@ -1047,6 +1046,9 @@ export function PropertyForm({
         );
         clearDraft();
         setPersistImages(true);
+        if (mode === "create") {
+          invalidateCachedKey("province_counts");
+        }
 
         // Only reset to empty for create mode.
         // For edit mode, reset to current values to mark form as "clean" (not dirty)
@@ -1190,6 +1192,9 @@ export function PropertyForm({
         toast.success("เพิ่มทรัพย์ใหม่สำเร็จ (ยืนยันข้อมูลซ้ำ)");
         clearDraft();
         setPersistImages(true);
+        if (mode === "create") {
+          invalidateCachedKey("province_counts");
+        }
 
         // Match the same logic as onSubmit to prevent clearing in edit mode (though duplicate is mostly create-only)
         if (mode === "create") {

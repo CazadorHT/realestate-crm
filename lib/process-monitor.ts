@@ -17,8 +17,18 @@ export interface BackgroundProcess {
   localOnly?: boolean;
 }
 
-const LOCAL_ONLY_PROCESS_TYPES = new Set(["IMAGE_UPLOAD"]);
+/**
+ * Only genuinely server-backed async worker tasks (driven by Inngest / Realtime)
+ * persist rows to `system_task_queue`. All other CRM progress indicators
+ * (IMAGE_UPLOAD, PROPERTY_TRANSLATION, AI_DESCRIPTION, SOCIAL_POST, SELECTION, etc.)
+ * are ephemeral browser-local UI tasks that live only in this tab's memory.
+ */
+const SERVER_BACKED_PROCESS_TYPES = new Set(["BLOG_GENERATION"]);
 const localOnlyProcessIds = new Set<string>();
+
+export function isServerBackedProcessType(type?: string | null): boolean {
+  return Boolean(type && SERVER_BACKED_PROCESS_TYPES.has(type));
+}
 
 export type ProcessEvent = 
   | { type: "PROCESS_STARTED"; process: BackgroundProcess }
@@ -36,7 +46,7 @@ export function dispatchProcessEvent(event: ProcessEvent) {
 }
 
 /**
- * Start a process and sync to DB (unless local-only client task like IMAGE_UPLOAD)
+ * Start a process and sync to DB (only for genuinely server-backed worker tasks like BLOG_GENERATION)
  */
 export function startProcess(
   name: string, 
@@ -44,7 +54,7 @@ export function startProcess(
 ): string {
   // 🛡️ Use provided ID or generate a new one
   const id = options?.id || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(7));
-  const isLocalOnly = Boolean(options?.localOnly || (options?.type && LOCAL_ONLY_PROCESS_TYPES.has(options.type)));
+  const isLocalOnly = Boolean(options?.localOnly) || !isServerBackedProcessType(options?.type);
   if (isLocalOnly) {
     localOnlyProcessIds.add(id);
   }

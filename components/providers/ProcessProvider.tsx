@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
-import { BackgroundProcess, ProcessEvent } from "@/lib/process-monitor";
+import { BackgroundProcess, ProcessEvent, isServerBackedProcessType } from "@/lib/process-monitor";
 import { useTenant } from "./TenantProvider";
 import { toast } from "sonner";
 
@@ -28,16 +28,17 @@ export function ProcessProvider({ children }: { children: React.ReactNode }) {
       try {
         const { getBackgroundTasksAction, autoPruneOldTasksAction, markStuckTasksAsErrorAction } = await import("@/lib/background-tasks/actions");
         
-        // 🧹 Economical Cleanup (throttled once per 30 minutes per browser session to avoid firing 2 Server Actions on every CRM tab)
+        // 🧹 Economical Cleanup (throttled once per 30 minutes across ALL tabs via localStorage
+        // so opening 30+ Chrome Extension ?vcc_import tabs doesn't fire 60 redundant cleanup Server Actions)
         const CLEANUP_KEY = "vcc_bg_tasks_last_cleanup_at";
         const CLEANUP_COOLDOWN_MS = 30 * 60 * 1000;
         let shouldRunCleanup = true;
         try {
-          const lastRun = Number(sessionStorage.getItem(CLEANUP_KEY) || "0");
+          const lastRun = Number(localStorage.getItem(CLEANUP_KEY) || "0");
           if (Number.isFinite(lastRun) && Date.now() - lastRun < CLEANUP_COOLDOWN_MS) {
             shouldRunCleanup = false;
           } else {
-            sessionStorage.setItem(CLEANUP_KEY, String(Date.now()));
+            localStorage.setItem(CLEANUP_KEY, String(Date.now()));
           }
         } catch {
           // Ignore storage restrictions
@@ -235,7 +236,7 @@ export function ProcessProvider({ children }: { children: React.ReactNode }) {
     (p) =>
       (p.status === "PROCESSING" || p.status === "PENDING") &&
       !p.localOnly &&
-      p.type !== "IMAGE_UPLOAD"
+      isServerBackedProcessType(p.type)
   ).length;
 
   useEffect(() => {
@@ -264,7 +265,7 @@ export function ProcessProvider({ children }: { children: React.ReactNode }) {
                 (p) =>
                   (p.status === "PENDING" || p.status === "PROCESSING") &&
                   !p.localOnly &&
-                  p.type !== "IMAGE_UPLOAD"
+                  isServerBackedProcessType(p.type)
               )
               .map((p) => [p.id, p])
           );

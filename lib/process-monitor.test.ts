@@ -1,30 +1,34 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as bgActions from "./background-tasks/actions";
-import { startProcess, finishProcess } from "./process-monitor";
+import { startProcess, finishProcess, isServerBackedProcessType } from "./process-monitor";
 
 describe("lib/process-monitor", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("keeps IMAGE_UPLOAD tasks strictly local-only (0 DB writes across start, progress ticks, and finish)", async () => {
+  it("keeps all browser-local tasks (IMAGE_UPLOAD, PROPERTY_TRANSLATION, AI_DESCRIPTION, SOCIAL_POST, untyped) strictly local-only (0 DB writes)", async () => {
     const createSpy = vi.spyOn(bgActions, "createBackgroundTaskAction").mockResolvedValue({ success: true });
     const updateSpy = vi.spyOn(bgActions, "updateBackgroundTaskAction").mockResolvedValue({ success: true });
 
-    const id = startProcess("Uploading images (15)", { type: "IMAGE_UPLOAD" });
-    finishProcess(id, "PROCESSING", "Uploaded 1/15");
-    finishProcess(id, "PROCESSING", "Uploaded 2/15");
-    finishProcess(id, "SUCCESS", "Uploaded 15/15");
+    const localTypes = ["IMAGE_UPLOAD", "PROPERTY_TRANSLATION", "AI_DESCRIPTION", "SOCIAL_POST", "SELECTION", undefined];
+    for (const type of localTypes) {
+      expect(isServerBackedProcessType(type)).toBe(false);
+      const id = startProcess(`Task ${type || "untyped"}`, { type });
+      finishProcess(id, "PROCESSING", "Working...");
+      finishProcess(id, "SUCCESS", "Done");
+    }
 
     await new Promise((r) => setTimeout(r, 30));
     expect(createSpy).not.toHaveBeenCalled();
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  it("persists server-backed tasks (e.g. BLOG_GENERATION) on start and terminal states, skipping intermediate PROCESSING ticks", async () => {
+  it("persists server-backed tasks (BLOG_GENERATION) on start and terminal states, skipping intermediate PROCESSING ticks", async () => {
     const createSpy = vi.spyOn(bgActions, "createBackgroundTaskAction").mockResolvedValue({ success: true });
     const updateSpy = vi.spyOn(bgActions, "updateBackgroundTaskAction").mockResolvedValue({ success: true });
 
+    expect(isServerBackedProcessType("BLOG_GENERATION")).toBe(true);
     const id = startProcess("Generate Blog", { type: "BLOG_GENERATION" });
     finishProcess(id, "PROCESSING", "Drafting section 1...");
     finishProcess(id, "PROCESSING", "Drafting section 2...");

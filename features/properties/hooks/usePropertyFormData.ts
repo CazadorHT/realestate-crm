@@ -7,6 +7,12 @@ import {
   fetchFurnishedSyncedFeatureIds,
   mergeFeatureIds,
 } from "@/features/properties/property-form/utils/furnished-feature-sync";
+import {
+  fetchWithClientCache,
+  invalidateCachedPrefix,
+} from "@/lib/client-ttl-cache";
+
+const POPULAR_AREAS_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes cross-tab cache
 
 export function usePropertyFormData(
   mode: "create" | "edit",
@@ -42,19 +48,40 @@ export function usePropertyFormData(
     }
   };
 
-  const fetchPopularAreas = React.useCallback(async (selectedProvince?: string) => {
-    try {
-      const areasData = (await getPopularAreasAction({
-        onlyActive: false,
-        province: selectedProvince,
-      })) as string[];
-      setPopularAreas(areasData);
-      return areasData;
-    } catch (error) {
-      console.error("Error fetching popular areas:", error);
-      return [];
-    }
-  }, []);
+  const fetchPopularAreas = React.useCallback(
+    async (selectedProvince?: string, forceRefresh = false) => {
+      try {
+        const cacheKey = `popular_areas:${(selectedProvince || "ALL").trim()}`;
+        const areasData = await fetchWithClientCache(
+          cacheKey,
+          POPULAR_AREAS_CACHE_TTL_MS,
+          async () =>
+            (await getPopularAreasAction({
+              onlyActive: false,
+              province: selectedProvince,
+            })) as string[],
+          {
+            forceRefresh,
+            shouldCache: (list) => Array.isArray(list) && list.length > 0,
+          },
+        );
+        setPopularAreas(areasData);
+        return areasData;
+      } catch (error) {
+        console.error("Error fetching popular areas:", error);
+        return [];
+      }
+    },
+    [],
+  );
+
+  const refreshPopularAreas = React.useCallback(
+    async (selectedProvince?: string) => {
+      invalidateCachedPrefix("popular_areas:");
+      return fetchPopularAreas(selectedProvince, true);
+    },
+    [fetchPopularAreas],
+  );
 
   React.useEffect(() => {
     async function loadData() {
@@ -99,9 +126,6 @@ export function usePropertyFormData(
           }
         }
 
-        // Load popular areas
-        await fetchPopularAreas(province);
-
         // If edit mode, load assigned agents
         if (mode === "edit" && defaultValuesId) {
           const { data: rels } = await supabase
@@ -123,11 +147,9 @@ export function usePropertyFormData(
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, defaultValuesId, showAllOwners]);
 
-  // Re-fetch popular areas when province changes
+  // Fetch popular areas once for initial province and whenever province changes (cross-tab cached)
   React.useEffect(() => {
-    if (province) {
-      fetchPopularAreas(province);
-    }
+    fetchPopularAreas(province || undefined);
   }, [province, fetchPopularAreas]);
 
   // Fetch Features on Edit Mode
@@ -168,7 +190,7 @@ export function usePropertyFormData(
     branches,
     showAllOwners,
     setShowAllOwners,
-    refreshPopularAreas: fetchPopularAreas,
+    refreshPopularAreas,
     refreshOwners: async (includeOwnerId?: string) => {
       return fetchOwners(
         showAllOwners,

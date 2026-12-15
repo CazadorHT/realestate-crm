@@ -18,6 +18,10 @@ import { getCommissionRulesAction } from "@/features/dashboard/actions/commissio
 import { CommissionRuleSet } from "@/lib/finance/commissions";
 import { toast } from "sonner";
 import { useLanguage } from "@/components/providers/LanguageProvider";
+import { useTenant } from "@/components/providers/TenantProvider";
+import { fetchWithClientCache } from "@/lib/client-ttl-cache";
+
+const COMMISSION_RULES_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes cross-tab cache
 
 interface CommissionSectionProps {
   form?: UseFormReturn<PropertyFormValues>; // Optional: falls back to useFormContext
@@ -34,6 +38,8 @@ export function CommissionSection({
 }: CommissionSectionProps) {
   const { language } = useLanguage();
   const isEn = language === "en";
+  const { activeTenant } = useTenant();
+  const tenantCacheScope = activeTenant?.id || "global";
   const formContext = useFormContext<PropertyFormValues>();
   const form = formProp || formContext;
   // Watch values for calculation
@@ -59,10 +65,16 @@ export function CommissionSection({
     React.useState<CommissionRuleSet | null>(null);
 
   React.useEffect(() => {
+    let active = true;
     async function fetchRules() {
       try {
-        const res = await getCommissionRulesAction();
-        if (res.success && res.data) {
+        const res = await fetchWithClientCache(
+          `commission_rules:${tenantCacheScope}`,
+          COMMISSION_RULES_CACHE_TTL_MS,
+          () => getCommissionRulesAction(),
+          { shouldCache: (val) => Boolean(val?.success && val?.data) },
+        );
+        if (active && res.success && res.data) {
           setGlobalRules(res.data);
         }
       } catch (e) {
@@ -70,7 +82,10 @@ export function CommissionSection({
       }
     }
     fetchRules();
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [tenantCacheScope]);
 
   // Suggested commission based on price
   const suggestedCommissionPercent = React.useMemo(() => {

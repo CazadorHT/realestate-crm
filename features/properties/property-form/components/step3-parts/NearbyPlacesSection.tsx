@@ -21,6 +21,9 @@ import {
 } from "@/components/ui/select";
 import { NEARBY_PLACE_CATEGORIES } from "@/features/properties/labels";
 import { getNearbyPlaceCategoriesAction, upsertMasterDataAction } from "@/features/properties/actions/fetch-master-data";
+import { fetchWithClientCache, invalidateCachedKey } from "@/lib/client-ttl-cache";
+
+const NEARBY_CATS_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes cross-tab cache
 import {
   Landmark,
   MapPin,
@@ -135,7 +138,12 @@ export function NearbyPlacesSection({
 
   React.useEffect(() => {
     let isMounted = true;
-    getNearbyPlaceCategoriesAction().then((data) => {
+    fetchWithClientCache(
+      "nearby_place_categories",
+      NEARBY_CATS_CACHE_TTL_MS,
+      () => getNearbyPlaceCategoriesAction(),
+      { shouldCache: (arr) => Array.isArray(arr) && arr.length > 0 },
+    ).then((data) => {
       if (isMounted) {
         if (data.length > 0) {
           const dbValues = new Set(data.map((d) => d.code));
@@ -171,6 +179,7 @@ export function NearbyPlacesSection({
         is_active: true,
       });
       if (res.success) {
+        invalidateCachedKey("nearby_place_categories");
         toast.success(isEn ? "Added new category successfully!" : "เพิ่มหมวดหมู่ใหม่สำเร็จ!");
         setCategories([...categories, { value: newCatCode.toUpperCase(), label: newCatLabelTh, labelEn: newCatLabelTh }]);
         setIsCatModalOpen(false);
