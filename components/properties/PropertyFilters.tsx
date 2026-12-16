@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { Loader2, Download, Clock } from "lucide-react";
+import { Loader2, Download, Clock, SlidersHorizontal } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -122,10 +122,40 @@ export function PropertyFilters({
     }
   }, [allBranches]);
 
+  const readFiltersFromSearchParams = (): Filters => ({
+    q: searchParams.get("q") || "",
+    projectId: searchParams.get("projectId") || "",
+    status: searchParams.get("status") || "ALL",
+    type: searchParams.get("type") || "ALL",
+    listing: searchParams.get("listing") || "ALL",
+    bedrooms: searchParams.get("bedrooms") || "",
+    bathrooms: searchParams.get("bathrooms") || "",
+    province: searchParams.get("province") || "",
+    district: searchParams.get("district") || "",
+    popular_area: searchParams.get("popular_area") || "",
+    minPrice: searchParams.get("minPrice") || "",
+    maxPrice: searchParams.get("maxPrice") || "",
+    sort: searchParams.get("sort") || DEFAULT_FILTERS.sort,
+    sortBy: searchParams.get("sortBy") || DEFAULT_FILTERS.sortBy,
+    sortOrder: searchParams.get("sortOrder") || DEFAULT_FILTERS.sortOrder,
+    ageDays: searchParams.get("ageDays") || DEFAULT_FILTERS.ageDays,
+    nearTransit: searchParams.get("nearTransit") || DEFAULT_FILTERS.nearTransit,
+    petFriendly: searchParams.get("petFriendly") || DEFAULT_FILTERS.petFriendly,
+    fullyFurnished: searchParams.get("fullyFurnished") || DEFAULT_FILTERS.fullyFurnished,
+    allBranches: searchParams.get("allBranches") || DEFAULT_FILTERS.allBranches,
+    needsAiReview: searchParams.get("needsAiReview") || DEFAULT_FILTERS.needsAiReview,
+    assignedToMe: searchParams.get("assignedToMe") || DEFAULT_FILTERS.assignedToMe,
+  });
+
   // ⚡ Lazy load metadata only when user explicitly opens the Advanced Filters modal
+  // When user dismisses modal (X / Escape / backdrop) without applying, revert uncommitted draft filters to URL state
   const handleOpenFilterChange = (isOpen: boolean) => {
     setOpen(isOpen);
-    if (isOpen && metadata.length === 0 && !isLoadingMetadata) {
+    if (!isOpen) {
+      setFilters(readFiltersFromSearchParams());
+      return;
+    }
+    if (metadata.length === 0 && !isLoadingMetadata) {
       setIsLoadingMetadata(true);
       getPropertiesFilterMetadataAction(allBranches)
         .then((data) => {
@@ -190,7 +220,15 @@ export function PropertyFilters({
 
   const applyFilters = useMemo(() => {
     return (overrides?: Partial<Filters>) => {
-      const nextFilters = overrides ? { ...filters, ...overrides } : filters;
+      // Guard against accidental React SyntheticEvent / MouseEvent passed via onClick={applyFilters}
+      const safeOverrides =
+        overrides &&
+        typeof overrides === "object" &&
+        !("nativeEvent" in overrides) &&
+        typeof (overrides as any).preventDefault !== "function"
+          ? overrides
+          : undefined;
+      const nextFilters = safeOverrides ? { ...filters, ...safeOverrides } : filters;
       const params = new URLSearchParams();
 
       (Object.entries(nextFilters) as [keyof Filters, string][]).forEach(
@@ -214,9 +252,13 @@ export function PropertyFilters({
   }, [filters, router]);
 
   const clearFilters = () => {
-    setFilters(DEFAULT_FILTERS);
+    const keepAllBranches = filters.allBranches === "true" ? "true" : "";
+    setFilters({ ...DEFAULT_FILTERS, allBranches: keepAllBranches });
+    const targetUrl = keepAllBranches
+      ? "/protected/properties?allBranches=true#table"
+      : "/protected/properties#table";
     startTransition(() => {
-      router.push("/protected/properties#table", { scroll: false });
+      router.push(targetUrl, { scroll: false });
     });
     setOpen(false);
   };
@@ -658,19 +700,22 @@ export function PropertyFilters({
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
           {/* 2.1 กลุ่มปุ่มหลัก (ตัวกรอง & ล้างค่า) - แสดงเฉพาะบน Mobile/Tablet */}
           <div className="flex lg:hidden items-center gap-2 w-full sm:w-auto">
-            {/* ให้ปุ่มตัวกรองขยายเต็มพื้นที่ (flex-1) คู่กับปุ่มถังขยะ จะทำให้ UI ดูแน่นและเป็นระเบียบขึ้น */}
+            {/* Trigger button only — single shared AdvancedFilters dialog renders below to prevent double Radix portals */}
             <div className="flex-1 sm:flex-initial">
-              <AdvancedFilters
-                open={open}
-                setOpen={handleOpenFilterChange}
-                filters={filters}
-                setFilters={setFilters}
-                applyFilters={applyFilters}
-                clearFilters={clearFilters}
-                activeFilterCount={activeFilterCount}
-                totalCount={resolvedTotalCount}
-                filterMetadata={metadata}
-              />
+              <Button
+                type="button"
+                variant={activeFilterCount > 0 ? "default" : "outline"}
+                onClick={() => handleOpenFilterChange(true)}
+                className="w-full sm:w-auto hover:bg-blue-500! hover:text-white cursor-pointer font-medium"
+              >
+                <SlidersHorizontal className="h-4 w-4 mr-2" />
+                {isEn ? "Filters" : "ตัวกรอง"}
+                {activeFilterCount > 0 && (
+                  <span className="ml-2 px-1.5 py-0.5 bg-primary-foreground text-primary rounded-full text-[10px] font-bold leading-none min-w-[18px] h-[18px] flex items-center justify-center">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </Button>
             </div>
             <div className="shrink-0">
               <TrashButton />
@@ -744,18 +789,21 @@ export function PropertyFilters({
             }}
           />
 
-          <AdvancedFilters
+          <Button
             id="tour-property-advanced-filters"
-            open={open}
-            setOpen={handleOpenFilterChange}
-            filters={filters}
-            setFilters={setFilters}
-            applyFilters={applyFilters}
-            clearFilters={clearFilters}
-            activeFilterCount={activeFilterCount}
-            totalCount={resolvedTotalCount}
-            filterMetadata={metadata}
-          />
+            type="button"
+            variant={activeFilterCount > 0 ? "default" : "outline"}
+            onClick={() => handleOpenFilterChange(true)}
+            className="hover:bg-blue-500! hover:text-white cursor-pointer font-medium"
+          >
+            <SlidersHorizontal className="h-4 w-4 mr-2" />
+            {isEn ? "Filters" : "ตัวกรอง"}
+            {activeFilterCount > 0 && (
+              <span className="ml-2 px-1.5 py-0.5 bg-primary-foreground text-primary rounded-full text-[10px] font-bold leading-none min-w-[18px] h-[18px] flex items-center justify-center">
+                {activeFilterCount}
+              </span>
+            )}
+          </Button>
           {isMultiTenant && (
             <div
               id="tour-property-all-branches"
@@ -803,6 +851,20 @@ export function PropertyFilters({
           <TrashButton />
         </div>
       </div>
+
+      {/* Single shared AdvancedFilters dialog instance (prevents duplicate Radix portals) */}
+      <AdvancedFilters
+        open={open}
+        setOpen={handleOpenFilterChange}
+        filters={filters}
+        setFilters={setFilters}
+        applyFilters={() => applyFilters()}
+        clearFilters={clearFilters}
+        activeFilterCount={activeFilterCount}
+        totalCount={resolvedTotalCount}
+        filterMetadata={metadata}
+        isLoadingMetadata={isLoadingMetadata}
+      />
     </div>
   );
 }

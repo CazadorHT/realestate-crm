@@ -72,8 +72,16 @@ export const getPropertiesAgeCounts = cache(async (params: {
       if (dbType !== undefined) query = query.eq("property_type", dbType);
     }
     if (params.listing && params.listing !== "ALL") {
-      const dbListing = LISTING_TYPE_DB_VALUE[params.listing as ListingType];
-      if (dbListing !== undefined) query = query.eq("listing_type", dbListing);
+      if (params.listing === "SALE" || params.listing === "RENT") {
+        const dbVals = [
+          LISTING_TYPE_DB_VALUE[params.listing as ListingType],
+          LISTING_TYPE_DB_VALUE["SALE_AND_RENT"],
+        ].filter((v): v is number => v !== undefined);
+        if (dbVals.length > 0) query = query.in("listing_type", dbVals);
+      } else {
+        const dbListing = LISTING_TYPE_DB_VALUE[params.listing as ListingType];
+        if (dbListing !== undefined) query = query.eq("listing_type", dbListing);
+      }
     }
     if (params.assignedToMe === "true" && user?.id) {
       query = query.or(
@@ -382,8 +390,16 @@ export const getPropertiesTableData = cache(async (params: {
       if (dbType !== undefined) coreQuery = coreQuery.eq("property_type", dbType);
     }
     if (listing && listing !== "ALL") {
-      const dbListing = LISTING_TYPE_DB_VALUE[listing as ListingType];
-      if (dbListing !== undefined) coreQuery = coreQuery.eq("listing_type", dbListing);
+      if (listing === "SALE" || listing === "RENT") {
+        const dbVals = [
+          LISTING_TYPE_DB_VALUE[listing as ListingType],
+          LISTING_TYPE_DB_VALUE["SALE_AND_RENT"],
+        ].filter((v): v is number => v !== undefined);
+        if (dbVals.length > 0) coreQuery = coreQuery.in("listing_type", dbVals);
+      } else {
+        const dbListing = LISTING_TYPE_DB_VALUE[listing as ListingType];
+        if (dbListing !== undefined) coreQuery = coreQuery.eq("listing_type", dbListing);
+      }
     }
     if (ageCutoff) {
       if (ageCutoff.operator === "gte") {
@@ -615,7 +631,13 @@ export const getPropertiesTableData = cache(async (params: {
     query = query.eq("property_type", type as PropertyType);
   }
   if (listing && listing !== "ALL") {
-    query = query.eq("listing_type", listing as ListingType);
+    if (listing === "SALE") {
+      query = query.in("listing_type", ["SALE", "SALE_AND_RENT"] as ListingType[]);
+    } else if (listing === "RENT") {
+      query = query.in("listing_type", ["RENT", "SALE_AND_RENT"] as ListingType[]);
+    } else {
+      query = query.eq("listing_type", listing as ListingType);
+    }
   }
   if (ageCutoff) {
     if (ageCutoff.operator === "gte") {
