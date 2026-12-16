@@ -13,15 +13,30 @@ import {
   normalizeSearchKey,
   compactSearchKey,
   tokenizeSearchKey,
+  stripThaiDiacritics,
+  swapKeyboardLayout,
+  scoreFuzzyField,
+  type FuzzyCandidate,
 } from "@/lib/search-normalize";
 
 interface IndexedSuggestion extends CrmSearchSuggestion {
   normTh: string;
   normEn: string;
   normSlug: string;
-  compactTh: string;
-  compactEn: string;
-  compactSlug: string;
+  thCandidate: FuzzyCandidate;
+  enCandidate: FuzzyCandidate;
+  slugCandidate: FuzzyCandidate;
+}
+
+function buildCandidate(text: string): FuzzyCandidate {
+  const norm = normalizeSearchKey(text);
+  const compact = norm.replace(/\s+/g, "");
+  return {
+    norm,
+    compact,
+    tokens: norm ? norm.split(" ").filter(Boolean) : [],
+    noToneCompact: stripThaiDiacritics(compact),
+  };
 }
 
 // Module-level cache so suggestions load once per browser session
@@ -29,15 +44,20 @@ let cachedIndexedSuggestions: IndexedSuggestion[] | null = null;
 let fetchSuggestionsPromise: Promise<IndexedSuggestion[]> | null = null;
 
 function indexSuggestions(items: CrmSearchSuggestion[]): IndexedSuggestion[] {
-  return items.map((item) => ({
-    ...item,
-    normTh: normalizeSearchKey(item.th),
-    normEn: normalizeSearchKey(item.en),
-    normSlug: normalizeSearchKey(item.slug || ""),
-    compactTh: compactSearchKey(item.th),
-    compactEn: compactSearchKey(item.en),
-    compactSlug: compactSearchKey(item.slug || ""),
-  }));
+  return items.map((item) => {
+    const thCandidate = buildCandidate(item.th);
+    const enCandidate = buildCandidate(item.en);
+    const slugCandidate = buildCandidate(item.slug || "");
+    return {
+      ...item,
+      normTh: thCandidate.norm,
+      normEn: enCandidate.norm,
+      normSlug: slugCandidate.norm,
+      thCandidate,
+      enCandidate,
+      slugCandidate,
+    };
+  });
 }
 
 async function loadCrmSuggestions(): Promise<IndexedSuggestion[]> {
@@ -118,36 +138,41 @@ export function QuickSearch({
     const qNorm = normalizeSearchKey(rawQuery);
     const qCompact = compactSearchKey(rawQuery);
     const qTokens = tokenizeSearchKey(rawQuery);
+    const qNoToneCompact = stripThaiDiacritics(qCompact);
 
-    if (!qNorm && !qCompact) return [];
+    // Optional keyboard layout swap (e.g. "รกำน" -> "ideo", "lkmy" -> "สาทร")
+    const swapped = rawQuery.length >= 2 ? swapKeyboardLayout(rawQuery) : "";
+    const swappedNorm = swapped ? normalizeSearchKey(swapped) : "";
+    const swappedCompact = swapped ? compactSearchKey(swapped) : "";
+    const swappedTokens = swapped ? tokenizeSearchKey(swapped) : [];
+    const swappedNoTone = swapped ? stripThaiDiacritics(swappedCompact) : "";
+
+    if (!qNorm && !qCompact && !swappedCompact) return [];
 
     const scored: { item: IndexedSuggestion; score: number }[] = [];
 
     for (const item of suggestions) {
-      const norms = [item.normTh, item.normEn, item.normSlug].filter(Boolean);
-      const compacts = [item.compactTh, item.compactEn, item.compactSlug].filter(Boolean);
+      let bestFieldScore = Math.max(
+        scoreFuzzyField(qNorm, qCompact, qTokens, qNoToneCompact, item.thCandidate),
+        scoreFuzzyField(qNorm, qCompact, qTokens, qNoToneCompact, item.enCandidate),
+        scoreFuzzyField(qNorm, qCompact, qTokens, qNoToneCompact, item.slugCandidate),
+      );
 
-      const matchesNorm = qNorm ? norms.some((n) => n.includes(qNorm)) : false;
-      const matchesCompact =
-        qCompact.length >= 2 ? compacts.some((c) => c.includes(qCompact)) : false;
-      const matchesAllTokens =
-        qTokens.length > 1 &&
-        qTokens.every((tok) => norms.some((n) => n.includes(tok)));
-
-      if (!matchesNorm && !matchesCompact && !matchesAllTokens) continue;
-
-      let score = 0;
-      if (qNorm && norms.some((n) => n.startsWith(qNorm))) {
-        score += 100;
-      } else if (qNorm && norms.some((n) => n.includes(` ${qNorm}`))) {
-        score += 80;
-      } else if (matchesNorm) {
-        score += 60;
-      } else if (matchesCompact) {
-        score += 50;
-      } else if (matchesAllTokens) {
-        score += 40;
+      // Try swapped keyboard layout as a fallback (slightly lower weight)
+      if (bestFieldScore === 0 && swappedCompact.length >= 2) {
+        const swappedScore = Math.max(
+          scoreFuzzyField(swappedNorm, swappedCompact, swappedTokens, swappedNoTone, item.thCandidate),
+          scoreFuzzyField(swappedNorm, swappedCompact, swappedTokens, swappedNoTone, item.enCandidate),
+          scoreFuzzyField(swappedNorm, swappedCompact, swappedTokens, swappedNoTone, item.slugCandidate),
+        );
+        if (swappedScore > 0) {
+          bestFieldScore = Math.max(15, swappedScore - 15);
+        }
       }
+
+      if (bestFieldScore === 0) continue;
+
+      let score = bestFieldScore;
 
       // Prioritize projects over areas for CRM workflow
       if (item.type === "project") {

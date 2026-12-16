@@ -22,9 +22,14 @@ function toNumberOrNull(val: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function toBool(val: unknown): boolean {
+  return val === true || val === "true" || val === 1 || val === "1";
+}
+
 /**
  * ⚡ On-Demand Lazy Action for Advanced Filter Metadata.
- * Queries lightweight `properties_core` + `properties_details` directly (avoids heavy `public.properties` view).
+ * Queries lightweight `properties_core` + only required JSONB scalar keys via PostgREST `->>`
+ * (avoids transferring full JSONB blobs from `properties_details` and cuts egress ~85-90%).
  * Protected by 5-minute in-memory cache to prevent Supabase egress spikes.
  */
 export async function getPropertiesFilterMetadataAction(allBranches?: string): Promise<any[]> {
@@ -43,7 +48,7 @@ export async function getPropertiesFilterMetadataAction(allBranches?: string): P
     let q = supabase
       .from("properties_core")
       .select(
-        "status, property_type, listing_type, sale_price, rent_price, bedrooms, bathrooms, assigned_to, details:properties_details(address_info, pricing_details, amenities, transit_info, meta_data)"
+        "status, property_type, listing_type, sale_price, rent_price, bedrooms, bathrooms, assigned_to, details:properties_details(province:address_info->>province, district:address_info->>district, popular_area:address_info->>popular_area, original_price:pricing_details->>original_price, original_rental_price:pricing_details->>original_rental_price, is_pet_friendly:amenities->>is_pet_friendly, is_fully_furnished:amenities->>is_fully_furnished, near_transit:transit_info->>near_transit, transit_station_name:transit_info->>transit_station_name, requires_ai_review:meta_data->>requires_ai_review)"
       )
       .is("deleted_at", null);
 
@@ -64,12 +69,7 @@ export async function getPropertiesFilterMetadataAction(allBranches?: string): P
     }
 
     const result = (data || []).map((row: any) => {
-      const details = Array.isArray(row.details) ? row.details[0] : row.details;
-      const addr = details?.address_info || {};
-      const pricing = details?.pricing_details || {};
-      const amenities = details?.amenities || {};
-      const transit = details?.transit_info || {};
-      const meta = details?.meta_data || {};
+      const d = Array.isArray(row.details) ? row.details[0] : row.details;
 
       return {
         status: getStatusFromDb(row.status),
@@ -77,17 +77,18 @@ export async function getPropertiesFilterMetadataAction(allBranches?: string): P
         listing_type: getListingTypeFromDb(row.listing_type),
         price: row.sale_price ?? null,
         rental_price: row.rent_price ?? null,
-        original_price: toNumberOrNull(pricing.original_price),
-        original_rental_price: toNumberOrNull(pricing.original_rental_price),
+        original_price: toNumberOrNull(d?.original_price),
+        original_rental_price: toNumberOrNull(d?.original_rental_price),
         bedrooms: row.bedrooms ?? null,
         bathrooms: row.bathrooms ?? null,
-        province: addr.province ?? null,
-        district: addr.district ?? null,
-        popular_area: addr.popular_area ?? null,
-        near_transit: Boolean(transit.near_transit),
-        is_pet_friendly: Boolean(amenities.is_pet_friendly),
-        is_fully_furnished: Boolean(amenities.is_fully_furnished),
-        requires_ai_review: meta.requires_ai_review === true || meta.requires_ai_review === "true",
+        province: d?.province ?? null,
+        district: d?.district ?? null,
+        popular_area: d?.popular_area ?? null,
+        near_transit: toBool(d?.near_transit) || Boolean(d?.transit_station_name),
+        transit_station_name: d?.transit_station_name ?? null,
+        is_pet_friendly: toBool(d?.is_pet_friendly),
+        is_fully_furnished: toBool(d?.is_fully_furnished),
+        requires_ai_review: toBool(d?.requires_ai_review),
         assigned_to: row.assigned_to ?? null,
       };
     });

@@ -28,6 +28,13 @@ export interface PropertyAgeCounts {
   "90+": number;
 }
 
+const ageCountsMemoryCache = new Map<string, { data: PropertyAgeCounts; timestamp: number }>();
+const AGE_COUNTS_TTL_MS = 60 * 1000; // 60 seconds
+
+export function invalidateAgeCountsCache() {
+  ageCountsMemoryCache.clear();
+}
+
 export const getPropertiesAgeCounts = cache(async (params: {
   projectId?: string;
   status?: string;
@@ -51,66 +58,98 @@ export const getPropertiesAgeCounts = cache(async (params: {
     const config = await getSystemConfig();
     const isMultiTenant = config.multi_tenant_enabled;
 
-    let query = supabase
-      .from("properties_core")
-      .select("updated_at")
-      .is("deleted_at", null)
-      .limit(5000);
-
-    if (isMultiTenant && !(params.allBranches === "true" || tenantId === "ALL" || !tenantId)) {
-      query = query.eq("tenant_id", tenantId);
-    }
-    if (params.projectId?.trim()) {
-      query = query.eq("project_id", params.projectId.trim());
-    }
-    if (params.status && params.status !== "ALL") {
-      const dbStatus = PROPERTY_STATUS_DB_VALUE[params.status as PropertyStatus];
-      if (dbStatus !== undefined) query = query.eq("status", dbStatus);
-    }
-    if (params.type && params.type !== "ALL") {
-      const dbType = PROPERTY_TYPE_DB_VALUE[params.type as PropertyType];
-      if (dbType !== undefined) query = query.eq("property_type", dbType);
-    }
-    if (params.listing && params.listing !== "ALL") {
-      if (params.listing === "SALE" || params.listing === "RENT") {
-        const dbVals = [
-          LISTING_TYPE_DB_VALUE[params.listing as ListingType],
-          LISTING_TYPE_DB_VALUE["SALE_AND_RENT"],
-        ].filter((v): v is number => v !== undefined);
-        if (dbVals.length > 0) query = query.in("listing_type", dbVals);
-      } else {
-        const dbListing = LISTING_TYPE_DB_VALUE[params.listing as ListingType];
-        if (dbListing !== undefined) query = query.eq("listing_type", dbListing);
-      }
-    }
-    if (params.assignedToMe === "true" && user?.id) {
-      query = query.or(
-        `assigned_to.eq.${user.id},and(assigned_to.is.null,created_by.eq.${user.id})`,
-      );
-    }
-
-    const { data, error } = await query;
-    if (error || !data) return empty;
+    const cacheKey = JSON.stringify([
+      role,
+      tenantId || "default",
+      params.allBranches || "",
+      params.assignedToMe === "true" ? user?.id || "" : "",
+      params.projectId?.trim() || "",
+      params.status || "ALL",
+      params.type || "ALL",
+      params.listing || "ALL",
+    ]);
 
     const now = Date.now();
-    const dayMs = 24 * 60 * 60 * 1000;
-    const c7 = now - 7 * dayMs;
-    const c14 = now - 14 * dayMs;
-    const c30 = now - 30 * dayMs;
-    const c60 = now - 60 * dayMs;
-    const c90 = now - 90 * dayMs;
-
-    const counts: PropertyAgeCounts = { ...empty, ALL: data.length };
-    for (const row of data) {
-      const ts = row.updated_at ? new Date(row.updated_at).getTime() : 0;
-      if (!ts) continue;
-      if (ts >= c7) counts["7"]++;
-      if (ts >= c14) counts["14"]++;
-      if (ts >= c30) counts["30"]++;
-      if (ts >= c60) counts["60"]++;
-      if (ts >= c90) counts["90"]++;
-      else counts["90+"]++;
+    const cached = ageCountsMemoryCache.get(cacheKey);
+    if (cached && now - cached.timestamp < AGE_COUNTS_TTL_MS) {
+      return cached.data;
     }
+
+    const buildHeadCountQuery = (gteIso?: string) => {
+      let q = supabase
+        .from("properties_core")
+        .select("id", { count: "exact", head: true })
+        .is("deleted_at", null);
+
+      if (isMultiTenant && !(params.allBranches === "true" || tenantId === "ALL" || !tenantId)) {
+        q = q.eq("tenant_id", tenantId);
+      }
+      if (params.projectId?.trim()) {
+        q = q.eq("project_id", params.projectId.trim());
+      }
+      if (params.status && params.status !== "ALL") {
+        const dbStatus = PROPERTY_STATUS_DB_VALUE[params.status as PropertyStatus];
+        if (dbStatus !== undefined) q = q.eq("status", dbStatus);
+      }
+      if (params.type && params.type !== "ALL") {
+        const dbType = PROPERTY_TYPE_DB_VALUE[params.type as PropertyType];
+        if (dbType !== undefined) q = q.eq("property_type", dbType);
+      }
+      if (params.listing && params.listing !== "ALL") {
+        if (params.listing === "SALE" || params.listing === "RENT") {
+          const dbVals = [
+            LISTING_TYPE_DB_VALUE[params.listing as ListingType],
+            LISTING_TYPE_DB_VALUE["SALE_AND_RENT"],
+          ].filter((v): v is number => v !== undefined);
+          if (dbVals.length > 0) q = q.in("listing_type", dbVals);
+        } else {
+          const dbListing = LISTING_TYPE_DB_VALUE[params.listing as ListingType];
+          if (dbListing !== undefined) q = q.eq("listing_type", dbListing);
+        }
+      }
+      if (params.assignedToMe === "true" && user?.id) {
+        q = q.or(
+          `assigned_to.eq.${user.id},and(assigned_to.is.null,created_by.eq.${user.id})`,
+        );
+      }
+      if (gteIso) {
+        q = q.gte("updated_at", gteIso);
+      }
+      return q;
+    };
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    const iso7 = new Date(now - 7 * dayMs).toISOString();
+    const iso14 = new Date(now - 14 * dayMs).toISOString();
+    const iso30 = new Date(now - 30 * dayMs).toISOString();
+    const iso60 = new Date(now - 60 * dayMs).toISOString();
+    const iso90 = new Date(now - 90 * dayMs).toISOString();
+
+    const [resAll, res7, res14, res30, res60, res90] = await Promise.all([
+      buildHeadCountQuery(),
+      buildHeadCountQuery(iso7),
+      buildHeadCountQuery(iso14),
+      buildHeadCountQuery(iso30),
+      buildHeadCountQuery(iso60),
+      buildHeadCountQuery(iso90),
+    ]);
+
+    if (resAll.error) return cached?.data || empty;
+
+    const allCount = resAll.count ?? 0;
+    const count90 = res90.count ?? 0;
+    const counts: PropertyAgeCounts = {
+      ALL: allCount,
+      "7": res7.count ?? 0,
+      "14": res14.count ?? 0,
+      "30": res30.count ?? 0,
+      "60": res60.count ?? 0,
+      "90": count90,
+      "90+": Math.max(0, allCount - count90),
+    };
+
+    if (ageCountsMemoryCache.size > 200) ageCountsMemoryCache.clear();
+    ageCountsMemoryCache.set(cacheKey, { data: counts, timestamp: now });
 
     return counts;
   } catch (err) {

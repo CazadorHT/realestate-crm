@@ -1,6 +1,8 @@
 import { LOGO_PATHS } from "@/components/public/near-station/helpers/station-selector-helpers";
 import { stripProximityPrefix } from "@/lib/search-config";
 
+import { swapKeyboardLayout, damerauLevenshtein } from "@/lib/search-normalize";
+
 export interface SuggestionItem {
   text: string;
   type: "landmark" | "transit" | "area" | "feature";
@@ -98,19 +100,12 @@ export function normalizeSearchNoTones(value: string): string {
   return normalizeSearchCompact(value).replace(/[\u0E48-\u0E4C]/g, "");
 }
 
-export function scoreSuggestionMatch(item: SuggestionItem, rawQuery: string): number {
+function scoreSuggestionRaw(values: string[], rawQuery: string): number {
   const cleanedQuery = stripProximityPrefix(rawQuery);
   const qBase = normalizeSearchBase(cleanedQuery);
   const qCompact = normalizeSearchCompact(cleanedQuery);
   const qNoTones = normalizeSearchNoTones(cleanedQuery);
   if (!qBase) return 0;
-
-  const values: string[] = [item.text];
-  if (item.translations) {
-    for (const val of Object.values(item.translations)) {
-      if (typeof val === "string" && val.trim()) values.push(val);
-    }
-  }
 
   let best = 0;
 
@@ -168,6 +163,71 @@ export function scoreSuggestionMatch(item: SuggestionItem, rawQuery: string): nu
         if (allNoTonesMatch) {
           best = 45;
         }
+      }
+    }
+  }
+
+  // Typo-tolerant token fallback (Damerau-Levenshtein: handles "ideo moby", "rythm asok", "the lnie 71")
+  if (best === 0 && qCompact.length >= 4) {
+    const qTokens = qBase.split(/\s+/).filter(Boolean);
+    const vTokens = Array.from(
+      new Set(
+        values
+          .flatMap((v) => normalizeSearchBase(v).split(/\s+/))
+          .filter((t) => t.length >= 2),
+      ),
+    );
+    if (qTokens.length > 0 && vTokens.length > 0) {
+      let matched = 0;
+      let penalty = 0;
+      for (const qt of qTokens) {
+        if (vTokens.some((vt) => vt.includes(qt))) {
+          matched++;
+          continue;
+        }
+        if (qt.length >= 4) {
+          const maxDist = qt.length >= 7 ? 2 : 1;
+          let bestDist = maxDist + 1;
+          for (const vt of vTokens) {
+            const d = damerauLevenshtein(qt, vt, maxDist);
+            if (d < bestDist) bestDist = d;
+            if (bestDist === 1) break;
+          }
+          if (bestDist <= maxDist) {
+            matched++;
+            penalty += bestDist * 8;
+          }
+        }
+      }
+      if (matched === qTokens.length) {
+        best = Math.max(25, 42 - penalty);
+      }
+    }
+  }
+
+  return best;
+}
+
+export function scoreSuggestionMatch(item: SuggestionItem, rawQuery: string): number {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return 0;
+
+  const values: string[] = [item.text];
+  if (item.translations) {
+    for (const val of Object.values(item.translations)) {
+      if (typeof val === "string" && val.trim()) values.push(val);
+    }
+  }
+
+  let best = scoreSuggestionRaw(values, trimmed);
+
+  // Keyboard layout swap fallback (Kedmanee TH ↔ EN, e.g. "รกำน" -> "ideo", "mvwlsj" -> "ทองหล่อ")
+  if (best === 0 && trimmed.length >= 2) {
+    const swapped = swapKeyboardLayout(trimmed);
+    if (swapped) {
+      const swappedScore = scoreSuggestionRaw(values, swapped);
+      if (swappedScore > 0) {
+        best = Math.max(20, swappedScore - 15);
       }
     }
   }

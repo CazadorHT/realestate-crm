@@ -29,6 +29,7 @@ import { shortTermBadgeLabel } from "@/features/properties/labels";
 import { siteConfig } from "@/lib/site-config";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/components/providers/LanguageProvider";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { isInCompare, toggleCompareId } from "@/lib/compare-store";
 import { isFavorite, toggleFavoriteId } from "@/lib/favorite-store";
 import type { MapLocationGroup } from "./useMapClusters";
@@ -144,6 +145,7 @@ export function MapSlideablePropertyCard({
     setImgLoaded(false);
   }, [group.groupId, initialUnitId, units]);
 
+  const isMobile = useIsMobile();
   const safeIndex = index >= 0 && index < total ? index : 0;
   const current = units[safeIndex];
 
@@ -378,12 +380,15 @@ export function MapSlideablePropertyCard({
             setImgLoaded(true);
           }}
           className={cn(
-            "object-cover transition-all duration-300 hover:scale-105",
+            "object-cover transition-all duration-300 hover:scale-105 brightness-[1.06] contrast-[1.04] saturate-[1.08]",
             imgLoaded ? "opacity-100 blur-0" : "opacity-0 blur-xs"
           )}
         />
 
-        <div className="absolute inset-0 bg-linear-to-t from-black/65 via-black/10 to-black/25 pointer-events-none" />
+        {/* Subtle bottom scrim only when multiple unit slide dots are displayed */}
+        {total > 1 && (
+          <div className="absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-black/30 to-transparent pointer-events-none" />
+        )}
 
         {/* Top-left Badges (New / Hot Deal / Unit Count) */}
         <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 flex-wrap max-w-[75%]">
@@ -550,6 +555,8 @@ export function MapSlideablePropertyCard({
               <Link
                 prefetch={false}
                 href={projectHref}
+                target={!isMobile ? "_blank" : undefined}
+                rel={!isMobile ? "noopener noreferrer" : undefined}
                 className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-600 hover:text-blue-700 shrink-0"
               >
                 <Building2 className="w-3 h-3" />
@@ -937,6 +944,8 @@ export function MapSlideablePropertyCard({
             <Link
               prefetch={false}
               href={detailHref}
+              target={!isMobile ? "_blank" : undefined}
+              rel={!isMobile ? "noopener noreferrer" : undefined}
               className="flex-1 inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2.5 px-3 rounded-xl transition-colors shadow-xs"
             >
               <span>
@@ -948,7 +957,11 @@ export function MapSlideablePropertyCard({
                       ? "Подробнее об объекте"
                       : "View Property Details"}
               </span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              {!isMobile ? (
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+              )}
             </Link>
             {(() => {
               const priceLabel =

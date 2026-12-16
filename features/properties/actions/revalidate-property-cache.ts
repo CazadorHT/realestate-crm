@@ -5,6 +5,7 @@ import { inngest } from "@/lib/inngest/client";
 import { invalidateMapPinsMemoryCache } from "@/lib/services/map-pins-memory";
 import { invalidateDashboardStatsCache } from "@/features/properties/queries/stats";
 import { invalidateFilterMetadataCache } from "./filter-metadata";
+import { invalidateAgeCountsCache } from "@/features/properties/queries/table";
 import { invalidateDashboardMetricsCache } from "@/features/dashboard/queries/stats";
 import { invalidateExecutiveAISummaryCache } from "@/features/dashboard/queries/executive-ai-summary-action";
 
@@ -140,6 +141,7 @@ function cleanPathSegment(segment?: string | null): string | null {
 export async function revalidatePropertyPublicCache(options?: PropertyCacheRevalidateOptions) {
   invalidateDashboardStatsCache();
   invalidateFilterMetadataCache();
+  invalidateAgeCountsCache();
   invalidateDashboardMetricsCache();
   invalidateExecutiveAISummaryCache();
 
