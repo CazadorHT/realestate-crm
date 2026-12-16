@@ -317,8 +317,8 @@ export async function generatePropertyMetadataAsync(
       title: cleanTitle,
       description: pageDesc,
       images: [
-        { url: COVER_IMAGE, width: 1200, height: 630, alt: cleanTitle },
         { url: DYNAMIC_OG_IMAGE, width: 1200, height: 630, alt: cleanTitle },
+        { url: COVER_IMAGE, width: 1200, height: 630, alt: cleanTitle },
       ],
       url: canonicalUrl,
       type: "website",
@@ -329,7 +329,7 @@ export async function generatePropertyMetadataAsync(
       card: "summary_large_image",
       title: cleanTitle,
       description: pageDesc,
-      images: [COVER_IMAGE, DYNAMIC_OG_IMAGE],
+      images: [DYNAMIC_OG_IMAGE, COVER_IMAGE],
     },
   };
 }
