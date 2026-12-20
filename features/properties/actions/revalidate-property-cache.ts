@@ -293,7 +293,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
         // Silent catch
       }
     }
-    for (const tag of [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "similar-properties", "projects", "public-data"]) {
+    for (const tag of [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "station-detail", "area-detail", "similar-properties", "projects", "public-data"]) {
       try {
         revalidateTag(tag, "max");
       } catch {
@@ -322,7 +322,7 @@ export async function revalidatePropertyPublicCache(options?: PropertyCacheReval
   const isBulkMutation = !slug && !oldSlug && !projectSlug && !oldProjectSlug && !projectId && !oldProjectId;
   const isProjectMutation = !slug && !oldSlug && Boolean(projectSlug || oldProjectSlug || projectId || oldProjectId);
   const tier2Tags = isBulkMutation
-    ? [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "similar-properties", "projects", "project-slugs"]
+    ? [...PROPERTY_HUB_CACHE_TAGS, "property-detail", "project-detail", "station-detail", "area-detail", "similar-properties", "projects", "project-slugs"]
     : isProjectMutation
       ? [...PROPERTY_HUB_CACHE_TAGS, "projects", "project-slugs"]
       : [...PROPERTY_HUB_CACHE_TAGS];
