@@ -156,7 +156,7 @@ export async function GET(req: NextRequest) {
     }
 
     const supabase = createAdminClient();
-    const { data, error } = await supabase
+    const { data, error } = await (supabase as any)
       .from("properties_core")
       .select(
         `
@@ -173,6 +173,9 @@ export async function GET(req: NextRequest) {
         floor_area,
         land_area,
         updated_at,
+        last_verified_at,
+        next_check_at,
+        check_attempt_count,
         projects (
           name
         ),
@@ -202,13 +205,14 @@ export async function GET(req: NextRequest) {
       throw error;
     }
 
+    const rows = (data || []) as Array<Record<string, unknown>>;
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://vccasset.com").replace(/\/+$/, "");
 
     // Batch-fetch owner contact info from identities_v3
     const ownerIds = Array.from(
       new Set(
-        (data || [])
-          .map((r: Record<string, unknown>) => (typeof r.owner_id === "string" ? r.owner_id : ""))
+        rows
+          .map((r) => (typeof r.owner_id === "string" ? r.owner_id : ""))
           .filter(Boolean),
       ),
     );
@@ -246,8 +250,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const properties = (data || [])
-      .map((row: Record<string, unknown>) => {
+    const properties = rows
+      .map((row) => {
         const detailsRaw = Array.isArray(row.properties_details)
           ? row.properties_details[0]
           : row.properties_details;
@@ -611,6 +615,10 @@ export async function GET(req: NextRequest) {
           thumbnailUrl,
           publicUrl: `${siteUrl}/properties/${slug}`,
           updatedAt: String(row.updated_at || ""),
+          lastVerifiedAt: row.last_verified_at ? String(row.last_verified_at) : undefined,
+          nextCheckAt: row.next_check_at ? String(row.next_check_at) : undefined,
+          checkAttemptCount:
+            typeof row.check_attempt_count === "number" ? row.check_attempt_count : 0,
         };
       })
       .filter((item) => {
