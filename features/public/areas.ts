@@ -827,6 +827,6 @@ export async function getPropertiesInArea(
       };
     },
     ["public-properties-in-area-v3", areaNameTh, JSON.stringify(filters || {})],
-    { revalidate: 21600, tags: ["area-detail", "popular-areas", "public-data"] }
+    { revalidate: 604800, tags: ["area-detail", "popular-areas", "public-data"] }
   )();
 }

@@ -499,7 +499,7 @@ export async function getStationBySlug(slug: string): Promise<StationDetail | nu
       };
     },
     ["public-station-by-slug-v2", slug],
-    { revalidate: 21600, tags: ["station-detail", "master-data", "public-data"] }
+    { revalidate: 604800, tags: ["station-detail", "master-data", "public-data"] }
   )();
 }
 
@@ -625,7 +625,7 @@ export async function getPropertiesNearStation(
       };
     },
     ["public-properties-near-station-v3", stationNameTh, stationNameEn, JSON.stringify(filters || {})],
-    { revalidate: 21600, tags: ["station-detail", "public-data"] }
+    { revalidate: 604800, tags: ["station-detail", "public-data"] }
   )();
 }
 
@@ -715,6 +715,6 @@ export async function getPropertyCountNearStation(
       return count || 0;
     },
     [`station-property-count-v2-${stationNameTh}-${stationNameEn}`],
-    { revalidate: 21600, tags: ["station-detail", "public-data"] }
+    { revalidate: 604800, tags: ["station-detail", "public-data"] }
   )();
 }

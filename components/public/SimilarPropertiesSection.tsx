@@ -241,7 +241,7 @@ const getCachedSimilarPropertyPool = (
       normalizedArea,
       normalizedDistrict,
     ],
-    { revalidate: 21600, tags: ["similar-properties", "property-detail"] }
+    { revalidate: 604800, tags: ["similar-properties", "property-detail"] }
   )();
 };
 
